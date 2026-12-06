@@ -1,0 +1,312 @@
+import { useMemo, useState } from 'react';
+import {
+  appendChildById,
+  createNewNodeTemplate,
+  createPresetTree,
+  DEFAULT_PRESET_ID,
+  deleteNodeById,
+  findNodeById,
+  PRESET_CATEGORIES,
+  PRESET_LIST,
+  updateNodeById,
+} from './data/presets';
+import { updateNodeWithAdaptiveChildren } from './engine/adaptive';
+import { generateFurInstances } from './engine/furBuilder';
+import { extractSdfSurfaceMesh } from './engine/marchingCubes';
+import { normalize3, transformPoint } from './engine/math';
+import { buildAccessoriesMesh, exportMeshesToObj } from './engine/meshBuilder';
+import {
+  compileAnimalScene,
+  getTargetSdfPrimsForNode,
+  raymarchSdfSurface,
+  worldHitToParentLocal,
+} from './engine/sdf';
+import { InspectorPanel } from './components/InspectorPanel';
+import { TreePanel } from './components/TreePanel';
+import { ViewportCanvas } from './components/ViewportCanvas';
+import type { AnimalNode, ShadingMode, Vec3 } from './types/animal';
+
+export default function App() {
+  const initialPreset = useMemo(() => createPresetTree(DEFAULT_PRESET_ID), []);
+  const [activePresetId, setActivePresetId] = useState<string>(initialPreset.meta.id);
+  const [root, setRoot] = useState<AnimalNode>(() => initialPreset.tree);
+  const [selectedId, setSelectedId] = useState<string>(initialPreset.meta.defaultSelectedId);
+  const [shading, setShading] = useState<ShadingMode>('clay');
+  const [resolution, setResolution] = useState<number>(36);
+  const [adaptiveChildren, setAdaptiveChildren] = useState<boolean>(true);
+
+  const compiled = useMemo(() => compileAnimalScene(root), [root]);
+
+  const sdfMesh = useMemo(
+    () => extractSdfSurfaceMesh(compiled.sdfPrims, resolution),
+    [compiled.sdfPrims, resolution]
+  );
+
+  const accMesh = useMemo(
+    () => buildAccessoriesMesh(compiled.accessories, compiled),
+    [compiled]
+  );
+
+  const furInstances = useMemo(
+    () => generateFurInstances(sdfMesh, compiled),
+    [sdfMesh, compiled]
+  );
+
+  const selectedNode = useMemo(
+    () => findNodeById(root, selectedId),
+    [root, selectedId]
+  );
+
+  const parentName = useMemo(() => {
+    const pid = compiled.parentIds.get(selectedId);
+    if (!pid) return null;
+    return findNodeById(root, pid)?.name ?? null;
+  }, [compiled.parentIds, root, selectedId]);
+
+  const activePresetMeta = useMemo(
+    () => PRESET_LIST.find((p) => p.id === activePresetId) ?? PRESET_LIST[0],
+    [activePresetId]
+  );
+
+  const activeCategoryGroup = useMemo(
+    () =>
+      PRESET_CATEGORIES.find((c) => c.category === activePresetMeta?.category) ??
+      PRESET_CATEGORIES[0],
+    [activePresetMeta]
+  );
+
+  const handleLoadPreset = (presetId: string) => {
+    const loaded = createPresetTree(presetId);
+    setActivePresetId(loaded.meta.id);
+    setRoot(loaded.tree);
+    setSelectedId(loaded.meta.defaultSelectedId);
+  };
+
+  const handleToggleEnabled = (id: string) => {
+    setRoot((prev) =>
+      updateNodeById(prev, id, (n) => ({ ...n, enabled: !n.enabled }))
+    );
+  };
+
+  const handleUpdateSelected = (updater: (n: AnimalNode) => AnimalNode) => {
+    setRoot((prev) =>
+      updateNodeWithAdaptiveChildren(prev, selectedId, updater, adaptiveChildren)
+    );
+  };
+
+  const handleDeleteNode = (id: string) => {
+    const parentId = compiled.parentIds.get(id) || 'root';
+    setRoot((prev) => deleteNodeById(prev, id));
+    setSelectedId(parentId);
+  };
+
+  const handleAddNode = (
+    kind: 'merger' | 'cutter' | 'placerAccessory' | 'spot' | 'furTuft' | 'furCoat',
+    targetId: string
+  ) => {
+    const newNode = createNewNodeTemplate(kind);
+    let containerId = targetId;
+    const target = findNodeById(root, targetId);
+
+    if (kind === 'spot') {
+      containerId = findNodeById(root, 'patterns-folder')
+        ? 'patterns-folder'
+        : 'body';
+    } else if (kind === 'furCoat') {
+      containerId = findNodeById(root, 'body') ? 'body' : 'root';
+    } else if (
+      !target ||
+      target.role === 'accessory' ||
+      target.role === 'pattern' ||
+      target.role === 'fur' ||
+      target.op === 'smoothSubtract'
+    ) {
+      containerId =
+        compiled.parentIds.get(targetId) || (findNodeById(root, 'head') ? 'head' : 'body');
+    } else if (target.role === 'root') {
+      containerId = 'body';
+    }
+
+    setRoot((prev) => appendChildById(prev, containerId, newNode));
+    setSelectedId(newNode.id);
+  };
+
+  const handlePlacerMove = (
+    nodeId: string,
+    localPos: Vec3,
+    localNormal: Vec3
+  ) => {
+    setRoot((prev) =>
+      updateNodeById(prev, nodeId, (n) => ({
+        ...n,
+        position: localPos,
+        placer: {
+          ...n.placer,
+          enabled: true,
+          anchorNormal: localNormal,
+        },
+      }))
+    );
+  };
+
+  const handleResnapToParent = (nodeId: string) => {
+    const node = findNodeById(root, nodeId);
+    const parentId = compiled.parentIds.get(nodeId);
+    if (!node || !parentId) return;
+
+    const parentWorld = compiled.worldMatrices.get(parentId);
+    const nodeWorld = compiled.worldMatrices.get(nodeId);
+    if (!parentWorld || !nodeWorld) return;
+
+    const parentCenter = transformPoint(parentWorld, [0, 0, 0]);
+    const nodePos = transformPoint(nodeWorld, [0, 0, 0]);
+    const outDir = normalize3([
+      nodePos[0] - parentCenter[0],
+      nodePos[1] - parentCenter[1],
+      nodePos[2] - parentCenter[2],
+    ]);
+
+    // Raymarch inward onto scoped target (Induk atau Part Sejajar)
+    const targetPrims = getTargetSdfPrimsForNode(
+      compiled,
+      node.id,
+      node.placer.targetMode ?? 'parentAndSiblings'
+    );
+    if (targetPrims.length === 0) return;
+
+    const rayDir: Vec3 = [-outDir[0], -outDir[1], -outDir[2]];
+    let hit = raymarchSdfSurface(
+      targetPrims,
+      [
+        nodePos[0] + outDir[0] * 1.4,
+        nodePos[1] + outDir[1] * 1.4,
+        nodePos[2] + outDir[2] * 1.4,
+      ],
+      rayDir
+    );
+    if (!hit.hit) {
+      hit = raymarchSdfSurface(
+        targetPrims,
+        [
+          parentCenter[0] + outDir[0] * 3.5,
+          parentCenter[1] + outDir[1] * 3.5,
+          parentCenter[2] + outDir[2] * 3.5,
+        ],
+        rayDir
+      );
+    }
+    if (!hit.hit) return;
+
+    const { localPos, localNormal } = worldHitToParentLocal(
+      hit.point,
+      hit.normal,
+      parentWorld,
+      node.placer.normalOffset
+    );
+    handlePlacerMove(nodeId, localPos, localNormal);
+  };
+
+  const handleExportObj = () => {
+    const objText = exportMeshesToObj(sdfMesh, accMesh, root.name, furInstances);
+    const blob = new Blob([objText], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${root.name.toLowerCase().replace(/\s+/g, '_')}.obj`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="h-screen w-screen flex flex-col bg-[#141518] text-[#ECEAE4] overflow-hidden">
+      {/* Three-Zone Top Bar Contract */}
+      <header className="h-12 shrink-0 px-5 border-b border-white/8 bg-[#18191D] flex items-center justify-between gap-8">
+        <span className="text-sm font-bold tracking-tight text-white whitespace-nowrap shrink-0">
+          WhimsySculpt
+        </span>
+
+        <nav className="flex items-center gap-5 overflow-x-auto">
+          {PRESET_CATEGORIES.map((group) => {
+            const isActiveCat = group.category === activeCategoryGroup?.category;
+            return (
+              <button
+                key={group.category}
+                type="button"
+                onClick={() => handleLoadPreset(group.presets[0].id)}
+                className={`text-xs font-medium transition-colors whitespace-nowrap shrink-0 py-1 border-b-2 ${
+                  isActiveCat
+                    ? 'text-white border-[#E58B49]'
+                    : 'text-neutral-400 border-transparent hover:text-neutral-200'
+                }`}
+              >
+                {group.label}
+              </button>
+            );
+          })}
+
+          {activeCategoryGroup && (
+            <>
+              <span className="h-4 w-px bg-white/10 shrink-0" />
+              <select
+                aria-label="Pilih Varian Hewan"
+                value={activePresetId}
+                onChange={(e) => handleLoadPreset(e.target.value)}
+                className="bg-[#212328] text-xs font-medium text-[#ECEAE4] border border-white/10 rounded-md px-2.5 py-1 focus:outline-none focus:border-[#E58B49] cursor-pointer shrink-0"
+              >
+                {activeCategoryGroup.presets.map((preset) => (
+                  <option key={preset.id} value={preset.id}>
+                    {preset.label}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
+        </nav>
+
+        <div className="shrink-0">
+          <button
+            type="button"
+            onClick={handleExportObj}
+            className="px-4 py-1.5 text-xs font-semibold rounded-md bg-[#E58B49] text-[#141518] hover:bg-[#EDA067] transition-colors whitespace-nowrap shrink-0"
+          >
+            Export OBJ
+          </button>
+        </div>
+      </header>
+
+      {/* Main Three-Pane Studio Workspace */}
+      <div className="flex-1 flex min-h-0 overflow-hidden">
+        <TreePanel
+          root={root}
+          selectedId={selectedId}
+          onSelect={setSelectedId}
+          onToggleEnabled={handleToggleEnabled}
+          onAddNode={handleAddNode}
+        />
+
+        <ViewportCanvas
+          compiled={compiled}
+          sdfMesh={sdfMesh}
+          accMesh={accMesh}
+          furInstances={furInstances}
+          selectedNode={selectedNode}
+          shading={shading}
+          resolution={resolution}
+          onChangeShading={setShading}
+          onChangeResolution={setResolution}
+          onPlacerMove={handlePlacerMove}
+        />
+
+        <InspectorPanel
+          node={selectedNode}
+          parentName={parentName}
+          adaptiveChildren={adaptiveChildren}
+          onToggleAdaptive={() => setAdaptiveChildren((v) => !v)}
+          onChange={handleUpdateSelected}
+          onDelete={handleDeleteNode}
+          onResnapToParent={handleResnapToParent}
+        />
+      </div>
+    </div>
+  );
+}

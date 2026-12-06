@@ -1,0 +1,110 @@
+export type NodeRole = 'root' | 'folder' | 'sdf' | 'accessory' | 'pattern' | 'fur';
+
+export type SdfOp = 'smoothUnion' | 'union' | 'smoothSubtract';
+
+export type SdfShape =
+  | 'ellipsoid'
+  | 'taperedCapsule'
+  | 'pearBody'
+  | 'roundBox'
+  | 'smileArc';
+
+export type AccessoryShape =
+  | 'eye'
+  | 'horn'
+  | 'ear'
+  | 'hoof'
+  | 'bell'
+  | 'ribbon'
+  | 'tailTip'
+  | 'furTuft'
+  | 'smileCurve'
+  | 'hairCrest';
+
+export type PatternShape = 'spot' | 'stripes';
+
+export type FurShape = 'furCoat';
+
+export type AnyShape = SdfShape | AccessoryShape | PatternShape | FurShape | 'group';
+
+export type Vec3 = [number, number, number];
+
+export type PlacerTargetMode = 'parent' | 'parentAndSiblings' | 'all';
+
+export interface PlacerConfig {
+  enabled: boolean;
+  alignToNormal: boolean;
+  normalOffset: number;
+  anchorNormal: Vec3;
+  targetMode?: PlacerTargetMode;
+  flushToSurface?: boolean;
+}
+
+export interface PatternParams {
+  softness: number;
+  frequency: number;
+  contrast: number;
+  angle: number;
+}
+
+export interface FurParams {
+  density: number;
+  length: number;
+  thickness: number;
+  gravity: number;
+  bangsLength: number;
+  skirtLength: number;
+  tipLightness: number;
+  swayAmount: number;
+  seed: number;
+}
+
+export interface AnimalNode {
+  id: string;
+  name: string;
+  role: NodeRole;
+  shape: AnyShape;
+  op: SdfOp;
+  enabled: boolean;
+  mirrorX: boolean;
+  blend: number;
+  color: string;
+  roughness: number;
+  position: Vec3;
+  rotation: Vec3;
+  scale: Vec3;
+  taper: number;
+  bend: number;
+  placer: PlacerConfig;
+  patternParams?: PatternParams;
+  furParams?: FurParams;
+  /** Optional offset applied to children when this node (e.g. Neck) is disabled */
+  collapsedChildOffset?: Vec3;
+  children: AnimalNode[];
+}
+
+export type ShadingMode = 'clay' | 'wireframe' | 'clayWire';
+
+export interface PresetMetadata {
+  id: string;
+  category: string;
+  label: string;
+  subtitle: string;
+  defaultSelectedId: string;
+}
+
+export interface PresetCategoryGroup {
+  category: string;
+  label: string;
+  presets: PresetMetadata[];
+}
+
+export interface AnimalPresetFile {
+  id?: string;
+  category?: string;
+  label?: string;
+  subtitle?: string;
+  defaultSelectedId?: string;
+  tree: AnimalNode;
+}
+

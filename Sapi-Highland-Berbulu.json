@@ -1,0 +1,443 @@
+{
+  "id": "sapi-highland-berbulu",
+  "category": "sapi",
+  "label": "Sapi Highland Berbulu",
+  "subtitle": "Mantel Bulu Instanced · Jambul Menutup Mata · Tanduk Lebar",
+  "defaultSelectedId": "fur-coat",
+  "tree": {
+    "id": "root",
+    "name": "Sapi Highland Berbulu",
+    "role": "root",
+    "shape": "group",
+    "op": "smoothUnion",
+    "enabled": true,
+    "mirrorX": false,
+    "blend": 0.1,
+    "color": "#B85D2C",
+    "roughness": 0.84,
+    "position": [0, 0, 0],
+    "rotation": [0, 0, 0],
+    "scale": [1, 1, 1],
+    "taper": 0,
+    "bend": 0,
+    "placer": {
+      "enabled": false,
+      "alignToNormal": false,
+      "normalOffset": 0,
+      "anchorNormal": [0, 1, 0]
+    },
+    "children": [
+      {
+        "id": "body",
+        "name": "Body",
+        "role": "sdf",
+        "shape": "pearBody",
+        "op": "smoothUnion",
+        "enabled": true,
+        "mirrorX": false,
+        "blend": 0.16,
+        "color": "#B85D2C",
+        "roughness": 0.86,
+        "position": [0, -0.08, -0.1],
+        "rotation": [0, 0, 0],
+        "scale": [0.44, 0.39, 0.72],
+        "taper": 0.42,
+        "bend": 0,
+        "placer": {
+          "enabled": false,
+          "alignToNormal": false,
+          "normalOffset": 0,
+          "anchorNormal": [0, 1, 0]
+        },
+        "children": [
+          {
+            "id": "fur-coat",
+            "name": "Mantel Bulu Highland",
+            "role": "fur",
+            "shape": "furCoat",
+            "op": "union",
+            "enabled": true,
+            "mirrorX": false,
+            "blend": 0,
+            "color": "#C46633",
+            "roughness": 0.86,
+            "position": [0, 0, 0],
+            "rotation": [0, 0, 0],
+            "scale": [1, 1, 1],
+            "taper": 0,
+            "bend": 0,
+            "furParams": {
+              "density": 340,
+              "length": 0.24,
+              "thickness": 0.088,
+              "gravity": 0.76,
+              "bangsLength": 1.65,
+              "skirtLength": 1.55,
+              "tipLightness": 0.28,
+              "swayAmount": 0.35,
+              "seed": 42
+            },
+            "placer": {
+              "enabled": false,
+              "alignToNormal": false,
+              "normalOffset": 0,
+              "anchorNormal": [0, 1, 0]
+            },
+            "children": []
+          },
+          {
+            "id": "legs-folder",
+            "name": "Legs & Hooves",
+            "role": "folder",
+            "shape": "group",
+            "op": "union",
+            "enabled": true,
+            "mirrorX": false,
+            "blend": 0,
+            "color": "#B85D2C",
+            "roughness": 0.86,
+            "position": [0, 0, 0],
+            "rotation": [0, 0, 0],
+            "scale": [1, 1, 1],
+            "taper": 0,
+            "bend": 0,
+            "placer": {
+              "enabled": false,
+              "alignToNormal": false,
+              "normalOffset": 0,
+              "anchorNormal": [0, 1, 0]
+            },
+            "children": [
+              {
+                "id": "legs-front",
+                "name": "Kaki Depan (Mirror)",
+                "role": "sdf",
+                "shape": "taperedCapsule",
+                "op": "smoothUnion",
+                "enabled": true,
+                "mirrorX": true,
+                "blend": 0.14,
+                "color": "#B85D2C",
+                "roughness": 0.86,
+                "position": [0.22, -0.44, 0.34],
+                "rotation": [0, 0, 0],
+                "scale": [0.135, 0.18, 0.135],
+                "taper": -0.35,
+                "bend": 0,
+                "placer": {
+                  "enabled": true,
+                  "alignToNormal": false,
+                  "normalOffset": 0,
+                  "anchorNormal": [0.4, -0.9, 0.3]
+                },
+                "children": [
+                  {
+                    "id": "hoof-front",
+                    "name": "Kuku Depan",
+                    "role": "accessory",
+                    "shape": "hoof",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": false,
+                    "blend": 0,
+                    "color": "#4B3528",
+                    "roughness": 0.48,
+                    "position": [0, -0.28, 0],
+                    "rotation": [0, 0, 0],
+                    "scale": [0.115, 0.1, 0.125],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [0, -1, 0]
+                    },
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "id": "legs-back",
+                "name": "Kaki Belakang (Mirror)",
+                "role": "sdf",
+                "shape": "taperedCapsule",
+                "op": "smoothUnion",
+                "enabled": true,
+                "mirrorX": true,
+                "blend": 0.15,
+                "color": "#B85D2C",
+                "roughness": 0.86,
+                "position": [0.23, -0.44, -0.36],
+                "rotation": [0, 0, 0],
+                "scale": [0.145, 0.18, 0.145],
+                "taper": -0.38,
+                "bend": 0,
+                "placer": {
+                  "enabled": true,
+                  "alignToNormal": false,
+                  "normalOffset": 0,
+                  "anchorNormal": [0.4, -0.9, -0.3]
+                },
+                "children": [
+                  {
+                    "id": "hoof-back",
+                    "name": "Kuku Belakang",
+                    "role": "accessory",
+                    "shape": "hoof",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": false,
+                    "blend": 0,
+                    "color": "#4B3528",
+                    "roughness": 0.48,
+                    "position": [0, -0.28, 0],
+                    "rotation": [0, 0, 0],
+                    "scale": [0.12, 0.1, 0.13],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [0, -1, 0]
+                    },
+                    "children": []
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "tail",
+            "name": "Ekor & Ujung",
+            "role": "accessory",
+            "shape": "tailTip",
+            "op": "union",
+            "enabled": true,
+            "mirrorX": false,
+            "blend": 0,
+            "color": "#6F3518",
+            "roughness": 0.78,
+            "position": [0, 0.16, -0.68],
+            "rotation": [0, 0, 0],
+            "scale": [0.21, 0.36, 0.21],
+            "taper": 0,
+            "bend": 0.3,
+            "placer": {
+              "enabled": true,
+              "alignToNormal": false,
+              "normalOffset": 0,
+              "anchorNormal": [0, 0.3, -1]
+            },
+            "children": []
+          },
+          {
+            "id": "neck",
+            "name": "Leher Highland",
+            "role": "sdf",
+            "shape": "taperedCapsule",
+            "op": "smoothUnion",
+            "enabled": true,
+            "mirrorX": false,
+            "blend": 0.14,
+            "color": "#B85D2C",
+            "roughness": 0.86,
+            "position": [0, 0.3, 0.45],
+            "rotation": [24, 0, 0],
+            "scale": [0.27, 0.16, 0.27],
+            "taper": 0.12,
+            "bend": 0,
+            "collapsedChildOffset": [0, 0.24, 0.42],
+            "placer": {
+              "enabled": false,
+              "alignToNormal": false,
+              "normalOffset": 0,
+              "anchorNormal": [0, 1, 0]
+            },
+            "children": [
+              {
+                "id": "head",
+                "name": "Kepala Highland",
+                "role": "sdf",
+                "shape": "ellipsoid",
+                "op": "smoothUnion",
+                "enabled": true,
+                "mirrorX": false,
+                "blend": 0.1,
+                "color": "#B85D2C",
+                "roughness": 0.86,
+                "position": [0, 0.39, 0.14],
+                "rotation": [-14, 0, 0],
+                "scale": [0.48, 0.45, 0.46],
+                "taper": 0.36,
+                "bend": 0,
+                "placer": {
+                  "enabled": false,
+                  "alignToNormal": false,
+                  "normalOffset": 0,
+                  "anchorNormal": [0, 1, 0]
+                },
+                "children": [
+                  {
+                    "id": "snout",
+                    "name": "Moncong Cream",
+                    "role": "sdf",
+                    "shape": "ellipsoid",
+                    "op": "smoothUnion",
+                    "enabled": true,
+                    "mirrorX": false,
+                    "blend": 0.08,
+                    "color": "#EFC8B2",
+                    "roughness": 0.72,
+                    "position": [0, -0.13, 0.39],
+                    "rotation": [4, 0, 0],
+                    "scale": [0.37, 0.25, 0.25],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": true,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [0, -0.2, 1]
+                    },
+                    "children": [
+                      {
+                        "id": "nostrils",
+                        "name": "Lubang Hidung (Cutter)",
+                        "role": "sdf",
+                        "shape": "ellipsoid",
+                        "op": "smoothSubtract",
+                        "enabled": true,
+                        "mirrorX": true,
+                        "blend": 0.035,
+                        "color": "#D48A70",
+                        "roughness": 0.82,
+                        "position": [0.16, 0.1, 0.21],
+                        "rotation": [0, 0, 0],
+                        "scale": [0.045, 0.045, 0.055],
+                        "taper": 0,
+                        "bend": 0,
+                        "placer": {
+                          "enabled": true,
+                          "alignToNormal": false,
+                          "normalOffset": 0,
+                          "anchorNormal": [0.3, 0.2, 0.9]
+                        },
+                        "children": []
+                      },
+                      {
+                        "id": "smile",
+                        "name": "Garis Senyum",
+                        "role": "accessory",
+                        "shape": "smileCurve",
+                        "op": "union",
+                        "enabled": true,
+                        "mirrorX": false,
+                        "blend": 0,
+                        "color": "#9A5440",
+                        "roughness": 0.68,
+                        "position": [0, -0.06, 0.24],
+                        "rotation": [8, 0, 0],
+                        "scale": [0.22, 0.11, 0.14],
+                        "taper": 0,
+                        "bend": 0.22,
+                        "placer": {
+                          "enabled": true,
+                          "alignToNormal": false,
+                          "normalOffset": 0,
+                          "anchorNormal": [0, -0.3, 0.9],
+                          "targetMode": "parentAndSiblings",
+                          "flushToSurface": true
+                        },
+                        "children": []
+                      }
+                    ]
+                  },
+                  {
+                    "id": "eyes",
+                    "name": "Mata (Intip di Bawah Jambul)",
+                    "role": "accessory",
+                    "shape": "eye",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#19191B",
+                    "roughness": 0.05,
+                    "position": [0.405, 0.03, 0.237],
+                    "rotation": [0, 0, 0],
+                    "scale": [0.068, 0.06, 0.068],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": true,
+                      "alignToNormal": true,
+                      "normalOffset": 0,
+                      "anchorNormal": [0.84, 0.07, 0.53],
+                      "targetMode": "parentAndSiblings",
+                      "flushToSurface": true
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "ears",
+                    "name": "Telinga Highland",
+                    "role": "accessory",
+                    "shape": "ear",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#B85D2C",
+                    "roughness": 0.78,
+                    "position": [0.405, 0.18, -0.02],
+                    "rotation": [8, 0, -24],
+                    "scale": [0.115, 0.18, 0.115],
+                    "taper": 0,
+                    "bend": 0.2,
+                    "placer": {
+                      "enabled": true,
+                      "alignToNormal": true,
+                      "normalOffset": 0,
+                      "anchorNormal": [0.89, 0.45, -0.04],
+                      "targetMode": "parentAndSiblings",
+                      "flushToSurface": true
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "horns",
+                    "name": "Tanduk Lebar Highland",
+                    "role": "accessory",
+                    "shape": "horn",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#DFCBB0",
+                    "roughness": 0.42,
+                    "position": [0.24, 0.35, -0.02],
+                    "rotation": [6, 0, -26],
+                    "scale": [0.05, 0.145, 0.05],
+                    "taper": 0,
+                    "bend": -0.45,
+                    "placer": {
+                      "enabled": true,
+                      "alignToNormal": true,
+                      "normalOffset": 0,
+                      "anchorNormal": [0.56, 0.82, -0.04],
+                      "targetMode": "parentAndSiblings",
+                      "flushToSurface": true
+                    },
+                    "children": []
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

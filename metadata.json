@@ -1,0 +1,6 @@
+{
+  "name": "WhimsySculpt — WebGL2 Animal Maker",
+  "description": "Interactive WebGL2 whimsical cartoon animal maker with scene tree hierarchy, smooth SDF Merger and Cutter sculpting, surface Placer anchoring, and procedural coat patterns.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
