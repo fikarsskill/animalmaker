@@ -6,7 +6,12 @@ import {
 import { buildFurClumpPrototype, type FurInstanceBuffers } from './furBuilder';
 import type { GeneratedMesh } from './marchingCubes';
 import { mat4Invert, mat4Multiply, transformPoint } from './math';
-import type { CompiledScene } from './sdf';
+import {
+  BONE_FUR_COLLAR_0,
+  BONE_NECK,
+  FUR_COLLAR_BONE_COUNT,
+  type CompiledScene,
+} from './sdf';
 import type { Vec3 } from '../types/animal';
 
 const BONE_NAMES = [
@@ -21,6 +26,18 @@ const BONE_NAMES = [
   'Ear_L',
   'Ear_R',
   'Hump',
+  'Eye_L',
+  'Eye_R',
+  'Happy_L',
+  'Happy_R',
+  'Refuse_L',
+  'Refuse_R',
+  'FurCollar_0',
+  'FurCollar_1',
+  'FurCollar_2',
+  'FurCollar_3',
+  'FurCollar_4',
+  'FurCollar_5',
 ];
 
 const BONE_PARENTS = [
@@ -35,6 +52,18 @@ const BONE_PARENTS = [
   2,  // 8: Ear_L -> Head
   2,  // 9: Ear_R -> Head
   0,  // 10: Hump -> Body
+  2,  // 11: Eye_L -> Head
+  2,  // 12: Eye_R -> Head
+  2,  // 13: Happy_L -> Head
+  2,  // 14: Happy_R -> Head
+  2,  // 15: Refuse_L -> Head
+  2,  // 16: Refuse_R -> Head
+  BONE_NECK, // 17: FurCollar_0 -> Neck
+  BONE_NECK, // 18: FurCollar_1 -> Neck
+  BONE_NECK, // 19: FurCollar_2 -> Neck
+  BONE_NECK, // 20: FurCollar_3 -> Neck
+  BONE_NECK, // 21: FurCollar_4 -> Neck
+  BONE_NECK, // 22: FurCollar_5 -> Neck
 ];
 
 function clamp01(v: number): number {
@@ -416,10 +445,10 @@ function sanitizeNormals(normals: Float32Array): Float32Array {
 
 /**
  * Exports the sculpted animal as a binary glTF 2.0 (.glb) asset including:
- * - Full 11-bone skeletal rig & skin weights
+ * - Full 17-bone skeletal rig & skin weights (with rigid facial swap joints)
  * - Baked procedural spots, stripes & vertex linear colors
  * - Skinned instanced fur coat (Highland / Yak)
- * - Three looping animation clips: Idle, Walk, Eat (with smile/round/chew morph targets)
+ * - Five looping animation clips: Idle, Walk, Eat, Happy, Refuse
  */
 export function exportAnimalToGlb(
   compiled: CompiledScene,
@@ -772,12 +801,12 @@ export function exportAnimalToGlb(
     sceneRootNodes.push(nodeIdx);
   }
 
-  // 5. Bake Looping Animation Clips: Idle, Walk, Eat
+  // 5. Bake Looping Animation Clips: Idle, Walk, Eat, Happy, Refuse
   const gltfAnimations: Record<string, unknown>[] = [];
 
   const bakeClip = (
     clipName: string,
-    mode: 'idle' | 'walk' | 'eat',
+    mode: 'idle' | 'walk' | 'eat' | 'happy' | 'refuse',
     duration: number,
     numIntervals: number,
     loopBlendSec: number
@@ -801,9 +830,13 @@ export function exportAnimalToGlb(
         idleBlend: mode === 'idle' ? 1 : 0,
         walkBlend: mode === 'walk' ? 1 : 0,
         eatBlend: mode === 'eat' ? 1 : 0,
+        happyBlend: mode === 'happy' ? 1 : 0,
+        refuseBlend: mode === 'refuse' ? 1 : 0,
         idleTime: t,
         walkTime: t,
         eatTime: t,
+        happyTime: t,
+        refuseTime: t,
       });
 
       const globalJointMats: Float32Array[] = [];
@@ -880,7 +913,7 @@ export function exportAnimalToGlb(
     const samplers: Record<string, unknown>[] = [];
     const channels: Record<string, unknown>[] = [];
 
-    for (let b = 0; b < MAX_BONES; b++) {
+    for (let b = 0; b < BONE_FUR_COLLAR_0; b++) {
       const tAcc = addVec3Accessor(bin, boneTrans[b]);
       const tSampler = samplers.length;
       samplers.push({ input: timeAcc, output: tAcc, interpolation: 'LINEAR' });
@@ -909,6 +942,61 @@ export function exportAnimalToGlb(
   bakeClip('Idle', 'idle', 6.0, 120, 0.45);
   bakeClip('Walk', 'walk', (2 * Math.PI) / 5.2, 48, 0.0);
   bakeClip('Eat', 'eat', 3.4, 85, 0.25);
+  bakeClip('Happy', 'happy', 1.8, 54, 0.0);
+  bakeClip('Refuse', 'refuse', 2.2, 66, 0.0);
+
+  // Layered CollarFold pose clip (targets ONLY FurCollar_0..5 so Roblox layers it over Idle/Walk/Happy/Refuse)
+  if (fur && fur.instanceCount > 0) {
+    const foldEv = evaluateAnimalAnimation(rig, {
+      idleBlend: 0,
+      walkBlend: 0,
+      eatBlend: 0,
+      happyBlend: 0,
+      refuseBlend: 0,
+      collarFoldBlend: 1,
+      idleTime: 0,
+      walkTime: 0,
+      eatTime: 0,
+    });
+    const mNeckSkin = foldEv.boneMatrices.subarray(BONE_NECK * 16, BONE_NECK * 16 + 16);
+    const invNeckGlobal = mat4Invert(mat4Multiply(mNeckSkin, plusPivotMats[BONE_NECK]));
+    const foldTimes = new Float32Array([0, 1.0]);
+    const foldTimeAcc = addScalarFloatAccessor(bin, foldTimes, true);
+    const foldSamplers: Record<string, unknown>[] = [];
+    const foldChannels: Record<string, unknown>[] = [];
+
+    for (let k = 0; k < FUR_COLLAR_BONE_COUNT; k++) {
+      const b = BONE_FUR_COLLAR_0 + k;
+      const mSkin = foldEv.boneMatrices.subarray(b * 16, b * 16 + 16);
+      const globalMat = mat4Multiply(mSkin, plusPivotMats[b]);
+      const localMat = mat4Multiply(invNeckGlobal, globalMat);
+      const q = mat4ToQuat(localMat);
+      const tData = new Float32Array([
+        localMat[12], localMat[13], localMat[14],
+        localMat[12], localMat[13], localMat[14],
+      ]);
+      const rData = new Float32Array([
+        q[0], q[1], q[2], q[3],
+        q[0], q[1], q[2], q[3],
+      ]);
+
+      const tAcc = addVec3Accessor(bin, tData);
+      const tSampler = foldSamplers.length;
+      foldSamplers.push({ input: foldTimeAcc, output: tAcc, interpolation: 'LINEAR' });
+      foldChannels.push({ sampler: tSampler, target: { node: b, path: 'translation' } });
+
+      const rAcc = addVec4FloatAccessor(bin, rData);
+      const rSampler = foldSamplers.length;
+      foldSamplers.push({ input: foldTimeAcc, output: rAcc, interpolation: 'LINEAR' });
+      foldChannels.push({ sampler: rSampler, target: { node: b, path: 'rotation' } });
+    }
+
+    gltfAnimations.push({
+      name: 'CollarFold',
+      samplers: foldSamplers,
+      channels: foldChannels,
+    });
+  }
 
   // Align BIN chunk to 4 bytes
   const binPad = (4 - (bin.byteLength % 4)) % 4;

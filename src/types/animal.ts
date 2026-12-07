@@ -19,7 +19,8 @@ export type AccessoryShape =
   | 'tailTip'
   | 'furTuft'
   | 'smileCurve'
-  | 'hairCrest';
+  | 'hairCrest'
+  | 'udder';
 
 export type PatternShape = 'spot' | 'stripes';
 
@@ -85,7 +86,7 @@ export interface AnimalNode {
 
 export type ShadingMode = 'clay' | 'wireframe' | 'clayWire';
 
-export type AnimationMode = 'off' | 'idle' | 'walk' | 'eat';
+export type AnimationMode = 'off' | 'idle' | 'walk' | 'eat' | 'happy' | 'refuse';
 
 export interface PresetMetadata {
   id: string;

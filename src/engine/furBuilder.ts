@@ -9,7 +9,11 @@ import {
   transformPoint,
 } from './math';
 import type { GeneratedMesh } from './marchingCubes';
-import type { CompiledScene } from './sdf';
+import {
+  BONE_FUR_COLLAR_0,
+  FUR_COLLAR_BONE_COUNT,
+  type CompiledScene,
+} from './sdf';
 import type { Vec3 } from '../types/animal';
 
 export interface FurPrototypeGeometry {
@@ -551,14 +555,78 @@ export function generateFurInstances(
       compiled.sdfPrims,
       rig
     );
-    boneIndices[tOff] = skin.idx[0];
-    boneIndices[tOff + 1] = skin.idx[1];
-    boneIndices[tOff + 2] = skin.idx[2];
-    boneIndices[tOff + 3] = skin.idx[3];
-    boneWeights[tOff] = skin.wgt[0];
-    boneWeights[tOff + 1] = skin.wgt[1];
-    boneWeights[tOff + 2] = skin.wgt[2];
-    boneWeights[tOff + 3] = skin.wgt[3];
+
+    // Blend fur tufts in the neck collar band onto the 6 radial FurCollar bones
+    const dx = inst.pos[0] - rig.collarCenter[0];
+    const dy = inst.pos[1] - rig.collarCenter[1];
+    const dz = inst.pos[2] - rig.collarCenter[2];
+    const axial = dx * rig.collarAxis[0] + dy * rig.collarAxis[1] + dz * rig.collarAxis[2];
+    const rxVec = dx - rig.collarAxis[0] * axial;
+    const ryVec = dy - rig.collarAxis[1] * axial;
+    const rzVec = dz - rig.collarAxis[2] * axial;
+    const radLen = Math.hypot(rxVec, ryVec, rzVec);
+    const midAx =
+      axial +
+      (inst.dirY[0] * rig.collarAxis[0] +
+        inst.dirY[1] * rig.collarAxis[1] +
+        inst.dirY[2] * rig.collarAxis[2]) *
+        (inst.length * 0.42);
+    const bandHalf = Math.max(0.16 * rig.scale, rig.collarRadius * 0.48);
+    const effAxial =
+      Math.abs(axial) > bandHalf * 1.15
+        ? Math.abs(axial)
+        : axial * midAx <= 0
+          ? 0
+          : Math.min(Math.abs(axial), Math.abs(midAx));
+    const axialMask = 1 - smoothstep(bandHalf * 0.42, bandHalf, effAxial);
+    const radialMask =
+      1 - smoothstep(rig.collarRadius * 1.45, rig.collarRadius * 1.88, radLen);
+    let collarW = clamp01(axialMask * radialMask);
+    if (collarW > 0.88) collarW = 1.0;
+
+    if (collarW > 0.02 && radLen > 1e-4 && rig.collarRadialDirs.length === FUR_COLLAR_BONE_COUNT) {
+      const uAxis = rig.collarRadialDirs[0];
+      const vAxis = normalize3(cross3(rig.collarAxis, uAxis));
+      const cu = rxVec * uAxis[0] + ryVec * uAxis[1] + rzVec * uAxis[2];
+      const cv = rxVec * vAxis[0] + ryVec * vAxis[1] + rzVec * vAxis[2];
+      let ang = Math.atan2(cv, cu);
+      if (ang < 0) ang += Math.PI * 2;
+      const sectorF = (ang / (Math.PI * 2)) * FUR_COLLAR_BONE_COUNT;
+      const k0 = Math.floor(sectorF) % FUR_COLLAR_BONE_COUNT;
+      const k1 = (k0 + 1) % FUR_COLLAR_BONE_COUNT;
+      const frac = sectorF - Math.floor(sectorF);
+      const w0 = collarW * (1 - frac);
+      const w1 = collarW * frac;
+      const rem = 1 - collarW;
+      if (rem <= 1e-4) {
+        boneIndices[tOff] = BONE_FUR_COLLAR_0 + k0;
+        boneIndices[tOff + 1] = BONE_FUR_COLLAR_0 + k1;
+        boneIndices[tOff + 2] = 0;
+        boneIndices[tOff + 3] = 0;
+        boneWeights[tOff] = 1 - frac;
+        boneWeights[tOff + 1] = frac;
+        boneWeights[tOff + 2] = 0;
+        boneWeights[tOff + 3] = 0;
+      } else {
+        boneIndices[tOff] = BONE_FUR_COLLAR_0 + k0;
+        boneIndices[tOff + 1] = BONE_FUR_COLLAR_0 + k1;
+        boneIndices[tOff + 2] = skin.idx[0];
+        boneIndices[tOff + 3] = 0;
+        boneWeights[tOff] = w0;
+        boneWeights[tOff + 1] = w1;
+        boneWeights[tOff + 2] = rem;
+        boneWeights[tOff + 3] = 0;
+      }
+    } else {
+      boneIndices[tOff] = skin.idx[0];
+      boneIndices[tOff + 1] = skin.idx[1];
+      boneIndices[tOff + 2] = skin.idx[2];
+      boneIndices[tOff + 3] = skin.idx[3];
+      boneWeights[tOff] = skin.wgt[0];
+      boneWeights[tOff + 1] = skin.wgt[1];
+      boneWeights[tOff + 2] = skin.wgt[2];
+      boneWeights[tOff + 3] = skin.wgt[3];
+    }
   }
 
   return {

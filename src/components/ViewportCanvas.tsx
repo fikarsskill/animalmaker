@@ -31,9 +31,12 @@ interface ViewportCanvasProps {
   selectedNode: AnimalNode | null;
   shading: ShadingMode;
   animMode: AnimationMode;
+  collarFold: boolean;
+  hasFurCoat: boolean;
   resolution: number;
   onChangeShading: (mode: ShadingMode) => void;
   onChangeAnimMode: (mode: AnimationMode) => void;
+  onToggleCollarFold: () => void;
   onChangeResolution: (res: number) => void;
   onPlacerMove: (
     nodeId: string,
@@ -50,9 +53,12 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
   selectedNode,
   shading,
   animMode,
+  collarFold,
+  hasFurCoat,
   resolution,
   onChangeShading,
   onChangeAnimMode,
+  onToggleCollarFold,
   onChangeResolution,
   onPlacerMove,
 }) => {
@@ -91,9 +97,14 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
     idleBlend: animMode === 'idle' ? 1 : 0,
     walkBlend: animMode === 'walk' ? 1 : 0,
     eatBlend: animMode === 'eat' ? 1 : 0,
+    happyBlend: animMode === 'happy' ? 1 : 0,
+    refuseBlend: animMode === 'refuse' ? 1 : 0,
+    collarFoldBlend: collarFold && hasFurCoat ? 1 : 0,
     idleTime: 0,
     walkTime: 0,
     eatTime: 0,
+    happyTime: 0,
+    refuseTime: 0,
     floorScrollZ: 0,
   });
   const boneBufferRef = useRef<Float32Array>(new Float32Array(MAX_BONES * 16));
@@ -104,6 +115,8 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
     rig,
     shading,
     animMode,
+    collarFold,
+    hasFurCoat,
     selectedNode,
     onPlacerMove,
   });
@@ -112,6 +125,8 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
     rig,
     shading,
     animMode,
+    collarFold,
+    hasFurCoat,
     selectedNode,
     onPlacerMove,
   };
@@ -166,6 +181,8 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
         rig: curRig,
         shading: curShading,
         animMode: curAnimMode,
+        collarFold: curCollarFold,
+        hasFurCoat: curHasFur,
         selectedNode: curSel,
       } = latestRef.current;
 
@@ -177,13 +194,22 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
       const targetIdle = effectiveMode === 'idle' ? 1 : 0;
       const targetWalk = effectiveMode === 'walk' ? 1 : 0;
       const targetEat = effectiveMode === 'eat' ? 1 : 0;
+      const targetHappy = effectiveMode === 'happy' ? 1 : 0;
+      const targetRefuse = effectiveMode === 'refuse' ? 1 : 0;
+      const targetCollarFold = !isPlacing && curHasFur && curCollarFold ? 1 : 0;
       const alpha = 1 - Math.exp(-6.5 * dt);
       st.idleBlend += (targetIdle - st.idleBlend) * alpha;
       st.walkBlend += (targetWalk - st.walkBlend) * alpha;
       st.eatBlend += (targetEat - st.eatBlend) * alpha;
+      st.happyBlend += (targetHappy - st.happyBlend) * alpha;
+      st.refuseBlend += (targetRefuse - st.refuseBlend) * alpha;
+      st.collarFoldBlend += (targetCollarFold - st.collarFoldBlend) * alpha;
       if (st.idleBlend < 0.001 && targetIdle === 0) st.idleBlend = 0;
       if (st.walkBlend < 0.001 && targetWalk === 0) st.walkBlend = 0;
       if (st.eatBlend < 0.001 && targetEat === 0) st.eatBlend = 0;
+      if (st.happyBlend < 0.001 && targetHappy === 0) st.happyBlend = 0;
+      if (st.refuseBlend < 0.001 && targetRefuse === 0) st.refuseBlend = 0;
+      if (st.collarFoldBlend < 0.001 && targetCollarFold === 0) st.collarFoldBlend = 0;
 
       if (st.idleBlend > 0) st.idleTime += dt;
       if (st.walkBlend > 0) {
@@ -195,6 +221,16 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
       } else if (targetEat === 0) {
         st.eatTime = 0;
       }
+      if (st.happyBlend > 0) {
+        st.happyTime += dt;
+      } else if (targetHappy === 0) {
+        st.happyTime = 0;
+      }
+      if (st.refuseBlend > 0) {
+        st.refuseTime += dt;
+      } else if (targetRefuse === 0) {
+        st.refuseTime = 0;
+      }
 
       const animEval = evaluateAnimalAnimation(
         curRig,
@@ -202,9 +238,14 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
           idleBlend: st.idleBlend,
           walkBlend: st.walkBlend,
           eatBlend: st.eatBlend,
+          happyBlend: st.happyBlend,
+          refuseBlend: st.refuseBlend,
+          collarFoldBlend: st.collarFoldBlend,
           idleTime: st.idleTime,
           walkTime: st.walkTime,
           eatTime: st.eatTime,
+          happyTime: st.happyTime,
+          refuseTime: st.refuseTime,
         },
         boneBufferRef.current
       );
@@ -479,6 +520,8 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
                 { id: 'idle', label: 'Idle' },
                 { id: 'walk', label: 'Walk' },
                 { id: 'eat', label: 'Eat' },
+                { id: 'happy', label: 'Senang' },
+                { id: 'refuse', label: 'Nolak' },
               ] as { id: AnimationMode; label: string }[]
             ).map((anim) => {
               const active = animMode === anim.id && toolMode !== 'placer';
@@ -503,6 +546,24 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
               );
             })}
           </div>
+
+          {/* Layered Fur CollarFold Toggle */}
+          {hasFurCoat && (
+            <div className="flex items-center p-1 bg-[#18191D]/90 backdrop-blur-sm border border-white/10 rounded-lg">
+              <button
+                type="button"
+                onClick={onToggleCollarFold}
+                className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                  collarFold && toolMode !== 'placer'
+                    ? 'bg-[#E58B49] text-[#141518]'
+                    : 'text-neutral-300 hover:text-white'
+                }`}
+                title="Lipat bulu cincin leher untuk kalung/pita (animasi layer terpisah untuk Roblox)"
+              >
+                CollarFold {collarFold ? 'ON' : 'OFF'}
+              </button>
+            </div>
+          )}
 
           {/* Shading Mode */}
           <div className="flex items-center gap-1 p-1 bg-[#18191D]/90 backdrop-blur-sm border border-white/10 rounded-lg">

@@ -30,6 +30,19 @@ export const BONE_TAIL = 7;
 export const BONE_EAR_L = 8;
 export const BONE_EAR_R = 9;
 export const BONE_HUMP = 10;
+export const BONE_EYE_L = 11;
+export const BONE_EYE_R = 12;
+export const BONE_HAPPY_L = 13;
+export const BONE_HAPPY_R = 14;
+export const BONE_REFUSE_L = 15;
+export const BONE_REFUSE_R = 16;
+export const FUR_COLLAR_BONE_COUNT = 6;
+export const BONE_FUR_COLLAR_0 = 17;
+export const BONE_FUR_COLLAR_1 = 18;
+export const BONE_FUR_COLLAR_2 = 19;
+export const BONE_FUR_COLLAR_3 = 20;
+export const BONE_FUR_COLLAR_4 = 21;
+export const BONE_FUR_COLLAR_5 = 22;
 
 export interface CompiledSdfPrim {
   id: string;
@@ -209,6 +222,9 @@ export function compileAnimalScene(root: AnimalNode): CompiledScene {
     if (node.id === 'tail' || node.shape === 'tailTip') return BONE_TAIL;
     if (node.shape === 'ear' || node.id === 'ears') {
       return worldPosX >= 0 ? BONE_EAR_L : BONE_EAR_R;
+    }
+    if (node.shape === 'eye') {
+      return worldPosX >= 0 ? BONE_EYE_L : BONE_EYE_R;
     }
     if (node.id === 'mane-top' || node.id === 'mane-side') return BONE_HEAD;
     if (node.id === 'dewlap') return BONE_NECK;

@@ -1,12 +1,19 @@
 import {
   computePointSkinWeights,
   extractAnimalRigFromPrims,
+  getFacialTuckDepth,
+  type AnimalRig,
 } from './animation';
 import { cross3, dot3, normalize3, transformDir, transformPoint } from './math';
 import {
   BONE_BODY,
+  BONE_EYE_L,
+  BONE_HAPPY_L,
+  BONE_HAPPY_R,
   BONE_HEAD,
   BONE_NECK,
+  BONE_REFUSE_L,
+  BONE_REFUSE_R,
   evaluateSdfDistance,
   evaluateSdfNormal,
   getTargetSdfPrimsForNode,
@@ -657,6 +664,36 @@ function buildLocalAccessoryMesh(acc: CompiledAccessory): RawMeshData {
       }
       break;
     }
+    case 'udder': {
+      // Seamless flared-collar udder pouch + 4 cute rounded teats (~244 tris)
+      // Ascending y profile for outward CCW normals; y=0..+0.26 tucks inside belly so zero gap ever shows
+      const teatColor: Vec3 = [
+        Math.max(0, c[0] * 0.94),
+        Math.max(0, c[1] * 0.84),
+        Math.max(0, c[2] * 0.87),
+      ];
+      const pouchProfile = [
+        { y: -0.78, r: 0.00 }, // smooth bottom pole
+        { y: -0.68, r: 0.50 }, // bottom cushion
+        { y: -0.46, r: 0.82 }, // rounded lower belly
+        { y: -0.20, r: 0.96 }, // plump upper pouch below belly
+        { y: 0.00, r: 1.00 }, // exact belly skin collar (full width!)
+        { y: 0.16, r: 0.98 }, // deep inner sleeve inside skin
+        { y: 0.34, r: 0.86 }, // tall inner anchor inside belly
+        { y: 0.46, r: 0.00 }, // closed cap deep inside belly
+      ];
+      appendLatheProfile(m, pouchProfile, c, r, 12);
+
+      const tx = 0.34;
+      const tzFront = 0.34;
+      const tzBack = -0.34;
+      const ty = -0.78;
+      appendSphere(m, -tx, ty, tzFront, 0.17, 0.32, 0.17, teatColor, r, 4, 6);
+      appendSphere(m, tx, ty, tzFront, 0.17, 0.32, 0.17, teatColor, r, 4, 6);
+      appendSphere(m, -tx, ty, tzBack, 0.16, 0.30, 0.16, teatColor, r, 4, 6);
+      appendSphere(m, tx, ty, tzBack, 0.16, 0.30, 0.16, teatColor, r, 4, 6);
+      break;
+    }
     default:
       appendSphere(m, 0, 0, 0, 1, 1, 1, c, r, 6, 10);
   }
@@ -695,9 +732,45 @@ function getConformHeight(shape: CompiledAccessory['shape']): number {
       return 0.48;
     case 'furTuft':
       return 0.58;
+    case 'udder':
+      return 0.35;
     default:
       return 0.65;
   }
+}
+
+function findBellySurfaceHit(
+  prims: CompiledSdfPrim[],
+  x: number,
+  startY: number,
+  z: number,
+  maxRise = 0.55
+): number | null {
+  let y = startY;
+  const maxY = startY + maxRise;
+  if (evaluateSdfDistance(prims, x, y, z) <= 0) {
+    for (let i = 0; i < 16; i++) {
+      y -= 0.025;
+      if (evaluateSdfDistance(prims, x, y, z) > 0) break;
+    }
+  }
+  let yOut = y;
+  while (y < maxY) {
+    const yNext = y + 0.022;
+    if (evaluateSdfDistance(prims, x, yNext, z) <= 0) {
+      let lo = yOut;
+      let hi = yNext;
+      for (let b = 0; b < 7; b++) {
+        const mid = (lo + hi) * 0.5;
+        if (evaluateSdfDistance(prims, x, mid, z) <= 0) hi = mid;
+        else lo = mid;
+      }
+      return (lo + hi) * 0.5;
+    }
+    yOut = yNext;
+    y = yNext;
+  }
+  return null;
 }
 
 function computeSmileCurveMorphs(
@@ -893,6 +966,287 @@ function computeSmileCurveMorphs(
   return { roundDelta, flatDelta, chewVec };
 }
 
+function appendSurfaceTubeStroke(
+  raw: RawMeshData,
+  points: { pos: Vec3; radius: number }[],
+  surfPrims: CompiledSdfPrim[],
+  col: Vec3,
+  rough: number,
+  ringSegs = 6
+): void {
+  if (points.length < 3) return;
+  const rings: { p: Vec3; n: Vec3 }[][] = [];
+  let prevSide: Vec3 = [1, 0, 0];
+
+  for (let i = 0; i < points.length; i++) {
+    const pt = points[i].pos;
+    const rad = points[i].radius;
+    const pPrev = points[Math.max(0, i - 1)].pos;
+    const pNext = points[Math.min(points.length - 1, i + 1)].pos;
+    const tang = normalize3([
+      pNext[0] - pPrev[0],
+      pNext[1] - pPrev[1],
+      pNext[2] - pPrev[2],
+    ]);
+    const surfN =
+      surfPrims.length > 0
+        ? evaluateSdfNormal(surfPrims, pt[0], pt[1], pt[2], 0.008)
+        : ([0, 0, 1] as Vec3);
+    let side = cross3(tang, surfN);
+    const sLen = Math.hypot(side[0], side[1], side[2]);
+    if (sLen < 1e-4) {
+      side = prevSide;
+    } else {
+      side = [side[0] / sLen, side[1] / sLen, side[2] / sLen];
+      prevSide = side;
+    }
+    const upN = normalize3(cross3(side, tang));
+
+    const ring: { p: Vec3; n: Vec3 }[] = [];
+    for (let j = 0; j < ringSegs; j++) {
+      const phi = (j / ringSegs) * Math.PI * 2;
+      const cp = Math.cos(phi);
+      const sp = Math.sin(phi);
+      const nVec = normalize3([
+        side[0] * cp + upN[0] * sp,
+        side[1] * cp + upN[1] * sp,
+        side[2] * cp + upN[2] * sp,
+      ]);
+      ring.push({
+        p: [pt[0] + nVec[0] * rad, pt[1] + nVec[1] * rad, pt[2] + nVec[2] * rad],
+        n: nVec,
+      });
+    }
+    rings.push(ring);
+  }
+
+  for (let i = 0; i < points.length - 1; i++) {
+    const r0 = points[i].radius > 1e-5;
+    const r1 = points[i + 1].radius > 1e-5;
+    for (let j = 0; j < ringSegs; j++) {
+      const jn = (j + 1) % ringSegs;
+      const a = rings[i][j];
+      const b = rings[i + 1][j];
+      const d = rings[i + 1][jn];
+      const e = rings[i][jn];
+      if (r0 && r1) {
+        pushQuad(raw, a.p, b.p, d.p, e.p, a.n, b.n, d.n, e.n, col, rough);
+      } else if (!r0 && r1) {
+        const capN = normalize3([
+          a.n[0] + b.n[0] + d.n[0],
+          a.n[1] + b.n[1] + d.n[1],
+          a.n[2] + b.n[2] + d.n[2],
+        ]);
+        pushTri(raw, a.p, b.p, d.p, capN, b.n, d.n, col, rough);
+      } else if (r0 && !r1) {
+        const capN = normalize3([
+          a.n[0] + b.n[0] + e.n[0],
+          a.n[1] + b.n[1] + e.n[1],
+          a.n[2] + b.n[2] + e.n[2],
+        ]);
+        pushTri(raw, a.p, b.p, e.p, a.n, capN, e.n, col, rough);
+      }
+    }
+  }
+}
+
+function appendSurfaceBlushPatch(
+  raw: RawMeshData,
+  cheekCenter: Vec3,
+  surfPrims: CompiledSdfPrim[],
+  snoutHoriz: Vec3,
+  eyeR: number
+): void {
+  const surfCenter =
+    surfPrims.length > 0
+      ? projectPointToSdfSurface(surfPrims, cheekCenter, 0.002)
+      : cheekCenter;
+  const outN =
+    surfPrims.length > 0
+      ? evaluateSdfNormal(surfPrims, surfCenter[0], surfCenter[1], surfCenter[2], 0.008)
+      : ([0, 0, 1] as Vec3);
+
+  let hAxis = cross3([0, 1, 0], outN);
+  if (Math.hypot(hAxis[0], hAxis[1], hAxis[2]) < 1e-4) hAxis = [1, 0, 0];
+  hAxis = normalize3(hAxis);
+  if (dot3(hAxis, snoutHoriz) < 0) {
+    hAxis = [-hAxis[0], -hAxis[1], -hAxis[2]];
+  }
+  const uAxis = normalize3(cross3(outN, hAxis));
+
+  const rx = eyeR * 1.15;
+  const ry = eyeR * 0.68;
+  const proud = Math.max(0.004, eyeR * 0.085);
+  const sink = Math.max(0.004, eyeR * 0.08);
+
+  const col: Vec3 = [1.0, 0.48, 0.64];
+  const rough = 0.82;
+  const rings = 3;
+  const segs = 12;
+
+  const grid: { p: Vec3; n: Vec3 }[][] = [];
+  for (let r = 0; r <= rings; r++) {
+    const rt = r / rings; // 0 = center peak, 1 = outer rim tucked slightly into cheek
+    const domeH = Math.cos(rt * Math.PI * 0.5) * proud - rt * rt * sink;
+    const ring: { p: Vec3; n: Vec3 }[] = [];
+    for (let j = 0; j < segs; j++) {
+      const a = (j / segs) * Math.PI * 2;
+      const lx = Math.cos(a) * rx * rt;
+      const ly = Math.sin(a) * ry * rt;
+      const samplePt: Vec3 = [
+        surfCenter[0] + hAxis[0] * lx + uAxis[0] * ly,
+        surfCenter[1] + hAxis[1] * lx + uAxis[1] * ly,
+        surfCenter[2] + hAxis[2] * lx + uAxis[2] * ly,
+      ];
+      const baseSurf =
+        surfPrims.length > 0
+          ? projectPointToSdfSurface(surfPrims, samplePt, 0)
+          : samplePt;
+      const pN =
+        surfPrims.length > 0
+          ? evaluateSdfNormal(surfPrims, baseSurf[0], baseSurf[1], baseSurf[2], 0.008)
+          : outN;
+      const p: Vec3 = [
+        baseSurf[0] + pN[0] * domeH,
+        baseSurf[1] + pN[1] * domeH,
+        baseSurf[2] + pN[2] * domeH,
+      ];
+      const rimTilt = rt * 0.55;
+      const n = normalize3([
+        pN[0] + (hAxis[0] * Math.cos(a) + uAxis[0] * Math.sin(a)) * rimTilt,
+        pN[1] + (hAxis[1] * Math.cos(a) + uAxis[1] * Math.sin(a)) * rimTilt,
+        pN[2] + (hAxis[2] * Math.cos(a) + uAxis[2] * Math.sin(a)) * rimTilt,
+      ]);
+      ring.push({ p, n });
+    }
+    grid.push(ring);
+  }
+
+  for (let r = 0; r < rings; r++) {
+    for (let j = 0; j < segs; j++) {
+      const jn = (j + 1) % segs;
+      const a = grid[r][j];
+      const b = grid[r + 1][j];
+      const d = grid[r + 1][jn];
+      const e = grid[r][jn];
+      if (r === 0) {
+        pushTri(raw, a.p, b.p, d.p, a.n, b.n, d.n, col, rough);
+      } else {
+        pushQuad(raw, a.p, b.p, d.p, e.p, a.n, b.n, d.n, e.n, col, rough);
+      }
+    }
+  }
+}
+
+function buildEyeExpressionRawMeshes(
+  acc: CompiledAccessory,
+  compiled: CompiledScene,
+  rig: AnimalRig,
+  surfPrims: CompiledSdfPrim[]
+): { happyRaw: RawMeshData; refuseRaw: RawMeshData; tuckOffset: Vec3 } {
+  const isLeft = acc.boneId === BONE_EYE_L;
+  const inDir = rig.eyeInDirs[isLeft ? 0 : 1];
+  const outN: Vec3 = [-inDir[0], -inDir[1], -inDir[2]];
+  const tuckOffset: Vec3 = [
+    inDir[0] * getFacialTuckDepth(rig.scale),
+    inDir[1] * getFacialTuckDepth(rig.scale),
+    inDir[2] * getFacialTuckDepth(rig.scale),
+  ];
+
+  const ePos = transformPoint(acc.worldMatrix, [0, 0, 0]);
+  const sx = Math.hypot(acc.worldMatrix[0], acc.worldMatrix[1], acc.worldMatrix[2]) || 0.072;
+  const sz = Math.hypot(acc.worldMatrix[8], acc.worldMatrix[9], acc.worldMatrix[10]) || 0.072;
+  const eyeR = (sx + sz) * 0.5;
+
+  let horiz = cross3([0, 1, 0], outN);
+  if (Math.hypot(horiz[0], horiz[1], horiz[2]) < 1e-4) horiz = [1, 0, 0];
+  horiz = normalize3(horiz);
+  const up = normalize3(cross3(outN, horiz));
+
+  const snoutPrim = compiled.sdfPrims.find((p) => p.id === 'snout');
+  const snoutDir: Vec3 = snoutPrim
+    ? normalize3([
+        snoutPrim.worldPos[0] - ePos[0],
+        0,
+        snoutPrim.worldPos[2] - ePos[2],
+      ])
+    : [0, 0, 1];
+  const snoutHoriz: Vec3 =
+    dot3(snoutDir, horiz) >= 0 ? horiz : [-horiz[0], -horiz[1], -horiz[2]];
+
+  const headPrim = compiled.sdfPrims.find(
+    (p) => p.boneId === BONE_HEAD && p.op !== 'smoothSubtract'
+  );
+  const headLum = headPrim
+    ? 0.299 * headPrim.color[0] +
+      0.587 * headPrim.color[1] +
+      0.114 * headPrim.color[2]
+    : 0.5;
+  const isDarkCoat = headLum < 0.17;
+  const happyInk: Vec3 = isDarkCoat ? [0.96, 0.91, 0.85] : [0.13, 0.09, 0.08];
+  const refuseInk: Vec3 = isDarkCoat ? [0.98, 0.44, 0.50] : [0.16, 0.08, 0.09];
+
+  const lift = Math.max(0.0055, eyeR * 0.125);
+  const projectPt = (hx: number, vy: number, extraLift = 0): Vec3 => {
+    const rawPt: Vec3 = [
+      ePos[0] + horiz[0] * hx + up[0] * vy,
+      ePos[1] + horiz[1] * hx + up[1] * vy,
+      ePos[2] + horiz[2] * hx + up[2] * vy,
+    ];
+    return surfPrims.length > 0
+      ? projectPointToSdfSurface(surfPrims, rawPt, lift + extraLift)
+      : [
+          rawPt[0] + outN[0] * (lift + extraLift),
+          rawPt[1] + outN[1] * (lift + extraLift),
+          rawPt[2] + outN[2] * (lift + extraLift),
+        ];
+  };
+
+  // 1. Happy: Cute curved inverted-U (∩) + soft pink cheek blush
+  const happyRaw = createEmptyRaw();
+  const arcPts: { pos: Vec3; radius: number }[] = [];
+  const arcSegs = 8;
+  for (let i = 0; i <= arcSegs; i++) {
+    const t = i / arcSegs;
+    const theta = (t - 0.5) * Math.PI * 0.94;
+    const hx = Math.sin(theta) * (eyeR * 1.12);
+    const vy = (Math.cos(theta) - 0.34) * (eyeR * 0.96);
+    const taper = Math.sin(t * Math.PI);
+    const rad = i === 0 || i === arcSegs ? 0 : eyeR * (0.14 + 0.10 * taper);
+    arcPts.push({ pos: projectPt(hx, vy), radius: rad });
+  }
+  appendSurfaceTubeStroke(happyRaw, arcPts, surfPrims, happyInk, 0.40, 6);
+
+  const cheekCenter: Vec3 = [
+    ePos[0] - up[0] * (eyeR * 1.48) + snoutHoriz[0] * (eyeR * 0.54),
+    ePos[1] - up[1] * (eyeR * 1.48) + snoutHoriz[1] * (eyeR * 0.54),
+    ePos[2] - up[2] * (eyeR * 1.48) + snoutHoriz[2] * (eyeR * 0.54),
+  ];
+  appendSurfaceBlushPatch(happyRaw, cheekCenter, surfPrims, snoutHoriz, eyeR);
+
+  // 2. Refuse: Crisp X cross eyes
+  const refuseRaw = createEmptyRaw();
+  const arm = eyeR * 0.96;
+  const strokeSegs = 6;
+  for (let sIdx = 0; sIdx < 2; sIdx++) {
+    const signY = sIdx === 0 ? 1 : -1;
+    const pts: { pos: Vec3; radius: number }[] = [];
+    for (let i = 0; i <= strokeSegs; i++) {
+      const t = i / strokeSegs;
+      const u = t * 2 - 1;
+      const hx = u * arm;
+      const vy = u * arm * signY;
+      const taper = Math.sin(t * Math.PI);
+      const rad = i === 0 || i === strokeSegs ? 0 : eyeR * (0.15 + 0.07 * taper);
+      const extra = sIdx === 1 ? 0.0018 * taper : 0;
+      pts.push({ pos: projectPt(hx, vy, extra), radius: rad });
+    }
+    appendSurfaceTubeStroke(refuseRaw, pts, surfPrims, refuseInk, 0.38, 6);
+  }
+
+  return { happyRaw, refuseRaw, tuckOffset };
+}
+
 export function buildAccessoriesMesh(
   accessories: CompiledAccessory[],
   compiled?: CompiledScene
@@ -930,8 +1284,34 @@ export function buildAccessoriesMesh(
 
     const baseVertOffset = outPos.length / 3;
     const axisCenterW = transformPoint(wm, [0, 0, 0]);
+    const yAxisW = transformDir(wm, [0, 1, 0]);
+    const accSyW = Math.hypot(yAxisW[0], yAxisW[1], yAxisW[2]) || 0.088;
+    const udderCenterSurfY =
+      acc.shape === 'udder' && shouldConform
+        ? (findBellySurfaceHit(
+            targetPrims,
+            axisCenterW[0],
+            axisCenterW[1] - 0.22,
+            axisCenterW[2],
+            0.75
+          ) ?? axisCenterW[1])
+        : axisCenterW[1];
+    const udderCenterSkin =
+      acc.shape === 'udder' && compiled && rig
+        ? computePointSkinWeights(
+            axisCenterW[0],
+            udderCenterSurfY + 0.03,
+            axisCenterW[2],
+            compiled.sdfPrims,
+            rig
+          )
+        : null;
     const fallbackSkin =
-      compiled && rig && acc.boneId === BONE_BODY && acc.shape !== 'tailTip'
+      compiled &&
+      rig &&
+      acc.boneId === BONE_BODY &&
+      acc.shape !== 'tailTip' &&
+      acc.shape !== 'udder'
         ? computePointSkinWeights(
             axisCenterW[0],
             axisCenterW[1],
@@ -1001,6 +1381,47 @@ export function buildAccessoriesMesh(
             wp[1] + (cwSurf[1] - cw[1]),
             wp[2] + (cwSurf[2] - cw[2]),
           ];
+        } else if (acc.shape === 'udder') {
+          // Hug the curved torso/belly SDF 360° so no edge lifts even when widened
+          const hitY = findBellySurfaceHit(
+            targetPrims,
+            wp[0],
+            udderCenterSurfY - 0.20,
+            wp[2],
+            0.55
+          );
+          let attachX = wp[0];
+          let attachY = hitY ?? udderCenterSurfY;
+          let attachZ = wp[2];
+          if (hitY === null || hitY > udderCenterSurfY + 0.28) {
+            // Outer widened rim goes past belly bottom: pull diagonally onto curved side flank
+            const flankSurf = projectPointToSdfSurface(
+              targetPrims,
+              [wp[0], udderCenterSurfY + 0.14, wp[2]],
+              0
+            );
+            attachX = flankSurf[0];
+            attachY = flankSurf[1];
+            attachZ = flankSurf[2];
+          }
+          if (ly >= 0) {
+            wp = [
+              attachX,
+              attachY + ly * accSyW - acc.normalOffset,
+              attachZ,
+            ];
+          } else {
+            const depthT = Math.min(1, Math.max(0, -ly / 0.78));
+            const smoothAnchorY =
+              attachY * (1 - depthT * 0.45) +
+              udderCenterSurfY * (depthT * 0.45);
+            const xzPull = 1 - depthT * 0.45;
+            wp = [
+              attachX * xzPull + wp[0] * (1 - xzPull),
+              smoothAnchorY + ly * accSyW - acc.normalOffset,
+              attachZ * xzPull + wp[2] * (1 - xzPull),
+            ];
+          }
         } else {
           if (ly < conformH) {
             const baseW = transformPoint(wm, [lx, 0, lz]);
@@ -1045,6 +1466,11 @@ export function buildAccessoriesMesh(
         const headW = (1 - t) * 0.42;
         outBoneIdx.push(acc.boneId, BONE_HEAD, 0, 0);
         outBoneWgt.push(1 - headW, headW, 0, 0);
+      } else if (acc.shape === 'udder' && udderCenterSkin) {
+        // Uniform symmetric belly-center skin weights across the whole udder & all 4 teats
+        // so individual swinging legs never drag or stretch one teat unevenly
+        outBoneIdx.push(...udderCenterSkin.idx);
+        outBoneWgt.push(...udderCenterSkin.wgt);
       } else if (acc.id === 'mane-top' || acc.id === 'mane-side') {
         outBoneIdx.push(BONE_HEAD, BONE_NECK, 0, 0);
         outBoneWgt.push(0.78, 0.22, 0, 0);
@@ -1136,6 +1562,109 @@ export function buildAccessoriesMesh(
         baseVertOffset + f1,
         baseVertOffset + f2,
         f3 === -1 ? 0xffffffff : baseVertOffset + f3
+      );
+    }
+
+    // Procedural facial swap expressions (Happy ∩∩ + pink blush, Refuse X X) for every eye
+    if (acc.shape === 'eye' && compiled && rig) {
+      const headSurfPrims =
+        targetPrims.length > 0
+          ? targetPrims
+          : compiled.sdfPrims.filter(
+              (p) => p.boneId === BONE_HEAD && p.op !== 'smoothSubtract'
+            );
+      const { happyRaw, refuseRaw, tuckOffset } = buildEyeExpressionRawMeshes(
+        acc,
+        compiled,
+        rig,
+        headSurfPrims.length > 0 ? headSurfPrims : compiled.sdfPrims
+      );
+      const isLeft = acc.boneId === BONE_EYE_L;
+
+      const appendExprRaw = (
+        exprRaw: RawMeshData,
+        exprBoneId: number,
+        offset: Vec3
+      ) => {
+        const exprBase = outPos.length / 3;
+        const vertCount = exprRaw.positions.length / 3;
+        for (let i = 0; i < exprRaw.positions.length; i += 3) {
+          outPos.push(
+            exprRaw.positions[i] + offset[0],
+            exprRaw.positions[i + 1] + offset[1],
+            exprRaw.positions[i + 2] + offset[2]
+          );
+          outNorm.push(
+            exprRaw.normals[i],
+            exprRaw.normals[i + 1],
+            exprRaw.normals[i + 2]
+          );
+          outCol.push(
+            exprRaw.colors[i],
+            exprRaw.colors[i + 1],
+            exprRaw.colors[i + 2]
+          );
+          outRough.push(exprRaw.roughness[i / 3]);
+          outBoneIdx.push(exprBoneId, 0, 0, 0);
+          outBoneWgt.push(1, 0, 0, 0);
+        }
+        for (let z = 0; z < vertCount * 3; z++) {
+          outMouthRoundDelta.push(0);
+          outMouthFlatDelta.push(0);
+        }
+        for (let z = 0; z < vertCount * 4; z++) {
+          outMouthChewVec.push(0);
+        }
+        for (let w = 0; w < exprRaw.wirePairs.length; w += 2) {
+          const v0 = exprBase + exprRaw.wirePairs[w];
+          const v1 = exprBase + exprRaw.wirePairs[w + 1];
+          const idx0 = v0 * 3;
+          const idx1 = v1 * 3;
+          outWire.push(
+            outPos[idx0] + outNorm[idx0] * 0.0022,
+            outPos[idx0 + 1] + outNorm[idx0 + 1] * 0.0022,
+            outPos[idx0 + 2] + outNorm[idx0 + 2] * 0.0022,
+            outPos[idx1] + outNorm[idx1] * 0.0022,
+            outPos[idx1 + 1] + outNorm[idx1 + 1] * 0.0022,
+            outPos[idx1 + 2] + outNorm[idx1 + 2] * 0.0022
+          );
+          const b0 = v0 * 4;
+          const b1 = v1 * 4;
+          outWireBoneIdx.push(
+            outBoneIdx[b0], outBoneIdx[b0 + 1], outBoneIdx[b0 + 2], outBoneIdx[b0 + 3],
+            outBoneIdx[b1], outBoneIdx[b1 + 1], outBoneIdx[b1 + 2], outBoneIdx[b1 + 3]
+          );
+          outWireBoneWgt.push(
+            outBoneWgt[b0], outBoneWgt[b0 + 1], outBoneWgt[b0 + 2], outBoneWgt[b0 + 3],
+            outBoneWgt[b1], outBoneWgt[b1 + 1], outBoneWgt[b1 + 2], outBoneWgt[b1 + 3]
+          );
+          outWireMouthRoundDelta.push(0, 0, 0, 0, 0, 0);
+          outWireMouthFlatDelta.push(0, 0, 0, 0, 0, 0);
+          outWireMouthChewVec.push(0, 0, 0, 0, 0, 0, 0, 0);
+        }
+        for (let f = 0; f < exprRaw.quadFaces.length; f += 4) {
+          const f0 = exprRaw.quadFaces[f];
+          const f1 = exprRaw.quadFaces[f + 1];
+          const f2 = exprRaw.quadFaces[f + 2];
+          const f3 = exprRaw.quadFaces[f + 3];
+          outQuadFaces.push(
+            exprBase + f0,
+            exprBase + f1,
+            exprBase + f2,
+            f3 === -1 ? 0xffffffff : exprBase + f3
+          );
+        }
+      };
+
+      appendExprRaw(
+        happyRaw,
+        isLeft ? BONE_HAPPY_L : BONE_HAPPY_R,
+        tuckOffset
+      );
+      appendExprRaw(
+        refuseRaw,
+        isLeft ? BONE_REFUSE_L : BONE_REFUSE_R,
+        tuckOffset
       );
     }
   }

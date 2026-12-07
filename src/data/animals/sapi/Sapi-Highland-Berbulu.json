@@ -257,6 +257,58 @@
             },
             "children": [
               {
+                "id": "neck-bell",
+                "name": "Kalung Lonceng Ternak",
+                "role": "accessory",
+                "shape": "bell",
+                "op": "union",
+                "enabled": true,
+                "mirrorX": false,
+                "blend": 0,
+                "color": "#F5C736",
+                "roughness": 0.24,
+                "position": [0, 0.01, 0.08],
+                "rotation": [2, 0, 0],
+                "scale": [0.3, 0.3, 0.3],
+                "taper": 0,
+                "bend": 0,
+                "placer": {
+                  "enabled": true,
+                  "alignToNormal": false,
+                  "normalOffset": 0,
+                  "anchorNormal": [0, 0, 1],
+                  "targetMode": "all",
+                  "flushToSurface": true
+                },
+                "children": []
+              },
+              {
+                "id": "neck-ribbon",
+                "name": "Pita Leher (Opsional)",
+                "role": "accessory",
+                "shape": "ribbon",
+                "op": "union",
+                "enabled": false,
+                "mirrorX": false,
+                "blend": 0,
+                "color": "#D9544D",
+                "roughness": 0.62,
+                "position": [0, 0.01, 0.08],
+                "rotation": [2, 0, 0],
+                "scale": [0.3, 0.3, 0.3],
+                "taper": 0,
+                "bend": 0,
+                "placer": {
+                  "enabled": true,
+                  "alignToNormal": false,
+                  "normalOffset": 0,
+                  "anchorNormal": [0, 0, 1],
+                  "targetMode": "all",
+                  "flushToSurface": true
+                },
+                "children": []
+              },
+              {
                 "id": "head",
                 "name": "Kepala Highland",
                 "role": "sdf",

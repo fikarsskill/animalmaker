@@ -245,7 +245,57 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <option value="furTuft">Bulu Tuft / Surai</option>
               <option value="hairCrest">Jambul Rambut (Spiky)</option>
               <option value="smileCurve">Garis Senyum (Arc)</option>
+              <option value="udder">Ambing Pink (Udder)</option>
             </select>
+          </div>
+        )}
+
+        {node.shape === 'udder' && (
+          <div className="pt-3 border-t border-white/8 space-y-2.5">
+            <div className="text-[11px] font-semibold text-neutral-300">
+              Ukuran Ambing (Auto-Snap Lekukan Perut)
+            </div>
+            <SliderRow
+              label="Lebar Ambing (Kiri-Kanan)"
+              value={node.scale[0]}
+              min={0.05}
+              max={0.38}
+              step={0.005}
+              onChange={(v) => updateVec('scale', 0, v)}
+            />
+            <SliderRow
+              label="Tinggi / Turun Ambing"
+              value={node.scale[1]}
+              min={0.04}
+              max={0.26}
+              step={0.005}
+              onChange={(v) => updateVec('scale', 1, v)}
+            />
+            <SliderRow
+              label="Panjang Ambing (Depan-Belakang)"
+              value={node.scale[2]}
+              min={0.06}
+              max={0.36}
+              step={0.005}
+              onChange={(v) => updateVec('scale', 2, v)}
+            />
+            <SliderRow
+              label="Masuk ke Kulit (Overlap)"
+              value={-node.placer.normalOffset}
+              min={-0.015}
+              max={0.035}
+              step={0.002}
+              onChange={(v) =>
+                onChange((p) => ({
+                  ...p,
+                  placer: {
+                    ...p.placer,
+                    flushToSurface: true,
+                    normalOffset: -v,
+                  },
+                }))
+              }
+            />
           </div>
         )}
 
@@ -415,29 +465,31 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               />
             </div>
 
-            <div className="space-y-2 pt-1">
-              <SliderRow
-                label="Skala X (Lebar)"
-                value={node.scale[0]}
-                min={0.02}
-                max={1.4}
-                onChange={(v) => updateVec('scale', 0, v)}
-              />
-              <SliderRow
-                label="Skala Y (Tinggi)"
-                value={node.scale[1]}
-                min={0.02}
-                max={1.4}
-                onChange={(v) => updateVec('scale', 1, v)}
-              />
-              <SliderRow
-                label="Skala Z (Kedalaman)"
-                value={node.scale[2]}
-                min={0.02}
-                max={1.4}
-                onChange={(v) => updateVec('scale', 2, v)}
-              />
-            </div>
+            {node.shape !== 'udder' && (
+              <div className="space-y-2 pt-1">
+                <SliderRow
+                  label="Skala X (Lebar)"
+                  value={node.scale[0]}
+                  min={0.02}
+                  max={1.4}
+                  onChange={(v) => updateVec('scale', 0, v)}
+                />
+                <SliderRow
+                  label="Skala Y (Tinggi)"
+                  value={node.scale[1]}
+                  min={0.02}
+                  max={1.4}
+                  onChange={(v) => updateVec('scale', 1, v)}
+                />
+                <SliderRow
+                  label="Skala Z (Kedalaman)"
+                  value={node.scale[2]}
+                  min={0.02}
+                  max={1.4}
+                  onChange={(v) => updateVec('scale', 2, v)}
+                />
+              </div>
+            )}
 
             <div className="space-y-2 pt-1">
               <SliderRow

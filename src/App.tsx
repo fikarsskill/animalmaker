@@ -10,6 +10,12 @@ import {
   PRESET_LIST,
   updateNodeById,
 } from './data/presets';
+import {
+  ANIMAL_VARIANTS,
+  applyAnimalVariant,
+  getDefaultVariantForPreset,
+  type AnimalVariantId,
+} from './data/variants';
 import { updateNodeWithAdaptiveChildren } from './engine/adaptive';
 import { generateFurInstances } from './engine/furBuilder';
 import { exportAnimalToGlb } from './engine/glbExporter';
@@ -29,11 +35,19 @@ import type { AnimalNode, AnimationMode, ShadingMode, Vec3 } from './types/anima
 
 export default function App() {
   const initialPreset = useMemo(() => createPresetTree(DEFAULT_PRESET_ID), []);
+  const initialVariant = useMemo(
+    () => getDefaultVariantForPreset(initialPreset.meta.id),
+    [initialPreset]
+  );
   const [activePresetId, setActivePresetId] = useState<string>(initialPreset.meta.id);
-  const [root, setRoot] = useState<AnimalNode>(() => initialPreset.tree);
+  const [activeVariant, setActiveVariant] = useState<AnimalVariantId>(initialVariant);
+  const [root, setRoot] = useState<AnimalNode>(() =>
+    applyAnimalVariant(initialPreset.tree, initialVariant, initialPreset.meta.id)
+  );
   const [selectedId, setSelectedId] = useState<string>(initialPreset.meta.defaultSelectedId);
   const [shading, setShading] = useState<ShadingMode>('clay');
   const [animMode, setAnimMode] = useState<AnimationMode>('idle');
+  const [collarFold, setCollarFold] = useState<boolean>(true);
   const [resolution, setResolution] = useState<number>(36);
   const [adaptiveChildren, setAdaptiveChildren] = useState<boolean>(true);
 
@@ -77,11 +91,37 @@ export default function App() {
     [activePresetMeta]
   );
 
+  const activeVariantMeta = useMemo(
+    () => ANIMAL_VARIANTS.find((v) => v.id === activeVariant) ?? ANIMAL_VARIANTS[0],
+    [activeVariant]
+  );
+
   const handleLoadPreset = (presetId: string) => {
     const loaded = createPresetTree(presetId);
+    const nextVariant = getDefaultVariantForPreset(loaded.meta.id);
+    const nextTree = applyAnimalVariant(loaded.tree, nextVariant, loaded.meta.id);
     setActivePresetId(loaded.meta.id);
-    setRoot(loaded.tree);
-    setSelectedId(loaded.meta.defaultSelectedId);
+    setActiveVariant(nextVariant);
+    setRoot(nextTree);
+    setSelectedId(
+      findNodeById(nextTree, loaded.meta.defaultSelectedId)
+        ? loaded.meta.defaultSelectedId
+        : 'body'
+    );
+  };
+
+  const handleChangeVariant = (nextVariant: AnimalVariantId) => {
+    const loaded = createPresetTree(activePresetId);
+    const nextTree = applyAnimalVariant(loaded.tree, nextVariant, loaded.meta.id);
+    setActiveVariant(nextVariant);
+    setRoot(nextTree);
+    setSelectedId((prevSelected) =>
+      findNodeById(nextTree, prevSelected)
+        ? prevSelected
+        : findNodeById(nextTree, loaded.meta.defaultSelectedId)
+          ? loaded.meta.defaultSelectedId
+          : 'body'
+    );
   };
 
   const handleToggleEnabled = (id: string) => {
@@ -208,13 +248,16 @@ export default function App() {
     handlePlacerMove(nodeId, localPos, localNormal);
   };
 
+  const exportBaseName = `${root.name} ${activeVariantMeta.label.replace(/\s*\([^)]*\)/g, '')}`;
+  const exportSlug = `${root.name.toLowerCase().replace(/\s+/g, '_')}_${activeVariantMeta.shortSlug}`;
+
   const handleExportObj = () => {
-    const objText = exportMeshesToObj(sdfMesh, accMesh, root.name, furInstances);
+    const objText = exportMeshesToObj(sdfMesh, accMesh, exportBaseName, furInstances);
     const blob = new Blob([objText], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${root.name.toLowerCase().replace(/\s+/g, '_')}.obj`;
+    a.download = `${exportSlug}.obj`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -224,7 +267,7 @@ export default function App() {
       compiled,
       sdfMesh,
       accMesh,
-      root.name,
+      exportBaseName,
       furInstances
     );
     const blob = new Blob([glbBytes.buffer as ArrayBuffer], {
@@ -233,7 +276,7 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${root.name.toLowerCase().replace(/\s+/g, '_')}.glb`;
+    a.download = `${exportSlug}.glb`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -280,6 +323,19 @@ export default function App() {
                   </option>
                 ))}
               </select>
+              <select
+                aria-label="Pilih Varian Umur & Gender"
+                value={activeVariant}
+                onChange={(e) => handleChangeVariant(e.target.value as AnimalVariantId)}
+                className="bg-[#212328] text-xs font-medium text-[#ECEAE4] border border-white/10 rounded-md px-2.5 py-1 focus:outline-none focus:border-[#E58B49] cursor-pointer shrink-0"
+                title="Otomatis ubah menjadi Betina, Jantan, Anak Jantan, atau Anak Betina dari 1 JSON"
+              >
+                {ANIMAL_VARIANTS.map((variant) => (
+                  <option key={variant.id} value={variant.id}>
+                    {variant.label}
+                  </option>
+                ))}
+              </select>
             </>
           )}
         </nav>
@@ -297,7 +353,7 @@ export default function App() {
             type="button"
             onClick={handleExportGlb}
             className="px-4 py-1.5 text-xs font-semibold rounded-md bg-[#E58B49] text-[#141518] hover:bg-[#EDA067] transition-colors whitespace-nowrap shrink-0"
-            title="Export glTF Binary (.GLB) dengan Rig & Animasi Idle, Walk, Eat"
+            title="Export glTF Binary (.GLB) dengan Rig & Animasi Idle, Walk, Eat, Happy, Refuse, CollarFold"
           >
             Export GLB + Animasi
           </button>
@@ -322,9 +378,12 @@ export default function App() {
           selectedNode={selectedNode}
           shading={shading}
           animMode={animMode}
+          collarFold={collarFold}
+          hasFurCoat={compiled.furCoat.enabled}
           resolution={resolution}
           onChangeShading={setShading}
           onChangeAnimMode={setAnimMode}
+          onToggleCollarFold={() => setCollarFold((v) => !v)}
           onChangeResolution={setResolution}
           onPlacerMove={handlePlacerMove}
         />
