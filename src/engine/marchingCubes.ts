@@ -293,7 +293,7 @@ export function extractSdfSurfaceMesh(
     }
   }
 
-  // Step 3: Relax quad edge loops tangentially (eliminates voxel stair-stepping)
+  // Step 3: Tangential valence-aware relaxation (10 passes) with SDF surface projection
   const neighbors: number[][] = Array.from({ length: numVerts }, () => []);
   const addLink = (u: number, v: number) => {
     if (!neighbors[u].includes(v)) neighbors[u].push(v);
@@ -307,15 +307,73 @@ export function extractSdfSurfaceMesh(
     addLink(d, a);
   }
 
+  // Weight relaxation slightly higher on irregular valence stars (3, 5, 6...) and their immediate ring
+  const relaxWeight = new Float32Array(numVerts);
+  for (let v = 0; v < numVerts; v++) {
+    const deg = neighbors[v].length;
+    if (deg === 0) continue;
+    if (deg !== 4) {
+      relaxWeight[v] = 0.64;
+    } else {
+      let hasPoleNb = false;
+      const nb = neighbors[v];
+      for (let k = 0; k < nb.length; k++) {
+        if (neighbors[nb[k]].length !== 4) {
+          hasPoleNb = true;
+          break;
+        }
+      }
+      relaxWeight[v] = hasPoleNb ? 0.54 : 0.42;
+    }
+  }
+
   let curPos = new Float32Array(vertPos);
   let nextPos = new Float32Array(vertPos.length);
-  for (let pass = 0; pass < 2; pass++) {
+  const surfNorm = new Float32Array(numVerts * 3);
+  const maxNewtonStep = voxelSize * 0.55;
+
+  const updateSurfNormalsFromQuads = (pts: Float32Array) => {
+    surfNorm.fill(0);
+    for (let q = 0; q < quads.length; q += 4) {
+      const i0 = quads[q] * 3;
+      const i1 = quads[q + 1] * 3;
+      const i2 = quads[q + 2] * 3;
+      const i3 = quads[q + 3] * 3;
+      // Diagonals cross product gives area-weighted quad normal
+      const acx = pts[i2] - pts[i0], acy = pts[i2 + 1] - pts[i0 + 1], acz = pts[i2 + 2] - pts[i0 + 2];
+      const bdx = pts[i3] - pts[i1], bdy = pts[i3 + 1] - pts[i1 + 1], bdz = pts[i3 + 2] - pts[i1 + 2];
+      const qnx = acy * bdz - acz * bdy;
+      const qny = acz * bdx - acx * bdz;
+      const qnz = acx * bdy - acy * bdx;
+      surfNorm[i0] += qnx; surfNorm[i0 + 1] += qny; surfNorm[i0 + 2] += qnz;
+      surfNorm[i1] += qnx; surfNorm[i1 + 1] += qny; surfNorm[i1 + 2] += qnz;
+      surfNorm[i2] += qnx; surfNorm[i2 + 1] += qny; surfNorm[i2 + 2] += qnz;
+      surfNorm[i3] += qnx; surfNorm[i3 + 1] += qny; surfNorm[i3 + 2] += qnz;
+    }
+    for (let v = 0; v < numVerts; v++) {
+      const o = v * 3;
+      const len = Math.hypot(surfNorm[o], surfNorm[o + 1], surfNorm[o + 2]);
+      if (len > 1e-6) {
+        const inv = 1 / len;
+        surfNorm[o] *= inv;
+        surfNorm[o + 1] *= inv;
+        surfNorm[o + 2] *= inv;
+      } else {
+        surfNorm[o + 1] = 1;
+      }
+    }
+  };
+
+  for (let pass = 0; pass < 10; pass++) {
+    updateSurfNormalsFromQuads(curPos);
+
     for (let v = 0; v < numVerts; v++) {
       const nb = neighbors[v];
+      const vo = v * 3;
       if (nb.length === 0) {
-        nextPos[v * 3] = curPos[v * 3];
-        nextPos[v * 3 + 1] = curPos[v * 3 + 1];
-        nextPos[v * 3 + 2] = curPos[v * 3 + 2];
+        nextPos[vo] = curPos[vo];
+        nextPos[vo + 1] = curPos[vo + 1];
+        nextPos[vo + 2] = curPos[vo + 2];
         continue;
       }
       let ax = 0, ay = 0, az = 0;
@@ -326,12 +384,38 @@ export function extractSdfSurfaceMesh(
         az += curPos[nk + 2];
       }
       const inv = 1 / nb.length;
-      const vx = curPos[v * 3];
-      const vy = curPos[v * 3 + 1];
-      const vz = curPos[v * 3 + 2];
-      nextPos[v * 3] = vx + (ax * inv - vx) * 0.48;
-      nextPos[v * 3 + 1] = vy + (ay * inv - vy) * 0.48;
-      nextPos[v * 3 + 2] = vz + (az * inv - vz) * 0.48;
+      const w = relaxWeight[v];
+      let dx = (ax * inv - curPos[vo]) * w;
+      let dy = (ay * inv - curPos[vo + 1]) * w;
+      let dz = (az * inv - curPos[vo + 2]) * w;
+
+      // Project displacement onto tangent plane so quads slide along skin instead of shrinking inward
+      const nxS = surfNorm[vo];
+      const nyS = surfNorm[vo + 1];
+      const nzS = surfNorm[vo + 2];
+      const nDot = dx * nxS + dy * nyS + dz * nzS;
+      dx -= nxS * nDot;
+      dy -= nyS * nDot;
+      dz -= nzS * nDot;
+
+      let px = curPos[vo] + dx;
+      let py = curPos[vo + 1] + dy;
+      let pz = curPos[vo + 2] + dz;
+
+      // Pull back to exact d = 0 SDF skin along surface normal each pass so curvature & thin sheets never shrink
+      if (pass < 9) {
+        const dist = evaluateSdfDistance(prims, px, py, pz);
+        if (Math.abs(dist) > 1e-4) {
+          const step = Math.max(-maxNewtonStep, Math.min(maxNewtonStep, dist));
+          px -= nxS * step;
+          py -= nyS * step;
+          pz -= nzS * step;
+        }
+      }
+
+      nextPos[vo] = px;
+      nextPos[vo + 1] = py;
+      nextPos[vo + 2] = pz;
     }
     const tmp = curPos;
     curPos = nextPos;

@@ -52,7 +52,6 @@ function scaleTreeUniform(node: AnimalNode, s: number, isRoot = true): AnimalNod
       ? {
           ...node.furParams,
           length: node.furParams.length * s,
-          thickness: node.furParams.thickness * s,
         }
       : undefined,
     children: node.children.map((ch) => scaleTreeUniform(ch, s, false)),
@@ -305,13 +304,11 @@ export function applyAnimalVariant(
     } else if (node.role === 'fur' && furParams) {
       if (variant === 'male') {
         furParams.length *= 1.07;
-        furParams.thickness *= 1.06;
       } else if (variant === 'female') {
         furParams.length *= 0.96;
       } else {
         // Extra fluffy teddy-bear calf fur
         furParams.length *= 0.90;
-        furParams.thickness *= 1.12;
         furParams.bangsLength *= 0.94;
         furParams.skirtLength *= 0.78;
       }

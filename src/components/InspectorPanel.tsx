@@ -634,19 +634,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         {node.role === 'fur' && (
           <div className="pt-3 border-t border-white/8 space-y-2.5">
             <div className="text-[11px] font-semibold text-neutral-300">
-              Mantel Bulu Instanced (Poisson + Genteng)
+              Mantel Bulu Instanced (Grid + Genteng)
             </div>
             {(() => {
-              const fp = node.furParams ?? {
-                density: 320,
-                length: 0.24,
-                thickness: 0.088,
-                gravity: 0.76,
-                bangsLength: 1.65,
-                skirtLength: 1.55,
-                tipLightness: 0.26,
-                swayAmount: 0.35,
-                seed: 42,
+              const fp = {
+                density: node.furParams?.density ?? 320,
+                length: node.furParams?.length ?? 0.24,
+                gravity: node.furParams?.gravity ?? 0.76,
+                bangsLength: node.furParams?.bangsLength ?? 1.65,
+                skirtLength: node.furParams?.skirtLength ?? 1.55,
+                tipLightness: node.furParams?.tipLightness ?? 0.26,
+                swayAmount: node.furParams?.swayAmount ?? 0.35,
+                underbellyFur: node.furParams?.underbellyFur ?? true,
               };
               const setFur = (patch: Partial<typeof fp>) =>
                 onChange((p) => ({
@@ -659,7 +658,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     label="Jumlah Gumpalan (Density)"
                     value={fp.density}
                     min={100}
-                    max={520}
+                    max={700}
                     step={10}
                     onChange={(v) => setFur({ density: v })}
                   />
@@ -670,14 +669,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     max={0.45}
                     step={0.01}
                     onChange={(v) => setFur({ length: v })}
-                  />
-                  <SliderRow
-                    label="Ketebalan Gumpal"
-                    value={fp.thickness}
-                    min={0.04}
-                    max={0.14}
-                    step={0.005}
-                    onChange={(v) => setFur({ thickness: v })}
                   />
                   <SliderRow
                     label="Jatuh Gravitasi (Genteng)"
@@ -719,14 +710,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     step={0.05}
                     onChange={(v) => setFur({ swayAmount: v })}
                   />
-                  <SliderRow
-                    label="Seed Sebaran Poisson"
-                    value={fp.seed}
-                    min={1}
-                    max={100}
-                    step={1}
-                    onChange={(v) => setFur({ seed: v })}
-                  />
+                  <label className="flex items-center justify-between gap-2 pt-1 text-[11px] text-neutral-300 cursor-pointer select-none">
+                    <span>Bulu Perut Bawah</span>
+                    <input
+                      type="checkbox"
+                      checked={fp.underbellyFur}
+                      onChange={(e) => setFur({ underbellyFur: e.target.checked })}
+                      className="w-3.5 h-3.5 rounded accent-[#E58B49] cursor-pointer"
+                    />
+                  </label>
                 </>
               );
             })()}

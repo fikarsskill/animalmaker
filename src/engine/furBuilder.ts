@@ -11,10 +11,13 @@ import {
 import type { GeneratedMesh } from './marchingCubes';
 import {
   BONE_FUR_COLLAR_0,
+  evaluateSdfDistance,
   FUR_COLLAR_BONE_COUNT,
   type CompiledScene,
 } from './sdf';
 import type { Vec3 } from '../types/animal';
+
+const FUR_COVER = 1.15;
 
 export interface FurPrototypeGeometry {
   positions: Float32Array;
@@ -54,18 +57,19 @@ function mulberry32(seed: number) {
 }
 
 /**
- * 3-segment solid 4-sided fur tuft prototype (12 quads = 24 tris per tuft):
- * - Root tucked slightly inward (-0.12) so tufts never float
- * - Swells softly at mid-lower segment, curves gently inward toward coat, tapers to crisp point
+ * 4-segment watertight 4-sided fur tuft prototype (16 quads = 32 tris per tuft):
+ * - Sealed root tip (-0.14) and tapered root collar (-0.05) tucked inward (-Z) so roots stay buried in skin
+ * - Swells softly at mid-lower segment, curves gently toward coat, tapers to crisp point
  * - Stores uUvT (0 at root -> 1 at tip) for root-dark AO gradient and vertex wind sway
  */
 export function buildFurClumpPrototype(): FurPrototypeGeometry {
   const segs = 4;
   const rings = [
-    { y: -0.10, rx: 1.00, rz: 0.62, zOff: 0.00, t: 0.0 },
-    { y: 0.34, rx: 0.90, rz: 0.62, zOff: 0.13, t: 0.34 },
-    { y: 0.70, rx: 0.48, rz: 0.38, zOff: 0.05, t: 0.70 },
-    { y: 1.00, rx: 0.04, rz: 0.04, zOff: -0.10, t: 1.0 },
+    { y: -0.14, rx: 0.015, rz: 0.015, zOff: -0.24, t: 0.0 },
+    { y: -0.05, rx: 0.82,  rz: 0.42,  zOff: -0.22, t: 0.0 },
+    { y: 0.16,  rx: 1.18,  rz: 0.64,  zOff: -0.04, t: 0.18 },
+    { y: 0.60,  rx: 0.62,  rz: 0.44,  zOff: 0.06,  t: 0.64 },
+    { y: 1.00,  rx: 0.03,  rz: 0.03,  zOff: -0.10, t: 1.0 },
   ];
 
   const ringPts: { p: Vec3; n: Vec3; t: number }[][] = [];
@@ -129,8 +133,8 @@ export function buildFurClumpPrototype(): FurPrototypeGeometry {
     uvT: new Float32Array(uvT),
     indices: new Uint16Array(indices),
     wireIndices: new Uint16Array(wireIndices),
-    quadCountPerInstance: (rings.length - 1) * segs, // 12 quads
-    triCountPerInstance: (rings.length - 1) * segs * 2, // 24 tris
+    quadCountPerInstance: (rings.length - 1) * segs, // 16 quads
+    triCountPerInstance: (rings.length - 1) * segs * 2, // 32 tris
   };
 }
 
@@ -176,13 +180,14 @@ export function generateFurInstances(
   }
 
   const params = fur.params;
-  const rand = mulberry32(params.seed || 42);
+  const rand = mulberry32(1337);
   const triCount = Math.floor(sdfMesh.vertexCount / 3);
   const pos = sdfMesh.positions;
   const norm = sdfMesh.normals;
 
-  // Compute area-weighted CDF and overall vertical bounds of SDF surface
-  const cdf = new Float64Array(triCount);
+  // Compute triangle areas, max edge lengths, and overall vertical bounds of SDF surface
+  const triArea = new Float64Array(triCount);
+  const triMaxEdge = new Float32Array(triCount);
   let totalArea = 0;
   let minY = Infinity;
   let maxY = -Infinity;
@@ -201,12 +206,18 @@ export function generateFurInstances(
 
     const abx = bx - ax, aby = by - ay, abz = bz - az;
     const acx = cx - ax, acy = cy - ay, acz = cz - az;
+    const bcx = cx - bx, bcy = cy - by, bcz = cz - bz;
     const cxp = aby * acz - abz * acy;
     const cyp = abz * acx - abx * acz;
     const czp = abx * acy - aby * acx;
     const area = 0.5 * Math.hypot(cxp, cyp, czp);
+    triArea[t] = area;
+    triMaxEdge[t] = Math.max(
+      Math.hypot(abx, aby, abz),
+      Math.hypot(bcx, bcy, bcz),
+      Math.hypot(acx, acy, acz)
+    );
     totalArea += area;
-    cdf[t] = totalArea;
   }
 
   if (totalArea <= 1e-6) {
@@ -222,65 +233,33 @@ export function generateFurInstances(
     };
   }
 
-  const pickTriangle = (): number => {
-    const r = rand() * totalArea;
-    let lo = 0;
-    let hi = triCount - 1;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (cdf[mid] < r) lo = mid + 1;
-      else hi = mid;
-    }
-    return lo;
-  };
-
-  // Spatial hash for fast 3D Poisson disk minimum-distance checks
   const targetCount = Math.max(80, Math.min(700, Math.round(params.density)));
-  const baseMinDist = Math.max(
-    0.052,
-    Math.min(0.17, Math.sqrt(totalArea / (targetCount * 1.6)))
-  );
-  const cellSize = baseMinDist;
-  const grid = new Map<string, Vec3[]>();
-
-  const checkAndInsert = (pt: Vec3, minDist: number): boolean => {
-    const r2 = minDist * minDist;
-    const gx = Math.floor(pt[0] / cellSize);
-    const gy = Math.floor(pt[1] / cellSize);
-    const gz = Math.floor(pt[2] / cellSize);
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dy = -1; dy <= 1; dy++) {
-        for (let dz = -1; dz <= 1; dz++) {
-          const bucket = grid.get(`${gx + dx},${gy + dy},${gz + dz}`);
-          if (!bucket) continue;
-          for (let k = 0; k < bucket.length; k++) {
-            const q = bucket[k];
-            const d2 =
-              (pt[0] - q[0]) ** 2 + (pt[1] - q[1]) ** 2 + (pt[2] - q[2]) ** 2;
-            if (d2 < r2) return false;
-          }
-        }
-      }
-    }
-    const key = `${gx},${gy},${gz}`;
-    const list = grid.get(key);
-    if (list) list.push(pt);
-    else grid.set(key, [pt]);
-    return true;
-  };
-
   const instances: RawTuftInstance[] = [];
+  const legPrims = compiled.sdfPrims.filter((p) => p.id.startsWith('legs-'));
 
-  const evaluateCandidate = (pt: Vec3, nrm: Vec3, bangsOnly: boolean): boolean => {
+  interface FurCandidate {
+    pt: Vec3;
+    nrm: Vec3;
+    isOnHead: boolean;
+    isBangsZone: boolean;
+    headLocal: Vec3;
+    bodyLocal: Vec3;
+    lenMult: number;
+    thickMult: number;
+    customBias: Vec3 | null;
+    prioritySq: number;
+  }
+
+  const classifyCandidate = (pt: Vec3, nrm: Vec3): FurCandidate | null => {
     // 1. Exclude hoof / sole zone at the bottom of legs
-    if (pt[1] < minY + 0.088) return false;
+    if (pt[1] < minY + 0.088) return null;
 
     // 2. Exclude muzzle (snout) so nostrils & smile remain completely crisp
     if (fur.snoutWorldPos) {
       const sx = (pt[0] - fur.snoutWorldPos[0]) / Math.max(0.08, fur.snoutScale[0] * 1.12);
       const sy = (pt[1] - fur.snoutWorldPos[1]) / Math.max(0.08, fur.snoutScale[1] * 1.15);
       const sz = (pt[2] - fur.snoutWorldPos[2]) / Math.max(0.08, fur.snoutScale[2] * 1.25);
-      if (sx * sx + sy * sy + sz * sz < 1.0) return false;
+      if (sx * sx + sy * sy + sz * sz < 1.0) return null;
     }
 
     const headLocal = transformPoint(fur.invHeadMatrix, pt);
@@ -299,62 +278,127 @@ export function generateFurInstances(
       headLocal[2] > -0.08 &&
       Math.abs(headLocal[0]) < fur.headScale[0] * 0.86;
 
-    if (bangsOnly && !isBangsZone) return false;
-    if (!bangsOnly && isBangsZone) return false;
-
     // 3. Exclude immediate eye socket area (bangs above still drape over brow!)
     if (!isBangsZone) {
       for (const eyeP of fur.eyeWorldPositions) {
         const dEye = Math.hypot(pt[0] - eyeP[0], pt[1] - eyeP[1], pt[2] - eyeP[2]);
-        if (dEye < 0.11) return false;
+        if (dEye < 0.082) return null;
       }
     }
 
-    // 4. Region-specific length, thickness & spacing
+    // 3b. Optional underbelly exclusion (when Bulu Perut Bawah is OFF): only torso underside (never head/chin or any part of legs)
+    if (!params.underbellyFur && !isOnHead && nrm[1] < -0.45) {
+      let isOnLeg = false;
+      for (let li = 0; li < legPrims.length; li++) {
+        const lp = legPrims[li];
+        const dx = pt[0] - lp.worldPos[0];
+        const dz = pt[2] - lp.worldPos[2];
+        const rx = lp.scale[0] * 1.48;
+        if (dx * dx + dz * dz < rx * rx && pt[1] < lp.worldPos[1] + lp.scale[1] * 0.65) {
+          isOnLeg = true;
+          break;
+        }
+      }
+      if (!isOnLeg) return null;
+    }
+
+    // 4. Region-specific length & thickness multipliers (uniform priority = 1 across all valid areas)
     let lenMult = 0.96;
     let thickMult = 1.0;
-    let localMinDist = baseMinDist;
     let customBias: Vec3 | null = null;
-    let outwardPush = 0;
+    const isTopHead =
+      isOnHead &&
+      headLocal[1] > 0.06 &&
+      Math.abs(headLocal[0]) < fur.headScale[0] * 0.88;
 
-    if (isBangsZone) {
+    if (isTopHead) {
       const centerWeight = 1.0 - smoothstep(0.0, fur.headScale[0] * 0.86, Math.abs(headLocal[0]));
-      lenMult = params.bangsLength * (0.78 + 0.38 * centerWeight);
-      thickMult = 1.06;
-      localMinDist = baseMinDist * 0.62;
-      // Sweep bangs forward and down over the brow & eyes
+      const fwdZoneMix = smoothstep(-0.22, 0.06, headLocal[2]);
+      const bangsTargetLen = params.bangsLength * (0.78 + 0.38 * centerWeight);
+      lenMult = 0.98 + (bangsTargetLen - 0.98) * fwdZoneMix;
+      thickMult = 1.32 - 0.06 * fwdZoneMix;
       customBias = normalize3([headLocal[0] * 0.35, -0.58, 0.82]);
-      outwardPush = 0.012;
     } else if (isOnHead) {
       if (headLocal[1] < 0.04 && headLocal[2] > 0.08) {
         // Short soft cheek fur near face
-        lenMult = 0.48;
-        thickMult = 0.82;
+        lenMult = 0.56;
+        thickMult = 1.04;
       } else {
-        // Crown & back of head
-        lenMult = 0.92;
-        thickMult = 0.95;
+        // Back & sides of head
+        lenMult = 0.98;
+        thickMult = 1.28;
       }
     } else {
-      // Body & neck regions
+      // Body, neck, belly & flanks
       const skirtBlend = 1.0 - smoothstep(-0.34, 0.04, bodyLocal[1]);
       const chestBlend = smoothstep(0.18, 0.48, bodyLocal[2]) * (1.0 - smoothstep(0.05, 0.35, bodyLocal[1]));
-      lenMult = 0.94 + (params.skirtLength - 0.94) * skirtBlend + chestBlend * 0.22;
-      thickMult = 1.0 + skirtBlend * 0.12;
+      const dorsalBlend = smoothstep(0.15, 0.78, nrm[1]);
+      lenMult = 0.98 + (params.skirtLength - 0.98) * skirtBlend + chestBlend * 0.22;
+      thickMult = 1.08 + skirtBlend * 0.12 + dorsalBlend * 0.30;
     }
 
-    if (lenMult < 0.08) return false;
+    return {
+      pt,
+      nrm,
+      isOnHead,
+      isBangsZone,
+      headLocal,
+      bodyLocal,
+      lenMult,
+      thickMult,
+      customBias,
+      prioritySq: 1.0,
+    };
+  };
 
-    const jitterScale = 0.8 + rand() * 0.4; // +/-20% organic size variation
-    let finalLen = params.length * lenMult * jitterScale;
-    const finalThick = params.thickness * thickMult * (0.85 + rand() * 0.3);
+  const emitInstance = (cand: FurCandidate, cellRadius: number) => {
+    const { pt, nrm, isBangsZone, headLocal, bodyLocal, lenMult, thickMult, customBias } = cand;
+    const jitterScale = 0.92 + rand() * 0.16;
+    let finalLen = Math.max(params.length * lenMult * jitterScale, cellRadius * 2.2);
+    const baseThick = Math.max(0.03, Math.min(0.22, (cellRadius * FUR_COVER) / 1.18)) * thickMult;
+    let finalThick = baseThick;
 
-    if (!checkAndInsert(pt, localMinDist)) return false;
-
-    // 5. Shingled orientation: blend outward normal + downhill surface tangent (never cancels on top!)
+    // 5. Shingled orientation: project flow direction onto surface tangent plane so tufts always grow outward from skin
     let tangentDown: Vec3;
+    const midT = Math.max(-1, Math.min(1, pt[0] / 0.24));
+    const sideFlow = Math.sin(midT * Math.PI * 0.5) * 0.72;
+    const backFlow = -0.68 * (1.0 - 0.50 * Math.abs(midT));
+    const partDir: Vec3 = [sideFlow, -0.18, backFlow];
+    const pDot = dot3(partDir, nrm);
+    const crestTangent = normalize3([
+      partDir[0] - nrm[0] * pDot,
+      partDir[1] - nrm[1] * pDot,
+      partDir[2] - nrm[2] * pDot,
+    ]);
+
     if (customBias) {
-      tangentDown = customBias;
+      const bDot = dot3(customBias, nrm);
+      const proj: Vec3 = [
+        customBias[0] - nrm[0] * bDot,
+        customBias[1] - nrm[1] * bDot,
+        customBias[2] - nrm[2] * bDot,
+      ];
+      const projLen = Math.hypot(proj[0], proj[1], proj[2]);
+      let bangTangent: Vec3;
+      if (projLen < 0.08) {
+        const sideSign = headLocal[0] >= 0 ? 1 : -1;
+        const fb: Vec3 = [sideSign * 0.35, -0.35, 0.85];
+        const fDot = dot3(fb, nrm);
+        bangTangent = normalize3([
+          fb[0] - nrm[0] * fDot,
+          fb[1] - nrm[1] * fDot,
+          fb[2] - nrm[2] * fDot,
+        ]);
+      } else {
+        bangTangent = [proj[0] / projLen, proj[1] / projLen, proj[2] / projLen];
+      }
+      // Smooth continuous blend from back-of-head crest (-Z) across inter-horn crown into forward brow bangs (+Z)
+      const bangFwdMix = smoothstep(-0.22, 0.06, headLocal[2]);
+      tangentDown = normalize3([
+        crestTangent[0] * (1.0 - bangFwdMix) + bangTangent[0] * bangFwdMix,
+        crestTangent[1] * (1.0 - bangFwdMix) + bangTangent[1] * bangFwdMix,
+        crestTangent[2] * (1.0 - bangFwdMix) + bangTangent[2] * bangFwdMix,
+      ]);
     } else {
       const down: Vec3 = [0, -1, 0];
       const dDot = dot3(down, nrm);
@@ -364,16 +408,28 @@ export function generateFurInstances(
         down[2] - nrm[2] * dDot,
       ];
       const projLen = Math.hypot(proj[0], proj[1], proj[2]);
-      if (projLen < 0.12) {
-        // Spine/crown parting: flow softly outward to left & right flanks
-        const sideSign = pt[0] >= 0 ? 1 : -1;
-        tangentDown = normalize3([sideSign * 0.85, -0.35, 0.15]);
+
+      if (projLen < 0.22) {
+        tangentDown = crestTangent;
       } else {
-        tangentDown = [proj[0] / projLen, proj[1] / projLen, proj[2] / projLen];
+        const downTangent: Vec3 = [proj[0] / projLen, proj[1] / projLen, proj[2] / projLen];
+        // Smoothly blend flank gravity flow into continuous crest/dome flow so hump peaks & inter-horn crowns never diverge radially
+        const crestBlend = smoothstep(0.34, 0.68, nrm[1]);
+        tangentDown = normalize3([
+          downTangent[0] * (1.0 - crestBlend) + crestTangent[0] * crestBlend,
+          downTangent[1] * (1.0 - crestBlend) + crestTangent[1] * crestBlend,
+          downTangent[2] * (1.0 - crestBlend) + crestTangent[2] * crestBlend,
+        ]);
       }
     }
 
-    const grav = clamp01(params.gravity);
+    const baseGrav = clamp01(params.gravity);
+    const summitLift = isBangsZone
+      ? smoothstep(0.76, 0.96, nrm[1]) * (1.0 - smoothstep(-0.04, 0.14, headLocal[2])) * 0.42
+      : smoothstep(0.68, 0.96, nrm[1]) *
+        (1.0 - 0.30 * smoothstep(0.0, 0.26, Math.abs(pt[0]))) *
+        0.46;
+    const grav = baseGrav * (1.0 - summitLift);
     const dirY = normalize3([
       nrm[0] * (1.0 - grav * 0.68) + tangentDown[0] * (grav * 0.88),
       nrm[1] * (1.0 - grav * 0.68) + tangentDown[1] * (grav * 0.88),
@@ -412,13 +468,74 @@ export function generateFurInstances(
       clamp01(fur.color[2] * (1 + cShift - warmShift)),
     ];
 
-    // Shingling micro-lift: higher tufts sit slightly prouder to overlap lower tufts like roof tiles
-    const heightNorm = clamp01((pt[1] - minY) / Math.max(0.2, maxY - minY));
-    const shingleLift = 0.004 * heightNorm + outwardPush;
+    const rollAngle = (rand() - 0.5) * 0.55;
+    const cr = Math.cos(rollAngle);
+    const sr = Math.sin(rollAngle);
+    const rxVec: Vec3 = [
+      dirX[0] * cr + dirZ[0] * sr,
+      dirX[1] * cr + dirZ[1] * sr,
+      dirX[2] * cr + dirZ[2] * sr,
+    ];
+    const rzVec: Vec3 = [
+      -dirX[0] * sr + dirZ[0] * cr,
+      -dirX[1] * sr + dirZ[1] * cr,
+      -dirX[2] * sr + dirZ[2] * cr,
+    ];
+
+    // Tuck root collar firmly inside the SDF skin; allow at most 2 thickness shrinks (floor 0.7x), otherwise push embed up to maxEmbed (0.11)
+    const minAllowedThick = baseThick * 0.7;
+    let embed = 0.008;
+    if (compiled.sdfPrims.length > 0) {
+      const rootRingPts: [number, number, number][] = [
+        [0.82, -0.05, -0.22],
+        [-0.82, -0.05, -0.22],
+        [0.0, -0.05, 0.20],
+        [0.0, -0.05, -0.64],
+      ];
+      const maxEmbed = 0.11;
+      for (let fitAttempt = 0; fitAttempt < 3; fitAttempt++) {
+        let settled = false;
+        for (let iter = 0; iter < 4; iter++) {
+          const cx = pt[0] - nrm[0] * embed;
+          const cy = pt[1] - nrm[1] * embed;
+          const cz = pt[2] - nrm[2] * embed;
+          let maxD = -Infinity;
+          for (let k = 0; k < rootRingPts.length; k++) {
+            const [lx, ly, lz] = rootRingPts[k];
+            const wx =
+              cx +
+              rxVec[0] * (lx * finalThick) +
+              dirY[0] * (ly * finalLen) +
+              rzVec[0] * (lz * finalThick);
+            const wy =
+              cy +
+              rxVec[1] * (lx * finalThick) +
+              dirY[1] * (ly * finalLen) +
+              rzVec[1] * (lz * finalThick);
+            const wz =
+              cz +
+              rxVec[2] * (lx * finalThick) +
+              dirY[2] * (ly * finalLen) +
+              rzVec[2] * (lz * finalThick);
+            const d = evaluateSdfDistance(compiled.sdfPrims, wx, wy, wz);
+            if (d > maxD) maxD = d;
+          }
+          if (maxD <= -0.005) {
+            settled = true;
+            break;
+          }
+          embed = Math.min(maxEmbed, embed + (maxD + 0.008));
+          if (embed >= maxEmbed) break;
+        }
+        if (settled || fitAttempt === 2) break;
+        finalThick = Math.max(minAllowedThick, finalThick * 0.84);
+      }
+    }
+
     const rootedPos: Vec3 = [
-      pt[0] + nrm[0] * shingleLift,
-      pt[1] + nrm[1] * shingleLift,
-      pt[2] + nrm[2] * shingleLift,
+      pt[0] - nrm[0] * embed,
+      pt[1] - nrm[1] * embed,
+      pt[2] - nrm[2] * embed,
     ];
 
     instances.push({
@@ -429,30 +546,66 @@ export function generateFurInstances(
       dirX,
       length: finalLen,
       thickness: finalThick,
-      rollAngle: (rand() - 0.5) * 0.55,
+      rollAngle,
       color: col,
       droopAmount: finalLen * (0.14 + 0.12 * grav),
       swayPhase: pt[0] * 4.2 + pt[2] * 3.1 + rand() * 1.8,
     });
-
-    return true;
   };
 
   function dDotSafe(v: number): number {
     return Math.max(-0.98, Math.min(0.98, v));
   }
 
-  // Pass 1: Dense Highland forehead bangs
-  if (params.bangsLength > 0.15) {
-    const bangAttempts = 1200;
-    const maxBangs = Math.min(68, Math.round(targetCount * 0.16));
-    let bangCount = 0;
-    for (let a = 0; a < bangAttempts && bangCount < maxBangs; a++) {
-      const t = pickTriangle();
-      let u = rand(), v = rand();
-      if (u + v > 1) { u = 1 - u; v = 1 - v; }
+  // Compute totalAreaValid deterministically on valid fur triangles
+  const triValid = new Uint8Array(triCount);
+  let totalAreaValid = 0;
+  for (let t = 0; t < triCount; t++) {
+    if (triArea[t] <= 1e-8) continue;
+    const i0 = t * 9;
+    const cpt: Vec3 = [
+      (pos[i0] + pos[i0 + 3] + pos[i0 + 6]) / 3,
+      (pos[i0 + 1] + pos[i0 + 4] + pos[i0 + 7]) / 3,
+      (pos[i0 + 2] + pos[i0 + 5] + pos[i0 + 8]) / 3,
+    ];
+    const cnrm = normalize3([
+      norm[i0] + norm[i0 + 3] + norm[i0 + 6],
+      norm[i0 + 1] + norm[i0 + 4] + norm[i0 + 7],
+      norm[i0 + 2] + norm[i0 + 5] + norm[i0 + 8],
+    ]);
+    if (classifyCandidate(cpt, cnrm) !== null) {
+      triValid[t] = 1;
+      totalAreaValid += triArea[t];
+    }
+  }
+  if (totalAreaValid <= 1e-6) {
+    totalAreaValid = totalArea;
+    triValid.fill(1);
+  }
+
+  // Build deterministic barycentric lattice pool with step ~ s/3, s = sqrt(totalAreaValid / targetCount), size >= max(4000, targetCount * 10)
+  const sGrid = Math.sqrt(totalAreaValid / targetCount);
+  let stepSize = Math.max(0.012, sGrid / 3);
+  const minPool = Math.max(4000, targetCount * 10);
+
+  let estPoints = 0;
+  for (let t = 0; t < triCount; t++) {
+    if (!triValid[t]) continue;
+    const k = Math.max(1, Math.round(triMaxEdge[t] / stepSize));
+    estPoints += k * k;
+  }
+  if (estPoints < minPool && estPoints > 0) {
+    stepSize *= Math.sqrt(estPoints / (minPool * 1.25));
+  }
+
+  const allPool: FurCandidate[] = [];
+
+  for (let t = 0; t < triCount; t++) {
+    if (triArea[t] <= 1e-8) continue;
+    const i0 = t * 9;
+    const k = Math.max(1, Math.round(triMaxEdge[t] / stepSize));
+    const pushBary = (u: number, v: number) => {
       const w = 1 - u - v;
-      const i0 = t * 9;
       const pt: Vec3 = [
         pos[i0] * w + pos[i0 + 3] * u + pos[i0 + 6] * v,
         pos[i0 + 1] * w + pos[i0 + 4] * u + pos[i0 + 7] * v,
@@ -463,30 +616,282 @@ export function generateFurInstances(
         norm[i0 + 1] * w + norm[i0 + 4] * u + norm[i0 + 7] * v,
         norm[i0 + 2] * w + norm[i0 + 5] * u + norm[i0 + 8] * v,
       ]);
-      if (evaluateCandidate(pt, nrm, true)) bangCount++;
+      const cand = classifyCandidate(pt, nrm);
+      if (cand) allPool.push(cand);
+    };
+
+    for (let i = 0; i < k; i++) {
+      for (let j = 0; j < k - i; j++) {
+        pushBary((i + 1 / 3) / k, (j + 1 / 3) / k);
+        if (i + j < k - 1) {
+          pushBary((i + 2 / 3) / k, (j + 2 / 3) / k);
+        }
+      }
     }
   }
 
-  // Pass 2: Main body, neck, cheeks & Yak/Highland skirt fur
-  const maxAttempts = targetCount * 36;
-  for (let a = 0; a < maxAttempts && instances.length < targetCount; a++) {
-    const t = pickTriangle();
-    let u = rand(), v = rand();
-    if (u + v > 1) { u = 1 - u; v = 1 - v; }
-    const w = 1 - u - v;
-    const i0 = t * 9;
-    const pt: Vec3 = [
-      pos[i0] * w + pos[i0 + 3] * u + pos[i0 + 6] * v,
-      pos[i0 + 1] * w + pos[i0 + 4] * u + pos[i0 + 7] * v,
-      pos[i0 + 2] * w + pos[i0 + 5] * u + pos[i0 + 8] * v,
-    ];
-    const nrm = normalize3([
-      norm[i0] * w + norm[i0 + 3] * u + norm[i0 + 6] * v,
-      norm[i0 + 1] * w + norm[i0 + 4] * u + norm[i0 + 7] * v,
-      norm[i0 + 2] * w + norm[i0 + 5] * u + norm[i0 + 8] * v,
-    ]);
-    evaluateCandidate(pt, nrm, false);
-  }
+  // Gap-first Farthest-Point Sampling + 6 iterations of Lloyd Centroidal Voronoi Relaxation, returning absolute cellRadius
+  const selectVoronoiGrid = (
+    pool: FurCandidate[],
+    wantCount: number,
+    seedPositions: Vec3[]
+  ): { cand: FurCandidate; cellRadius: number }[] => {
+    const n = pool.length;
+    if (n === 0 || wantCount <= 0) return [];
+    const cap = Math.min(wantCount, n);
+
+    const poolX = new Float32Array(n);
+    const poolY = new Float32Array(n);
+    const poolZ = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const p = pool[i].pt;
+      poolX[i] = p[0];
+      poolY[i] = p[1];
+      poolZ[i] = p[2];
+    }
+
+    const minD2 = new Float32Array(n);
+    minD2.fill(Infinity);
+
+    if (seedPositions.length > 0) {
+      for (let i = 0; i < n; i++) {
+        const px = poolX[i], py = poolY[i], pz = poolZ[i];
+        let best = Infinity;
+        for (let j = 0; j < seedPositions.length; j++) {
+          const q = seedPositions[j];
+          const dx = px - q[0];
+          const dy = py - q[1];
+          const dz = pz - q[2];
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 < best) best = d2;
+        }
+        minD2[i] = best;
+      }
+    }
+
+    const siteIdx = new Int32Array(cap);
+    let siteCount = 0;
+    for (let step = 0; step < cap; step++) {
+      let bestIdx = -1;
+      let bestScore = -1;
+      if (step === 0 && seedPositions.length === 0) {
+        bestIdx = 0;
+      } else {
+        for (let i = 0; i < n; i++) {
+          const d2 = minD2[i];
+          if (d2 <= 0) continue;
+          const score = d2 * pool[i].prioritySq;
+          if (score > bestScore) {
+            bestScore = score;
+            bestIdx = i;
+          }
+        }
+      }
+      if (bestIdx < 0) break;
+
+      siteIdx[siteCount++] = bestIdx;
+      minD2[bestIdx] = -1;
+
+      const cx = poolX[bestIdx];
+      const cy = poolY[bestIdx];
+      const cz = poolZ[bestIdx];
+      for (let i = 0; i < n; i++) {
+        if (minD2[i] <= 0) continue;
+        const dx = poolX[i] - cx;
+        const dy = poolY[i] - cy;
+        const dz = poolZ[i] - cz;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < minD2[i]) minD2[i] = d2;
+      }
+    }
+
+    if (siteCount === 0) return [];
+
+    // Pre-allocated arrays for exact 3D-grid-accelerated 6x Lloyd relaxation
+    const owner = new Int32Array(n);
+    const sumX = new Float64Array(siteCount);
+    const sumY = new Float64Array(siteCount);
+    const sumZ = new Float64Array(siteCount);
+    const cellCounts = new Int32Array(siteCount);
+    const cellMaxD2 = new Float64Array(siteCount);
+    const siteX = new Float32Array(siteCount);
+    const siteY = new Float32Array(siteCount);
+    const siteZ = new Float32Array(siteCount);
+    const siteNext = new Int32Array(siteCount);
+    const MAX_GRID_CELLS = 24 * 24 * 24;
+    const cellHead = new Int32Array(MAX_GRID_CELLS);
+
+    const assignNearestSites = (measureMaxD2: boolean) => {
+      let sMinX = Infinity, sMinY = Infinity, sMinZ = Infinity;
+      let sMaxX = -Infinity, sMaxY = -Infinity, sMaxZ = -Infinity;
+      for (let s = 0; s < siteCount; s++) {
+        const idx = siteIdx[s];
+        const x = poolX[idx], y = poolY[idx], z = poolZ[idx];
+        siteX[s] = x;
+        siteY[s] = y;
+        siteZ[s] = z;
+        if (x < sMinX) sMinX = x;
+        if (y < sMinY) sMinY = y;
+        if (z < sMinZ) sMinZ = z;
+        if (x > sMaxX) sMaxX = x;
+        if (y > sMaxY) sMaxY = y;
+        if (z > sMaxZ) sMaxZ = z;
+      }
+
+      const spanX = Math.max(0.05, sMaxX - sMinX);
+      const spanY = Math.max(0.05, sMaxY - sMinY);
+      const spanZ = Math.max(0.05, sMaxZ - sMinZ);
+      const cellSize = Math.max(0.05, Math.cbrt((spanX * spanY * spanZ) / Math.max(1, siteCount)) * 1.45);
+      const nx = Math.max(1, Math.min(24, Math.ceil(spanX / cellSize)));
+      const ny = Math.max(1, Math.min(24, Math.ceil(spanY / cellSize)));
+      const nz = Math.max(1, Math.min(24, Math.ceil(spanZ / cellSize)));
+      const effX = spanX / nx;
+      const effY = spanY / ny;
+      const effZ = spanZ / nz;
+      const invX = 1 / effX;
+      const invY = 1 / effY;
+      const invZ = 1 / effZ;
+      const totalCells = nx * ny * nz;
+      cellHead.fill(-1, 0, totalCells);
+
+      for (let s = 0; s < siteCount; s++) {
+        const gx = Math.max(0, Math.min(nx - 1, Math.floor((siteX[s] - sMinX) * invX)));
+        const gy = Math.max(0, Math.min(ny - 1, Math.floor((siteY[s] - sMinY) * invY)));
+        const gz = Math.max(0, Math.min(nz - 1, Math.floor((siteZ[s] - sMinZ) * invZ)));
+        const c = (gz * ny + gy) * nx + gx;
+        siteNext[s] = cellHead[c];
+        cellHead[c] = s;
+      }
+
+      if (measureMaxD2) cellMaxD2.fill(0);
+      else {
+        sumX.fill(0);
+        sumY.fill(0);
+        sumZ.fill(0);
+        cellCounts.fill(0);
+      }
+
+      for (let i = 0; i < n; i++) {
+        const px = poolX[i], py = poolY[i], pz = poolZ[i];
+        const gx = Math.max(0, Math.min(nx - 1, Math.floor((px - sMinX) * invX)));
+        const gy = Math.max(0, Math.min(ny - 1, Math.floor((py - sMinY) * invY)));
+        const gz = Math.max(0, Math.min(nz - 1, Math.floor((pz - sMinZ) * invZ)));
+
+        const x0 = Math.max(0, gx - 1), x1 = Math.min(nx - 1, gx + 1);
+        const y0 = Math.max(0, gy - 1), y1 = Math.min(ny - 1, gy + 1);
+        const z0 = Math.max(0, gz - 1), z1 = Math.min(nz - 1, gz + 1);
+
+        let bestS = -1;
+        let bestD2 = Infinity;
+        for (let cz = z0; cz <= z1; cz++) {
+          const zOff = cz * ny;
+          for (let cy = y0; cy <= y1; cy++) {
+            const yOff = (zOff + cy) * nx;
+            for (let cx = x0; cx <= x1; cx++) {
+              let s = cellHead[yOff + cx];
+              while (s !== -1) {
+                const dx = px - siteX[s];
+                const dy = py - siteY[s];
+                const dz = pz - siteZ[s];
+                const d2 = dx * dx + dy * dy + dz * dz;
+                if (d2 < bestD2) {
+                  bestD2 = d2;
+                  bestS = s;
+                }
+                s = siteNext[s];
+              }
+            }
+          }
+        }
+
+        // Exactness check: verify whether any site outside the 3x3x3 box could possibly be closer
+        let safeD = Infinity;
+        if (x0 > 0) safeD = Math.min(safeD, px - (sMinX + x0 * effX));
+        if (x1 < nx - 1) safeD = Math.min(safeD, (sMinX + (x1 + 1) * effX) - px);
+        if (y0 > 0) safeD = Math.min(safeD, py - (sMinY + y0 * effY));
+        if (y1 < ny - 1) safeD = Math.min(safeD, (sMinY + (y1 + 1) * effY) - py);
+        if (z0 > 0) safeD = Math.min(safeD, pz - (sMinZ + z0 * effZ));
+        if (z1 < nz - 1) safeD = Math.min(safeD, (sMinZ + (z1 + 1) * effZ) - pz);
+
+        if (bestS < 0 || safeD < 0 || bestD2 > safeD * safeD) {
+          for (let s = 0; s < siteCount; s++) {
+            const dx = px - siteX[s];
+            const dy = py - siteY[s];
+            const dz = pz - siteZ[s];
+            const d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 < bestD2) {
+              bestD2 = d2;
+              bestS = s;
+            }
+          }
+        }
+
+        if (measureMaxD2) {
+          if (bestD2 > cellMaxD2[bestS]) cellMaxD2[bestS] = bestD2;
+        } else {
+          owner[i] = bestS;
+          sumX[bestS] += px;
+          sumY[bestS] += py;
+          sumZ[bestS] += pz;
+          cellCounts[bestS]++;
+        }
+      }
+    };
+
+    // 6 iterations of Lloyd's Centroidal Voronoi Relaxation for uniform spacing
+    for (let iter = 0; iter < 6; iter++) {
+      assignNearestSites(false);
+
+      const bestSiteDist2 = new Float64Array(siteCount);
+      bestSiteDist2.fill(Infinity);
+      for (let i = 0; i < n; i++) {
+        const s = owner[i];
+        const cnt = cellCounts[s];
+        if (cnt <= 0) continue;
+        const mx = sumX[s] / cnt;
+        const my = sumY[s] / cnt;
+        const mz = sumZ[s] / cnt;
+        const dx = poolX[i] - mx;
+        const dy = poolY[i] - my;
+        const dz = poolZ[i] - mz;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < bestSiteDist2[s]) {
+          bestSiteDist2[s] = d2;
+          siteIdx[s] = i;
+        }
+      }
+    }
+
+    // Final exact Voronoi pass to measure absolute cellRadius per site
+    assignNearestSites(true);
+
+    let sumR = 0;
+    let validR = 0;
+    const cellRadii = new Float32Array(siteCount);
+    for (let s = 0; s < siteCount; s++) {
+      if (cellMaxD2[s] > 1e-8) {
+        const r = Math.sqrt(cellMaxD2[s]);
+        cellRadii[s] = r;
+        sumR += r;
+        validR++;
+      }
+    }
+    const avgR = validR > 0 ? sumR / validR : sGrid * 0.6;
+
+    const results: { cand: FurCandidate; cellRadius: number }[] = [];
+    for (let s = 0; s < siteCount; s++) {
+      const r = cellRadii[s] > 1e-4 ? cellRadii[s] : avgR;
+      results.push({
+        cand: pool[siteIdx[s]],
+        cellRadius: r,
+      });
+    }
+    return results;
+  };
+
+  // Single unified Voronoi grid across entire valid surface so inter-horn crown & hump summits have zero seam gaps
+  const chosenAll = selectVoronoiGrid(allPool, targetCount, []);
+  for (const item of chosenAll) emitInstance(item.cand, item.cellRadius);
 
   // Sort bottom-to-top for clean shingle ordering
   instances.sort((a, b) => a.pos[1] - b.pos[1]);
@@ -636,8 +1041,8 @@ export function generateFurInstances(
     meta,
     boneIndices,
     boneWeights,
-    totalQuads: count * 12,
-    totalTris: count * 24,
+    totalQuads: count * 16,
+    totalTris: count * 32,
   };
 }
 

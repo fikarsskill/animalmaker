@@ -332,8 +332,9 @@ function appendCurvedHairLock(
   rough: number,
   segs = 8
 ) {
-  // Smooth spine: sturdy near root (t=0..0.33), curves naturally from first third down to tip
+  // Smooth spine: sealed tucked root (-0.14) into scalp, sturdy near root, curves naturally to tip
   const spine: { p: Vec3; rx: number; rz: number }[] = [
+    { p: [0, -0.14, -0.02], rx: 0.0, rz: 0.0 },
     { p: [0, 0.0, 0.0], rx: 0.25, rz: 0.16 },
     { p: [0, 0.26, 0.03], rx: 0.29, rz: 0.19 },
     { p: [0, 0.49, 0.13], rx: 0.29, rz: 0.18 },
@@ -427,6 +428,8 @@ function appendCurvedHairLock(
         pushQuad(mesh, a.p, b.p, d.p, e.p, a.n, b.n, d.n, e.n, c, rough);
       } else if (r0 && !r1) {
         pushTri(mesh, a.p, b.p, e.p, a.n, b.n, e.n, c, rough);
+      } else if (!r0 && r1) {
+        pushTri(mesh, a.p, b.p, d.p, a.n, b.n, d.n, c, rough);
       }
     }
   }

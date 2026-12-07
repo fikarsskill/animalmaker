@@ -51,13 +51,12 @@ export interface PatternParams {
 export interface FurParams {
   density: number;
   length: number;
-  thickness: number;
   gravity: number;
   bangsLength: number;
   skirtLength: number;
   tipLightness: number;
   swayAmount: number;
-  seed: number;
+  underbellyFur: boolean;
 }
 
 export interface AnimalNode {

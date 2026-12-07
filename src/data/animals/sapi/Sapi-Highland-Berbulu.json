@@ -67,15 +67,14 @@
             "taper": 0,
             "bend": 0,
             "furParams": {
-              "density": 340,
+              "density": 410,
               "length": 0.24,
-              "thickness": 0.088,
               "gravity": 0.76,
               "bangsLength": 1.65,
               "skirtLength": 1.55,
               "tipLightness": 0.28,
               "swayAmount": 0.35,
-              "seed": 42
+              "underbellyFur": true
             },
             "placer": {
               "enabled": false,

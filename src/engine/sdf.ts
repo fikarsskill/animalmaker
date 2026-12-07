@@ -180,13 +180,12 @@ export function compileAnimalScene(root: AnimalNode): CompiledScene {
     params: {
       density: 320,
       length: 0.24,
-      thickness: 0.088,
       gravity: 0.76,
       bangsLength: 1.65,
       skirtLength: 1.55,
       tipLightness: 0.26,
       swayAmount: 0.35,
-      seed: 42,
+      underbellyFur: true,
     },
     invHeadMatrix: mat4Identity(),
     invBodyMatrix: mat4Identity(),
@@ -348,13 +347,12 @@ export function compileAnimalScene(root: AnimalNode): CompiledScene {
             params: {
               density: fp?.density ?? 320,
               length: fp?.length ?? 0.24,
-              thickness: fp?.thickness ?? 0.088,
               gravity: fp?.gravity ?? 0.76,
               bangsLength: fp?.bangsLength ?? 1.65,
               skirtLength: fp?.skirtLength ?? 1.55,
               tipLightness: fp?.tipLightness ?? 0.26,
               swayAmount: fp?.swayAmount ?? 0.35,
-              seed: fp?.seed ?? 42,
+              underbellyFur: fp?.underbellyFur ?? true,
             },
           };
         } else if (node.role === 'pattern') {
