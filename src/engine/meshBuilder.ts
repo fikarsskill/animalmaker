@@ -1,5 +1,12 @@
-import { normalize3, transformDir, transformPoint } from './math';
 import {
+  computePointSkinWeights,
+  extractAnimalRigFromPrims,
+} from './animation';
+import { cross3, dot3, normalize3, transformDir, transformPoint } from './math';
+import {
+  BONE_BODY,
+  BONE_HEAD,
+  BONE_NECK,
   evaluateSdfDistance,
   evaluateSdfNormal,
   getTargetSdfPrimsForNode,
@@ -208,7 +215,7 @@ function appendHemisphere(
 
 function appendLatheProfile(
   mesh: RawMeshData,
-  profile: { y: number; r: number; xOff?: number; zOff?: number; sx?: number; sz?: number }[],
+  profile: { y: number; r: number; xOff?: number; zOff?: number; sx?: number; sz?: number; c?: Vec3 }[],
   c: Vec3,
   rough: number,
   segs = 12
@@ -247,6 +254,7 @@ function appendLatheProfile(
   for (let i = 0; i < rings; i++) {
     const r0 = profile[i].r > 1e-4;
     const r1 = profile[i + 1].r > 1e-4;
+    const ringCol = profile[i].c ?? profile[i + 1].c ?? c;
     for (let j = 0; j < segs; j++) {
       const jn = (j + 1) % segs;
       const a = verts[i][j];
@@ -254,11 +262,11 @@ function appendLatheProfile(
       const d = verts[i + 1][jn];
       const e = verts[i][jn];
       if (r0 && r1) {
-        pushQuad(mesh, a.p, b.p, d.p, e.p, a.n, b.n, d.n, e.n, c, rough);
+        pushQuad(mesh, a.p, b.p, d.p, e.p, a.n, b.n, d.n, e.n, ringCol, rough);
       } else if (r0 && !r1) {
-        pushTri(mesh, a.p, b.p, e.p, a.n, b.n, e.n, c, rough);
+        pushTri(mesh, a.p, b.p, e.p, a.n, b.n, e.n, ringCol, rough);
       } else if (!r0 && r1) {
-        pushTri(mesh, b.p, d.p, e.p, b.n, d.n, e.n, c, rough);
+        pushTri(mesh, b.p, d.p, e.p, b.n, d.n, e.n, ringCol, rough);
       }
     }
   }
@@ -431,20 +439,54 @@ function buildLocalAccessoryMesh(acc: CompiledAccessory): RawMeshData {
       break;
     }
     case 'horn': {
-      const bend = acc.bend || 0.5;
-      const profile = [{ y: 0.0, r: 0.0, xOff: 0, zOff: 0 }];
-      const steps = 7;
-      for (let i = 0; i <= steps; i++) {
-        const t = i / steps;
-        const rad = Math.sin((1 - t * 0.85) * Math.PI * 0.5) * (1 - t * 0.35);
-        profile.push({
-          y: t * 2.1,
-          r: i === steps ? 0 : Math.max(0.08, rad),
-          xOff: -bend * t * t * 0.95,
-          zOff: -bend * t * t * 0.2,
-        });
+      if (acc.taper > 0.2) {
+        // Wide sweeping S-curve Longhorn horn with dark-tipped ivory gradient
+        const steps = 14;
+        const upSign = acc.mirrorSign === -1 ? 1 : -1;
+        const tipCol: Vec3 = [0.27, 0.19, 0.14];
+        const profile: {
+          y: number;
+          r: number;
+          xOff?: number;
+          zOff?: number;
+          c?: Vec3;
+        }[] = [{ y: 0.0, r: 0.0, xOff: 0, zOff: 0, c }];
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          const rad = Math.pow(1 - t, 0.65) * 1.05;
+          const downDip = Math.sin(t * Math.PI) * 1.35;
+          const upSweep = Math.pow(Math.max(0, t - 0.30) / 0.70, 2.05) * 6.0;
+          const tipMix = Math.max(0, Math.min(1, (t - 0.56) / 0.40));
+          const ringCol: Vec3 = [
+            c[0] * (1 - tipMix) + tipCol[0] * tipMix,
+            c[1] * (1 - tipMix) + tipCol[1] * tipMix,
+            c[2] * (1 - tipMix) + tipCol[2] * tipMix,
+          ];
+          profile.push({
+            y: t * 2.15,
+            r: i === steps ? 0 : Math.max(0.06, rad),
+            xOff: upSign * (upSweep - downDip) * acc.taper,
+            zOff: Math.sin(t * Math.PI * 0.85) * 2.2 * acc.taper,
+            c: ringCol,
+          });
+        }
+        appendLatheProfile(m, profile, c, r, 12);
+      } else {
+        const bend = acc.bend || 0.5;
+        const profile = [{ y: 0.0, r: 0.0, xOff: 0, zOff: 0 }];
+        const steps = 7;
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          const rad = Math.sin((1 - t * 0.85) * Math.PI * 0.5) * (1 - t * 0.35);
+          profile.push({
+            y: t * 2.1,
+            r: i === steps ? 0 : Math.max(0.08, rad),
+            xOff: -bend * t * t * 0.95,
+            zOff: -bend * t * t * 0.2,
+          });
+        }
+        appendLatheProfile(m, profile, c, r, 10);
       }
-      appendLatheProfile(m, profile, c, r, 10);
       break;
     }
     case 'ear': {
@@ -658,6 +700,199 @@ function getConformHeight(shape: CompiledAccessory['shape']): number {
   }
 }
 
+function computeSmileCurveMorphs(
+  acc: CompiledAccessory,
+  wm: Float32Array,
+  targetPrims: CompiledSdfPrim[],
+  shouldConform: boolean,
+  baseWorldPositions: number[],
+  baseOffset: number
+): {
+  roundDelta: number[];
+  flatDelta: number[];
+  chewVec: number[];
+} {
+  const segs = 14;
+  const ringSegs = 6;
+  const xAxisW = transformDir(wm, [1, 0, 0]);
+  const yAxisW = transformDir(wm, [0, 1, 0]);
+  const zAxisW = transformDir(wm, [0, 0, 1]);
+  const sxW = Math.hypot(xAxisW[0], xAxisW[1], xAxisW[2]) || 0.22;
+  const syW = Math.hypot(yAxisW[0], yAxisW[1], yAxisW[2]) || 0.11;
+  const unitUpW = normalize3(yAxisW);
+  const unitForwardW = normalize3(zAxisW);
+  const minS = Math.min(sxW, syW);
+  const tubeWorldR = minS * 0.068;
+
+  // 1. Small round "O" mouth (when head bends down to take food)
+  const circleRWorld = minS * 0.34;
+  const rx = circleRWorld / sxW;
+  const ry = circleRWorld / syW;
+  const roundCenterY = 0.09;
+
+  const roundRings: Vec3[][] = [];
+  const flatRings: Vec3[][] = [];
+  const segWaveVec: Vec3[] = [];
+  const segU: number[] = [];
+
+  for (let i = 0; i <= segs; i++) {
+    const u = (i / segs) * 2 - 1;
+    segU.push(u);
+
+    // --- A) Small Round "O" ring ---
+    {
+      const thCurve = u * Math.PI;
+      const cx = rx * Math.sin(thCurve);
+      const cy = roundCenterY + ry * Math.cos(thCurve);
+      const cw = transformPoint(wm, [cx, cy, 0]);
+      const cwSurf = shouldConform
+        ? projectPointToSdfSurface(targetPrims, cw, acc.normalOffset + 0.0025)
+        : cw;
+      const surfN = shouldConform
+        ? evaluateSdfNormal(targetPrims, cwSurf[0], cwSurf[1], cwSurf[2], 0.006)
+        : unitForwardW;
+
+      const tanRaw: Vec3 = [
+        rx * Math.cos(thCurve) * xAxisW[0] - ry * Math.sin(thCurve) * yAxisW[0],
+        rx * Math.cos(thCurve) * xAxisW[1] - ry * Math.sin(thCurve) * yAxisW[1],
+        rx * Math.cos(thCurve) * xAxisW[2] - ry * Math.sin(thCurve) * yAxisW[2],
+      ];
+      const tanW = normalize3(tanRaw);
+      const dtn = dot3(surfN, tanW);
+      const n2 = normalize3([
+        surfN[0] - tanW[0] * dtn,
+        surfN[1] - tanW[1] * dtn,
+        surfN[2] - tanW[2] * dtn,
+      ]);
+      const n1 = normalize3(cross3(n2, tanW));
+      const rad = tubeWorldR * 1.05;
+      const row: Vec3[] = [];
+      for (let j = 0; j < ringSegs; j++) {
+        const th = (j / ringSegs) * Math.PI * 2;
+        const ct = Math.cos(th);
+        const st = Math.sin(th);
+        row.push([
+          cwSurf[0] + (n1[0] * ct + n2[0] * st) * rad,
+          cwSurf[1] + (n1[1] * ct + n2[1] * st) * rad,
+          cwSurf[2] + (n1[2] * ct + n2[2] * st) * rad,
+        ]);
+      }
+      roundRings.push(row);
+    }
+
+    // --- B) Flat neutral chewing baseline + surface-projected wave axis ---
+    {
+      const cx = u * 0.90;
+      const cy = 0.07 - 0.04 * u * u;
+      const cz = -(u * u) * 0.50;
+      const cw = transformPoint(wm, [cx, cy, cz]);
+      const cwSurf = shouldConform
+        ? projectPointToSdfSurface(targetPrims, cw, acc.normalOffset + 0.0025)
+        : cw;
+      const surfN = shouldConform
+        ? evaluateSdfNormal(targetPrims, cwSurf[0], cwSurf[1], cwSurf[2], 0.006)
+        : unitForwardW;
+
+      const tanW = normalize3(transformDir(wm, [0.90, -0.08 * u, -1.00 * u]));
+      const dtn = dot3(surfN, tanW);
+      const n2 = normalize3([
+        surfN[0] - tanW[0] * dtn,
+        surfN[1] - tanW[1] * dtn,
+        surfN[2] - tanW[2] * dtn,
+      ]);
+      const n1 = normalize3(cross3(n2, tanW));
+      const endTaper = Math.sin((i / segs) * Math.PI);
+      const rad = tubeWorldR * (0.35 + 0.65 * Math.pow(endTaper, 0.35));
+      const row: Vec3[] = [];
+      for (let j = 0; j < ringSegs; j++) {
+        const th = (j / ringSegs) * Math.PI * 2;
+        const ct = Math.cos(th);
+        const st = Math.sin(th);
+        row.push([
+          cwSurf[0] + (n1[0] * ct + n2[0] * st) * rad,
+          cwSurf[1] + (n1[1] * ct + n2[1] * st) * rad,
+          cwSurf[2] + (n1[2] * ct + n2[2] * st) * rad,
+        ]);
+      }
+      flatRings.push(row);
+
+      const du = dot3(unitUpW, surfN);
+      const tanUp = normalize3([
+        unitUpW[0] - surfN[0] * du,
+        unitUpW[1] - surfN[1] * du,
+        unitUpW[2] - surfN[2] * du,
+      ]);
+      const waveAmp = minS * 0.28 * (0.45 + 0.55 * (1 - 0.35 * u * u));
+      if (shouldConform) {
+        const cwPlus = projectPointToSdfSurface(
+          targetPrims,
+          [
+            cwSurf[0] + tanUp[0] * waveAmp,
+            cwSurf[1] + tanUp[1] * waveAmp,
+            cwSurf[2] + tanUp[2] * waveAmp,
+          ],
+          acc.normalOffset + 0.0026
+        );
+        const cwMinus = projectPointToSdfSurface(
+          targetPrims,
+          [
+            cwSurf[0] - tanUp[0] * waveAmp,
+            cwSurf[1] - tanUp[1] * waveAmp,
+            cwSurf[2] - tanUp[2] * waveAmp,
+          ],
+          acc.normalOffset + 0.0026
+        );
+        segWaveVec.push([
+          (cwPlus[0] - cwMinus[0]) * 0.5,
+          (cwPlus[1] - cwMinus[1]) * 0.5,
+          (cwPlus[2] - cwMinus[2]) * 0.5,
+        ]);
+      } else {
+        segWaveVec.push([
+          tanUp[0] * waveAmp,
+          tanUp[1] * waveAmp,
+          tanUp[2] * waveAmp,
+        ]);
+      }
+    }
+  }
+
+  const roundDelta: number[] = [];
+  const flatDelta: number[] = [];
+  const chewVec: number[] = [];
+  let vPtr = baseOffset;
+
+  const pushMorphVert = (rp: Vec3, fp: Vec3, wv: Vec3, uVal: number) => {
+    const bx = baseWorldPositions[vPtr];
+    const by = baseWorldPositions[vPtr + 1];
+    const bz = baseWorldPositions[vPtr + 2];
+    vPtr += 3;
+    roundDelta.push(rp[0] - bx, rp[1] - by, rp[2] - bz);
+    flatDelta.push(fp[0] - bx, fp[1] - by, fp[2] - bz);
+    chewVec.push(wv[0], wv[1], wv[2], uVal);
+  };
+
+  for (let i = 0; i < segs; i++) {
+    const u0 = segU[i];
+    const u1 = segU[i + 1];
+    const w0 = segWaveVec[i];
+    const w1 = segWaveVec[i + 1];
+    for (let j = 0; j < ringSegs; j++) {
+      const jn = (j + 1) % ringSegs;
+      // Match pushQuad vertex order: (a, e, d) then (a, d, b)
+      // where a = [i][j], e = [i][jn], d = [i+1][jn], b = [i+1][j]
+      pushMorphVert(roundRings[i][j], flatRings[i][j], w0, u0);
+      pushMorphVert(roundRings[i][jn], flatRings[i][jn], w0, u0);
+      pushMorphVert(roundRings[i + 1][jn], flatRings[i + 1][jn], w1, u1);
+      pushMorphVert(roundRings[i][j], flatRings[i][j], w0, u0);
+      pushMorphVert(roundRings[i + 1][jn], flatRings[i + 1][jn], w1, u1);
+      pushMorphVert(roundRings[i + 1][j], flatRings[i + 1][j], w1, u1);
+    }
+  }
+
+  return { roundDelta, flatDelta, chewVec };
+}
+
 export function buildAccessoriesMesh(
   accessories: CompiledAccessory[],
   compiled?: CompiledScene
@@ -668,6 +903,20 @@ export function buildAccessoriesMesh(
   const outRough: number[] = [];
   const outWire: number[] = [];
   const outQuadFaces: number[] = [];
+  const outBoneIdx: number[] = [];
+  const outBoneWgt: number[] = [];
+  const outWireBoneIdx: number[] = [];
+  const outWireBoneWgt: number[] = [];
+  const outMouthRoundDelta: number[] = [];
+  const outMouthFlatDelta: number[] = [];
+  const outMouthChewVec: number[] = [];
+  const outWireMouthRoundDelta: number[] = [];
+  const outWireMouthFlatDelta: number[] = [];
+  const outWireMouthChewVec: number[] = [];
+
+  const rig = compiled
+    ? extractAnimalRigFromPrims(compiled.sdfPrims, compiled)
+    : null;
 
   for (const acc of accessories) {
     const raw = buildLocalAccessoryMesh(acc);
@@ -681,6 +930,16 @@ export function buildAccessoriesMesh(
 
     const baseVertOffset = outPos.length / 3;
     const axisCenterW = transformPoint(wm, [0, 0, 0]);
+    const fallbackSkin =
+      compiled && rig && acc.boneId === BONE_BODY && acc.shape !== 'tailTip'
+        ? computePointSkinWeights(
+            axisCenterW[0],
+            axisCenterW[1],
+            axisCenterW[2],
+            compiled.sdfPrims,
+            rig
+          )
+        : null;
 
     for (let i = 0; i < raw.positions.length; i += 3) {
       const lx = raw.positions[i];
@@ -780,12 +1039,61 @@ export function buildAccessoriesMesh(
       outNorm.push(wn[0], wn[1], wn[2]);
       outCol.push(raw.colors[i], raw.colors[i + 1], raw.colors[i + 2]);
       outRough.push(raw.roughness[i / 3]);
+
+      if (acc.shape === 'ear') {
+        const t = Math.max(0, Math.min(1, ly / 0.25));
+        const headW = (1 - t) * 0.42;
+        outBoneIdx.push(acc.boneId, BONE_HEAD, 0, 0);
+        outBoneWgt.push(1 - headW, headW, 0, 0);
+      } else if (acc.id === 'mane-top' || acc.id === 'mane-side') {
+        outBoneIdx.push(BONE_HEAD, BONE_NECK, 0, 0);
+        outBoneWgt.push(0.78, 0.22, 0, 0);
+      } else if (
+        acc.shape === 'bell' ||
+        acc.shape === 'ribbon' ||
+        acc.id === 'mane-chest'
+      ) {
+        outBoneIdx.push(BONE_NECK, BONE_BODY, 0, 0);
+        outBoneWgt.push(0.72, 0.28, 0, 0);
+      } else if (fallbackSkin) {
+        outBoneIdx.push(...fallbackSkin.idx);
+        outBoneWgt.push(...fallbackSkin.wgt);
+      } else {
+        outBoneIdx.push(acc.boneId, 0, 0, 0);
+        outBoneWgt.push(1, 0, 0, 0);
+      }
+    }
+
+    // Populate mouth morph targets (active for smileCurve, zeroed for all other accessories)
+    if (acc.shape === 'smileCurve') {
+      const morphs = computeSmileCurveMorphs(
+        acc,
+        wm,
+        targetPrims,
+        shouldConform,
+        outPos,
+        baseVertOffset * 3
+      );
+      outMouthRoundDelta.push(...morphs.roundDelta);
+      outMouthFlatDelta.push(...morphs.flatDelta);
+      outMouthChewVec.push(...morphs.chewVec);
+    } else {
+      const vertCount = raw.positions.length / 3;
+      for (let z = 0; z < vertCount * 3; z++) {
+        outMouthRoundDelta.push(0);
+        outMouthFlatDelta.push(0);
+      }
+      for (let z = 0; z < vertCount * 4; z++) {
+        outMouthChewVec.push(0);
+      }
     }
 
     // Build clean quad-only wireframe lines in world space using final projected positions
     for (let w = 0; w < raw.wirePairs.length; w += 2) {
-      const idx0 = (baseVertOffset + raw.wirePairs[w]) * 3;
-      const idx1 = (baseVertOffset + raw.wirePairs[w + 1]) * 3;
+      const v0 = baseVertOffset + raw.wirePairs[w];
+      const v1 = baseVertOffset + raw.wirePairs[w + 1];
+      const idx0 = v0 * 3;
+      const idx1 = v1 * 3;
       outWire.push(
         outPos[idx0] + outNorm[idx0] * 0.0022,
         outPos[idx0 + 1] + outNorm[idx0 + 1] * 0.0022,
@@ -793,6 +1101,28 @@ export function buildAccessoriesMesh(
         outPos[idx1] + outNorm[idx1] * 0.0022,
         outPos[idx1 + 1] + outNorm[idx1 + 1] * 0.0022,
         outPos[idx1 + 2] + outNorm[idx1 + 2] * 0.0022
+      );
+      const b0 = v0 * 4;
+      const b1 = v1 * 4;
+      outWireBoneIdx.push(
+        outBoneIdx[b0], outBoneIdx[b0 + 1], outBoneIdx[b0 + 2], outBoneIdx[b0 + 3],
+        outBoneIdx[b1], outBoneIdx[b1 + 1], outBoneIdx[b1 + 2], outBoneIdx[b1 + 3]
+      );
+      outWireBoneWgt.push(
+        outBoneWgt[b0], outBoneWgt[b0 + 1], outBoneWgt[b0 + 2], outBoneWgt[b0 + 3],
+        outBoneWgt[b1], outBoneWgt[b1 + 1], outBoneWgt[b1 + 2], outBoneWgt[b1 + 3]
+      );
+      outWireMouthRoundDelta.push(
+        outMouthRoundDelta[idx0], outMouthRoundDelta[idx0 + 1], outMouthRoundDelta[idx0 + 2],
+        outMouthRoundDelta[idx1], outMouthRoundDelta[idx1 + 1], outMouthRoundDelta[idx1 + 2]
+      );
+      outWireMouthFlatDelta.push(
+        outMouthFlatDelta[idx0], outMouthFlatDelta[idx0 + 1], outMouthFlatDelta[idx0 + 2],
+        outMouthFlatDelta[idx1], outMouthFlatDelta[idx1 + 1], outMouthFlatDelta[idx1 + 2]
+      );
+      outWireMouthChewVec.push(
+        outMouthChewVec[b0], outMouthChewVec[b0 + 1], outMouthChewVec[b0 + 2], outMouthChewVec[b0 + 3],
+        outMouthChewVec[b1], outMouthChewVec[b1 + 1], outMouthChewVec[b1 + 2], outMouthChewVec[b1 + 3]
       );
     }
 
@@ -824,6 +1154,16 @@ export function buildAccessoriesMesh(
     triangleCount: vertexCount / 3,
     quadCount: outQuadFaces.length / 4,
     wirePositions: new Float32Array(outWire),
+    boneIndices: new Float32Array(outBoneIdx),
+    boneWeights: new Float32Array(outBoneWgt),
+    wireBoneIndices: new Float32Array(outWireBoneIdx),
+    wireBoneWeights: new Float32Array(outWireBoneWgt),
+    mouthRoundDelta: new Float32Array(outMouthRoundDelta),
+    mouthFlatDelta: new Float32Array(outMouthFlatDelta),
+    mouthChewVec: new Float32Array(outMouthChewVec),
+    wireMouthRoundDelta: new Float32Array(outWireMouthRoundDelta),
+    wireMouthFlatDelta: new Float32Array(outWireMouthFlatDelta),
+    wireMouthChewVec: new Float32Array(outWireMouthChewVec),
     quadExport: {
       positions: posArr,
       normals: normArr,

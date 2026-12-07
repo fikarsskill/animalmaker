@@ -85,6 +85,8 @@ export interface AnimalNode {
 
 export type ShadingMode = 'clay' | 'wireframe' | 'clayWire';
 
+export type AnimationMode = 'off' | 'idle' | 'walk' | 'eat';
+
 export interface PresetMetadata {
   id: string;
   category: string;

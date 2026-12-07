@@ -1,4 +1,8 @@
 import {
+  computePointSkinWeights,
+  extractAnimalRigFromPrims,
+} from './animation';
+import {
   cross3,
   dot3,
   normalize3,
@@ -26,6 +30,10 @@ export interface FurInstanceBuffers {
   colors: Float32Array;
   /** Packed 4 floats per instance: roughness, tipLightness, swayPhase, droopAmount */
   meta: Float32Array;
+  /** Packed 4 floats per instance: bone indices */
+  boneIndices: Float32Array;
+  /** Packed 4 floats per instance: bone weights */
+  boneWeights: Float32Array;
   totalQuads: number;
   totalTris: number;
 }
@@ -156,6 +164,8 @@ export function generateFurInstances(
       modelMatrices: new Float32Array(0),
       colors: new Float32Array(0),
       meta: new Float32Array(0),
+      boneIndices: new Float32Array(0),
+      boneWeights: new Float32Array(0),
       totalQuads: 0,
       totalTris: 0,
     };
@@ -201,6 +211,8 @@ export function generateFurInstances(
       modelMatrices: new Float32Array(0),
       colors: new Float32Array(0),
       meta: new Float32Array(0),
+      boneIndices: new Float32Array(0),
+      boneWeights: new Float32Array(0),
       totalQuads: 0,
       totalTris: 0,
     };
@@ -333,12 +345,6 @@ export function generateFurInstances(
     let finalLen = params.length * lenMult * jitterScale;
     const finalThick = params.thickness * thickMult * (0.85 + rand() * 0.3);
 
-    // Prevent belly/leg skirt from sinking below floor
-    const maxSafeDrop = Math.max(0.06, pt[1] - (minY + 0.015));
-    if (!isBangsZone && bodyLocal[1] < -0.05) {
-      finalLen = Math.min(finalLen, maxSafeDrop * 1.15);
-    }
-
     if (!checkAndInsert(pt, localMinDist)) return false;
 
     // 5. Shingled orientation: blend outward normal + downhill surface tangent (never cancels on top!)
@@ -369,6 +375,15 @@ export function generateFurInstances(
       nrm[1] * (1.0 - grav * 0.68) + tangentDown[1] * (grav * 0.88),
       nrm[2] * (1.0 - grav * 0.68) + tangentDown[2] * (grav * 0.88),
     ]);
+
+    // Prevent belly/leg skirt tips (including gravity droop) from dipping below hoof soles
+    const droopFactor = 0.14 + 0.12 * grav;
+    const downSlope = Math.max(0, -dirY[1]) + droopFactor;
+    if (!isBangsZone && bodyLocal[1] < 0.05 && downSlope > 0.08) {
+      const safeFloorY = minY - 0.015;
+      const maxLenForFloor = Math.max(0.05, (pt[1] - safeFloorY) / downSlope);
+      finalLen = Math.min(finalLen, maxLenForFloor);
+    }
 
     // Outward Z axis perpendicular to dirY
     const dYZ = dot3(nrm, dirY);
@@ -476,6 +491,9 @@ export function generateFurInstances(
   const modelMatrices = new Float32Array(count * 16);
   const colors = new Float32Array(count * 3);
   const meta = new Float32Array(count * 4);
+  const boneIndices = new Float32Array(count * 4);
+  const boneWeights = new Float32Array(count * 4);
+  const rig = extractAnimalRigFromPrims(compiled.sdfPrims, compiled);
 
   for (let i = 0; i < count; i++) {
     const inst = instances[i];
@@ -525,6 +543,22 @@ export function generateFurInstances(
     meta[tOff + 1] = params.tipLightness;
     meta[tOff + 2] = inst.swayPhase;
     meta[tOff + 3] = inst.droopAmount;
+
+    const skin = computePointSkinWeights(
+      inst.pos[0],
+      inst.pos[1],
+      inst.pos[2],
+      compiled.sdfPrims,
+      rig
+    );
+    boneIndices[tOff] = skin.idx[0];
+    boneIndices[tOff + 1] = skin.idx[1];
+    boneIndices[tOff + 2] = skin.idx[2];
+    boneIndices[tOff + 3] = skin.idx[3];
+    boneWeights[tOff] = skin.wgt[0];
+    boneWeights[tOff + 1] = skin.wgt[1];
+    boneWeights[tOff + 2] = skin.wgt[2];
+    boneWeights[tOff + 3] = skin.wgt[3];
   }
 
   return {
@@ -532,6 +566,8 @@ export function generateFurInstances(
     modelMatrices,
     colors,
     meta,
+    boneIndices,
+    boneWeights,
     totalQuads: count * 12,
     totalTris: count * 24,
   };

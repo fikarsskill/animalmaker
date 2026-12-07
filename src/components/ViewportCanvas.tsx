@@ -1,5 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
+import {
+  evaluateAnimalAnimation,
+  extractAnimalRigFromPrims,
+  MAX_BONES,
+} from '../engine/animation';
 import {
   mat4Identity,
   normalize3,
@@ -16,7 +21,7 @@ import {
 import { type FurInstanceBuffers } from '../engine/furBuilder';
 import { type GeneratedMesh } from '../engine/marchingCubes';
 import { WebGL2AnimalRenderer } from '../engine/webgl2Renderer';
-import type { AnimalNode, ShadingMode, Vec3 } from '../types/animal';
+import type { AnimalNode, AnimationMode, ShadingMode, Vec3 } from '../types/animal';
 
 interface ViewportCanvasProps {
   compiled: CompiledScene;
@@ -25,8 +30,10 @@ interface ViewportCanvasProps {
   furInstances: FurInstanceBuffers;
   selectedNode: AnimalNode | null;
   shading: ShadingMode;
+  animMode: AnimationMode;
   resolution: number;
   onChangeShading: (mode: ShadingMode) => void;
+  onChangeAnimMode: (mode: AnimationMode) => void;
   onChangeResolution: (res: number) => void;
   onPlacerMove: (
     nodeId: string,
@@ -42,8 +49,10 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
   furInstances,
   selectedNode,
   shading,
+  animMode,
   resolution,
   onChangeShading,
+  onChangeAnimMode,
   onChangeResolution,
   onPlacerMove,
 }) => {
@@ -72,14 +81,40 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
     lastY: number;
   }>({ active: false, mode: 'orbit', lastX: 0, lastY: 0 });
 
+  const rig = useMemo(
+    () => extractAnimalRigFromPrims(compiled.sdfPrims, compiled),
+    [compiled]
+  );
+
+  const animStateRef = useRef({
+    lastNow: performance.now(),
+    idleBlend: animMode === 'idle' ? 1 : 0,
+    walkBlend: animMode === 'walk' ? 1 : 0,
+    eatBlend: animMode === 'eat' ? 1 : 0,
+    idleTime: 0,
+    walkTime: 0,
+    eatTime: 0,
+    floorScrollZ: 0,
+  });
+  const boneBufferRef = useRef<Float32Array>(new Float32Array(MAX_BONES * 16));
+
   // Latest props ref for rAF loop
   const latestRef = useRef({
     compiled,
+    rig,
     shading,
+    animMode,
     selectedNode,
     onPlacerMove,
   });
-  latestRef.current = { compiled, shading, selectedNode, onPlacerMove };
+  latestRef.current = {
+    compiled,
+    rig,
+    shading,
+    animMode,
+    selectedNode,
+    onPlacerMove,
+  };
 
   // Initialize WebGL2 renderer & rAF loop
   useEffect(() => {
@@ -109,6 +144,7 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
     canvas.addEventListener('webglcontextlost', handleLost);
     canvas.addEventListener('webglcontextrestored', handleRestored);
 
+    animStateRef.current.lastNow = performance.now();
     let rafId = 0;
     const renderLoop = () => {
       const rect = canvas.getBoundingClientRect();
@@ -120,8 +156,59 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
         canvas.height = h;
       }
 
-      const { compiled: curCompiled, shading: curShading, selectedNode: curSel } =
-        latestRef.current;
+      const now = performance.now();
+      const st = animStateRef.current;
+      const dt = Math.min(0.05, Math.max(0, (now - st.lastNow) * 0.001));
+      st.lastNow = now;
+
+      const {
+        compiled: curCompiled,
+        rig: curRig,
+        shading: curShading,
+        animMode: curAnimMode,
+        selectedNode: curSel,
+      } = latestRef.current;
+
+      const isPlacing =
+        toolModeRef.current === 'placer' ||
+        (dragStateRef.current.active && dragStateRef.current.mode === 'placer');
+      const effectiveMode: AnimationMode = isPlacing ? 'off' : curAnimMode;
+
+      const targetIdle = effectiveMode === 'idle' ? 1 : 0;
+      const targetWalk = effectiveMode === 'walk' ? 1 : 0;
+      const targetEat = effectiveMode === 'eat' ? 1 : 0;
+      const alpha = 1 - Math.exp(-6.5 * dt);
+      st.idleBlend += (targetIdle - st.idleBlend) * alpha;
+      st.walkBlend += (targetWalk - st.walkBlend) * alpha;
+      st.eatBlend += (targetEat - st.eatBlend) * alpha;
+      if (st.idleBlend < 0.001 && targetIdle === 0) st.idleBlend = 0;
+      if (st.walkBlend < 0.001 && targetWalk === 0) st.walkBlend = 0;
+      if (st.eatBlend < 0.001 && targetEat === 0) st.eatBlend = 0;
+
+      if (st.idleBlend > 0) st.idleTime += dt;
+      if (st.walkBlend > 0) {
+        st.walkTime += dt;
+        st.floorScrollZ = (st.floorScrollZ + dt * 0.85 * st.walkBlend) % 100;
+      }
+      if (st.eatBlend > 0) {
+        st.eatTime += dt;
+      } else if (targetEat === 0) {
+        st.eatTime = 0;
+      }
+
+      const animEval = evaluateAnimalAnimation(
+        curRig,
+        {
+          idleBlend: st.idleBlend,
+          walkBlend: st.walkBlend,
+          eatBlend: st.eatBlend,
+          idleTime: st.idleTime,
+          walkTime: st.walkTime,
+          eatTime: st.eatTime,
+        },
+        boneBufferRef.current
+      );
+
       const anchor =
         toolModeRef.current === 'placer' && curSel && curSel.placer.enabled
           ? curCompiled.anchorWorldPos.get(curSel.id) ?? null
@@ -140,7 +227,12 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
           spots: curCompiled.spots,
           stripes: curCompiled.stripes,
           selectedAnchor: anchor,
-          timeSec: performance.now() * 0.001,
+          timeSec: now * 0.001,
+          boneMatrices: animEval.boneMatrices,
+          floorScrollZ: st.floorScrollZ,
+          mouthRound: animEval.mouthRound,
+          mouthChew: animEval.mouthChew,
+          mouthWavePhase: animEval.mouthWavePhase,
         });
         invViewProjRef.current = res.invViewProj;
       }
@@ -377,6 +469,39 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
             >
               Placer Drag
             </button>
+          </div>
+
+          {/* Animation Mode */}
+          <div className="flex items-center gap-1 p-1 bg-[#18191D]/90 backdrop-blur-sm border border-white/10 rounded-lg">
+            {(
+              [
+                { id: 'off', label: 'Pose' },
+                { id: 'idle', label: 'Idle' },
+                { id: 'walk', label: 'Walk' },
+                { id: 'eat', label: 'Eat' },
+              ] as { id: AnimationMode; label: string }[]
+            ).map((anim) => {
+              const active = animMode === anim.id && toolMode !== 'placer';
+              return (
+                <button
+                  key={anim.id}
+                  type="button"
+                  onClick={() => {
+                    onChangeAnimMode(anim.id);
+                    if (anim.id !== 'off' && toolMode === 'placer') {
+                      setToolMode('orbit');
+                    }
+                  }}
+                  className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-[#E58B49] text-[#141518]'
+                      : 'text-neutral-300 hover:text-white'
+                  }`}
+                >
+                  {anim.label}
+                </button>
+              );
+            })}
           </div>
 
           {/* Shading Mode */}

@@ -1,5 +1,6 @@
 import { mat4FromTRS, mat4Invert, normalize3 } from './math';
 import {
+  BONE_BODY,
   evaluateSdfDistance,
   evaluateSdfNormal,
   raymarchSdfSurface,
@@ -29,6 +30,7 @@ function nodeToLocalSdfPrim(node: AnimalNode): CompiledSdfPrim {
     invMatrix: mat4Invert(mat4FromTRS([0, 0, 0], [0, 0, 0], [1, 1, 1])),
     worldPos: [0, 0, 0],
     boundRadius: shapeExtent + 0.15,
+    boneId: BONE_BODY,
   };
 }
 

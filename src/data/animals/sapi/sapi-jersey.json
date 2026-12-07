@@ -1,0 +1,1021 @@
+{
+  "id": "sapi-jersey",
+  "category": "sapi",
+  "label": "Sapi Jersey",
+  "subtitle": "Cokelat Karamel Ramping · Moncong Gelap Lingkar Krem · Mata Lebar",
+  "defaultSelectedId": "snout",
+  "tree": {
+    "id": "root",
+    "name": "Sapi Jersey",
+    "role": "root",
+    "shape": "group",
+    "op": "smoothUnion",
+    "enabled": true,
+    "mirrorX": false,
+    "blend": 0.1,
+    "color": "#C78D56",
+    "roughness": 0.78,
+    "position": [
+      0,
+      0,
+      0
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ],
+    "taper": 0,
+    "bend": 0,
+    "placer": {
+      "enabled": false,
+      "alignToNormal": false,
+      "normalOffset": 0,
+      "anchorNormal": [
+        0,
+        1,
+        0
+      ]
+    },
+    "children": [
+      {
+        "id": "body",
+        "name": "Body",
+        "role": "sdf",
+        "shape": "pearBody",
+        "op": "smoothUnion",
+        "enabled": true,
+        "mirrorX": false,
+        "blend": 0.15,
+        "color": "#C78D56",
+        "roughness": 0.78,
+        "position": [
+          0,
+          -0.08,
+          -0.1
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.4,
+          0.37,
+          0.69
+        ],
+        "taper": 0.44,
+        "bend": 0,
+        "placer": {
+          "enabled": false,
+          "alignToNormal": false,
+          "normalOffset": 0,
+          "anchorNormal": [
+            0,
+            1,
+            0
+          ]
+        },
+        "children": [
+          {
+            "id": "patterns-folder",
+            "name": "Coat Patterns",
+            "role": "folder",
+            "shape": "group",
+            "op": "union",
+            "enabled": true,
+            "mirrorX": false,
+            "blend": 0,
+            "color": "#8E5D38",
+            "roughness": 0.8,
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ],
+            "taper": 0,
+            "bend": 0,
+            "placer": {
+              "enabled": false,
+              "alignToNormal": false,
+              "normalOffset": 0,
+              "anchorNormal": [
+                0,
+                1,
+                0
+              ]
+            },
+            "children": [
+              {
+                "id": "spot-back-shade",
+                "name": "Gradasi Punggung & Bahu Gelap",
+                "role": "pattern",
+                "shape": "spot",
+                "op": "union",
+                "enabled": true,
+                "mirrorX": false,
+                "blend": 0,
+                "color": "#9B673D",
+                "roughness": 0.8,
+                "position": [
+                  0,
+                  0.34,
+                  0.04
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.32,
+                  0.24,
+                  0.58
+                ],
+                "taper": 0,
+                "bend": 0,
+                "patternParams": {
+                  "softness": 0.14,
+                  "frequency": 6,
+                  "contrast": 0.75,
+                  "angle": 0
+                },
+                "placer": {
+                  "enabled": false,
+                  "alignToNormal": false,
+                  "normalOffset": 0,
+                  "anchorNormal": [
+                    0,
+                    1,
+                    0
+                  ]
+                },
+                "children": []
+              },
+              {
+                "id": "spot-leg-front",
+                "name": "Gradasi Kaki Depan Gelap (Mirror)",
+                "role": "pattern",
+                "shape": "spot",
+                "op": "union",
+                "enabled": true,
+                "mirrorX": true,
+                "blend": 0,
+                "color": "#6E4931",
+                "roughness": 0.8,
+                "position": [
+                  0.21,
+                  -0.58,
+                  0.33
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.17,
+                  0.18,
+                  0.17
+                ],
+                "taper": 0,
+                "bend": 0,
+                "patternParams": {
+                  "softness": 0.11,
+                  "frequency": 6,
+                  "contrast": 0.75,
+                  "angle": 0
+                },
+                "placer": {
+                  "enabled": false,
+                  "alignToNormal": false,
+                  "normalOffset": 0,
+                  "anchorNormal": [
+                    0,
+                    -1,
+                    0
+                  ]
+                },
+                "children": []
+              },
+              {
+                "id": "spot-leg-back",
+                "name": "Gradasi Kaki Belakang Gelap (Mirror)",
+                "role": "pattern",
+                "shape": "spot",
+                "op": "union",
+                "enabled": true,
+                "mirrorX": true,
+                "blend": 0,
+                "color": "#6E4931",
+                "roughness": 0.8,
+                "position": [
+                  0.22,
+                  -0.58,
+                  -0.35
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.18,
+                  0.18,
+                  0.18
+                ],
+                "taper": 0,
+                "bend": 0,
+                "patternParams": {
+                  "softness": 0.11,
+                  "frequency": 6,
+                  "contrast": 0.75,
+                  "angle": 0
+                },
+                "placer": {
+                  "enabled": false,
+                  "alignToNormal": false,
+                  "normalOffset": 0,
+                  "anchorNormal": [
+                    0,
+                    -1,
+                    0
+                  ]
+                },
+                "children": []
+              }
+            ]
+          },
+          {
+            "id": "legs-folder",
+            "name": "Legs & Hooves",
+            "role": "folder",
+            "shape": "group",
+            "op": "union",
+            "enabled": true,
+            "mirrorX": false,
+            "blend": 0,
+            "color": "#C78D56",
+            "roughness": 0.78,
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ],
+            "taper": 0,
+            "bend": 0,
+            "placer": {
+              "enabled": false,
+              "alignToNormal": false,
+              "normalOffset": 0,
+              "anchorNormal": [
+                0,
+                1,
+                0
+              ]
+            },
+            "children": [
+              {
+                "id": "legs-front",
+                "name": "Kaki Depan (Mirror)",
+                "role": "sdf",
+                "shape": "taperedCapsule",
+                "op": "smoothUnion",
+                "enabled": true,
+                "mirrorX": true,
+                "blend": 0.14,
+                "color": "#C78D56",
+                "roughness": 0.78,
+                "position": [
+                  0.21,
+                  -0.44,
+                  0.33
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.125,
+                  0.18,
+                  0.125
+                ],
+                "taper": -0.35,
+                "bend": 0,
+                "placer": {
+                  "enabled": true,
+                  "alignToNormal": false,
+                  "normalOffset": 0,
+                  "anchorNormal": [
+                    0.4,
+                    -0.9,
+                    0.3
+                  ]
+                },
+                "children": [
+                  {
+                    "id": "hoof-front",
+                    "name": "Kuku Depan",
+                    "role": "accessory",
+                    "shape": "hoof",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": false,
+                    "blend": 0,
+                    "color": "#2A221E",
+                    "roughness": 0.44,
+                    "position": [
+                      0,
+                      -0.28,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      0.108,
+                      0.1,
+                      0.118
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        -1,
+                        0
+                      ]
+                    },
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "id": "legs-back",
+                "name": "Kaki Belakang (Mirror)",
+                "role": "sdf",
+                "shape": "taperedCapsule",
+                "op": "smoothUnion",
+                "enabled": true,
+                "mirrorX": true,
+                "blend": 0.15,
+                "color": "#C78D56",
+                "roughness": 0.78,
+                "position": [
+                  0.22,
+                  -0.44,
+                  -0.35
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.135,
+                  0.18,
+                  0.135
+                ],
+                "taper": -0.38,
+                "bend": 0,
+                "placer": {
+                  "enabled": true,
+                  "alignToNormal": false,
+                  "normalOffset": 0,
+                  "anchorNormal": [
+                    0.4,
+                    -0.9,
+                    -0.3
+                  ]
+                },
+                "children": [
+                  {
+                    "id": "hoof-back",
+                    "name": "Kuku Belakang",
+                    "role": "accessory",
+                    "shape": "hoof",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": false,
+                    "blend": 0,
+                    "color": "#2A221E",
+                    "roughness": 0.44,
+                    "position": [
+                      0,
+                      -0.28,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      0.114,
+                      0.1,
+                      0.122
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        -1,
+                        0
+                      ]
+                    },
+                    "children": []
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "udder",
+            "name": "Ambing Perah (Udder)",
+            "role": "sdf",
+            "shape": "ellipsoid",
+            "op": "smoothUnion",
+            "enabled": true,
+            "mirrorX": false,
+            "blend": 0.06,
+            "color": "#F0C4AE",
+            "roughness": 0.74,
+            "position": [
+              0,
+              -0.34,
+              -0.33
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.125,
+              0.1,
+              0.14
+            ],
+            "taper": 0,
+            "bend": 0,
+            "placer": {
+              "enabled": true,
+              "alignToNormal": false,
+              "normalOffset": 0,
+              "anchorNormal": [
+                0,
+                -1,
+                0
+              ]
+            },
+            "children": []
+          },
+          {
+            "id": "tail",
+            "name": "Ekor Ujung Gelap",
+            "role": "accessory",
+            "shape": "tailTip",
+            "op": "union",
+            "enabled": true,
+            "mirrorX": false,
+            "blend": 0,
+            "color": "#4A3222",
+            "roughness": 0.74,
+            "position": [
+              0,
+              0.16,
+              -0.65
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.18,
+              0.34,
+              0.18
+            ],
+            "taper": 0,
+            "bend": 0.3,
+            "placer": {
+              "enabled": true,
+              "alignToNormal": false,
+              "normalOffset": 0,
+              "anchorNormal": [
+                0,
+                0.3,
+                -1
+              ]
+            },
+            "children": []
+          },
+          {
+            "id": "neck",
+            "name": "Neck (Leher Ramping)",
+            "role": "sdf",
+            "shape": "taperedCapsule",
+            "op": "smoothUnion",
+            "enabled": true,
+            "mirrorX": false,
+            "blend": 0.14,
+            "color": "#C78D56",
+            "roughness": 0.78,
+            "position": [
+              0,
+              0.29,
+              0.44
+            ],
+            "rotation": [
+              24,
+              0,
+              0
+            ],
+            "scale": [
+              0.24,
+              0.16,
+              0.24
+            ],
+            "taper": 0.14,
+            "bend": 0,
+            "collapsedChildOffset": [
+              0,
+              0.24,
+              0.42
+            ],
+            "placer": {
+              "enabled": false,
+              "alignToNormal": false,
+              "normalOffset": 0,
+              "anchorNormal": [
+                0,
+                1,
+                0
+              ]
+            },
+            "children": [
+              {
+                "id": "head",
+                "name": "Head (Jersey Chibi)",
+                "role": "sdf",
+                "shape": "ellipsoid",
+                "op": "smoothUnion",
+                "enabled": true,
+                "mirrorX": false,
+                "blend": 0.1,
+                "color": "#BA804B",
+                "roughness": 0.78,
+                "position": [
+                  0,
+                  0.38,
+                  0.14
+                ],
+                "rotation": [
+                  -14,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.45,
+                  0.43,
+                  0.45
+                ],
+                "taper": 0.38,
+                "bend": 0,
+                "placer": {
+                  "enabled": false,
+                  "alignToNormal": false,
+                  "normalOffset": 0,
+                  "anchorNormal": [
+                    0,
+                    1,
+                    0
+                  ]
+                },
+                "children": [
+                  {
+                    "id": "face-shade",
+                    "name": "Shading Gelap Sekitar Mata (Mirror)",
+                    "role": "pattern",
+                    "shape": "spot",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#785136",
+                    "roughness": 0.8,
+                    "position": [
+                      0.32,
+                      0.06,
+                      0.17
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      0.2,
+                      0.24,
+                      0.24
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "patternParams": {
+                      "softness": 0.12,
+                      "frequency": 6,
+                      "contrast": 0.75,
+                      "angle": 0
+                    },
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0.8,
+                        0.1,
+                        0.4
+                      ]
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "snout",
+                    "name": "Moncong Mealy Krem",
+                    "role": "sdf",
+                    "shape": "ellipsoid",
+                    "op": "smoothUnion",
+                    "enabled": true,
+                    "mirrorX": false,
+                    "blend": 0.08,
+                    "color": "#E8D4BA",
+                    "roughness": 0.74,
+                    "position": [
+                      0,
+                      -0.13,
+                      0.38
+                    ],
+                    "rotation": [
+                      4,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      0.35,
+                      0.24,
+                      0.25
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": true,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        -0.2,
+                        1
+                      ]
+                    },
+                    "children": [
+                      {
+                        "id": "spot-dark-muzzle",
+                        "name": "Ujung Hidung Gelap (Jersey Nose)",
+                        "role": "pattern",
+                        "shape": "spot",
+                        "op": "union",
+                        "enabled": true,
+                        "mirrorX": false,
+                        "blend": 0,
+                        "color": "#3B3030",
+                        "roughness": 0.72,
+                        "position": [
+                          0,
+                          0.02,
+                          0.16
+                        ],
+                        "rotation": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "scale": [
+                          0.26,
+                          0.19,
+                          0.18
+                        ],
+                        "taper": 0,
+                        "bend": 0,
+                        "patternParams": {
+                          "softness": 0.075,
+                          "frequency": 6,
+                          "contrast": 0.8,
+                          "angle": 0
+                        },
+                        "placer": {
+                          "enabled": false,
+                          "alignToNormal": false,
+                          "normalOffset": 0,
+                          "anchorNormal": [
+                            0,
+                            0,
+                            1
+                          ]
+                        },
+                        "children": []
+                      },
+                      {
+                        "id": "nostrils",
+                        "name": "Lubang Hidung (Cutter)",
+                        "role": "sdf",
+                        "shape": "ellipsoid",
+                        "op": "smoothSubtract",
+                        "enabled": true,
+                        "mirrorX": true,
+                        "blend": 0.035,
+                        "color": "#1E1718",
+                        "roughness": 0.84,
+                        "position": [
+                          0.15,
+                          0.1,
+                          0.21
+                        ],
+                        "rotation": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "scale": [
+                          0.044,
+                          0.044,
+                          0.054
+                        ],
+                        "taper": 0,
+                        "bend": 0,
+                        "placer": {
+                          "enabled": true,
+                          "alignToNormal": false,
+                          "normalOffset": 0,
+                          "anchorNormal": [
+                            0.3,
+                            0.2,
+                            0.9
+                          ]
+                        },
+                        "children": []
+                      },
+                      {
+                        "id": "smile",
+                        "name": "Garis Senyum",
+                        "role": "accessory",
+                        "shape": "smileCurve",
+                        "op": "union",
+                        "enabled": true,
+                        "mirrorX": false,
+                        "blend": 0,
+                        "color": "#B87A68",
+                        "roughness": 0.65,
+                        "position": [
+                          0,
+                          -0.06,
+                          0.24
+                        ],
+                        "rotation": [
+                          8,
+                          0,
+                          0
+                        ],
+                        "scale": [
+                          0.21,
+                          0.11,
+                          0.14
+                        ],
+                        "taper": 0,
+                        "bend": 0.22,
+                        "placer": {
+                          "enabled": true,
+                          "alignToNormal": false,
+                          "normalOffset": 0,
+                          "anchorNormal": [
+                            0,
+                            -0.3,
+                            0.9
+                          ],
+                          "targetMode": "parentAndSiblings",
+                          "flushToSurface": true
+                        },
+                        "children": []
+                      }
+                    ]
+                  },
+                  {
+                    "id": "eyes",
+                    "name": "Mata Besar Berbinar (Placer)",
+                    "role": "accessory",
+                    "shape": "eye",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#151517",
+                    "roughness": 0.04,
+                    "position": [
+                      0.382,
+                      0.03,
+                      0.23
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      0.08,
+                      0.07,
+                      0.08
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": true,
+                      "alignToNormal": true,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0.84,
+                        0.07,
+                        0.53
+                      ],
+                      "targetMode": "parentAndSiblings",
+                      "flushToSurface": true
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "ears",
+                    "name": "Telinga Halus (Placer)",
+                    "role": "accessory",
+                    "shape": "ear",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#9B673D",
+                    "roughness": 0.72,
+                    "position": [
+                      0.38,
+                      0.195,
+                      -0.02
+                    ],
+                    "rotation": [
+                      8,
+                      0,
+                      14
+                    ],
+                    "scale": [
+                      0.11,
+                      0.17,
+                      0.11
+                    ],
+                    "taper": 0,
+                    "bend": 0.22,
+                    "placer": {
+                      "enabled": true,
+                      "alignToNormal": true,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0.89,
+                        0.45,
+                        -0.04
+                      ],
+                      "targetMode": "parentAndSiblings",
+                      "flushToSurface": true
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "horns",
+                    "name": "Tanduk Pendek Melengkung (Placer)",
+                    "role": "accessory",
+                    "shape": "horn",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#DDD0BA",
+                    "roughness": 0.44,
+                    "position": [
+                      0.21,
+                      0.36,
+                      -0.02
+                    ],
+                    "rotation": [
+                      12,
+                      0,
+                      14
+                    ],
+                    "scale": [
+                      0.036,
+                      0.074,
+                      0.036
+                    ],
+                    "taper": 0,
+                    "bend": 0.35,
+                    "placer": {
+                      "enabled": true,
+                      "alignToNormal": true,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0.52,
+                        0.85,
+                        -0.04
+                      ],
+                      "targetMode": "parentAndSiblings",
+                      "flushToSurface": true
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "hair-crest",
+                    "name": "Jambul Dahi Halus (Placer)",
+                    "role": "accessory",
+                    "shape": "hairCrest",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": false,
+                    "blend": 0,
+                    "color": "#785136",
+                    "roughness": 0.74,
+                    "position": [
+                      0,
+                      0.37,
+                      0.2
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      0.18,
+                      0.14,
+                      0.18
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": true,
+                      "alignToNormal": true,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        0.87,
+                        0.5
+                      ],
+                      "targetMode": "parentAndSiblings",
+                      "flushToSurface": true
+                    },
+                    "children": []
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

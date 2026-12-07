@@ -1,5 +1,7 @@
+import { MAX_BONES } from './animation';
 import {
   mat4FromTRS,
+  mat4Identity,
   mat4Invert,
   mat4LookAt,
   mat4Multiply,
@@ -23,20 +25,45 @@ layout(location = 0) in vec3 aPosition;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec3 aColor;
 layout(location = 3) in float aRoughness;
+layout(location = 4) in vec4 aBoneIdx;
+layout(location = 5) in vec4 aBoneWgt;
+layout(location = 6) in vec3 aMouthRoundDelta;
+layout(location = 7) in vec3 aMouthFlatDelta;
+layout(location = 8) in vec4 aMouthChewVec;
 
 uniform mat4 uViewProj;
+uniform mat4 uBones[${MAX_BONES}];
+uniform float uMouthRound;
+uniform float uMouthChew;
+uniform float uMouthWavePhase;
 
 out vec3 vWorldPos;
+out vec3 vBindPos;
 out vec3 vNormal;
 out vec3 vColor;
 out float vRoughness;
 
 void main() {
-  vWorldPos = aPosition;
-  vNormal = aNormal;
+  mat4 skinMat =
+    uBones[int(aBoneIdx.x + 0.5)] * aBoneWgt.x +
+    uBones[int(aBoneIdx.y + 0.5)] * aBoneWgt.y +
+    uBones[int(aBoneIdx.z + 0.5)] * aBoneWgt.z +
+    uBones[int(aBoneIdx.w + 0.5)] * aBoneWgt.w;
+  float chewWave =
+    sin(aMouthChewVec.w * 7.5 + uMouthWavePhase) * 0.62 +
+    sin(aMouthChewVec.w * 11.2 - uMouthWavePhase * 1.4) * 0.28 +
+    cos(uMouthWavePhase * 2.0) * 0.14 * (1.0 - aMouthChewVec.w * aMouthChewVec.w);
+  vec3 morphedPos = aPosition
+    + aMouthRoundDelta * uMouthRound
+    + aMouthFlatDelta * uMouthChew
+    + aMouthChewVec.xyz * (chewWave * uMouthChew);
+  vec3 animPos = (skinMat * vec4(morphedPos, 1.0)).xyz;
+  vWorldPos = animPos;
+  vBindPos = aPosition;
+  vNormal = normalize(mat3(skinMat) * aNormal);
   vColor = aColor;
   vRoughness = aRoughness;
-  gl_Position = uViewProj * vec4(aPosition, 1.0);
+  gl_Position = uViewProj * vec4(animPos, 1.0);
 }
 `;
 
@@ -44,6 +71,7 @@ const CLAY_FRAG = `#version 300 es
 precision highp float;
 
 in vec3 vWorldPos;
+in vec3 vBindPos;
 in vec3 vNormal;
 in vec3 vColor;
 in float vRoughness;
@@ -91,9 +119,9 @@ void main() {
   vec3 baseColor = pow(clamp(vColor, 0.0, 1.0), vec3(2.2));
 
   if (uAllowPatterns > 0.5) {
-    // 1. Procedural 3D Stripes (Belang Singa / Harimau)
+    // 1. Procedural 3D Stripes (Belang Singa / Harimau) evaluated in bind-pose space
     if (uStripesEnabled > 0.5) {
-      vec3 bp = (uBodyInvMat * vec4(vWorldPos, 1.0)).xyz;
+      vec3 bp = (uBodyInvMat * vec4(vBindPos, 1.0)).xyz;
       float rad = radians(uStripeAngle);
       float coord = bp.z * cos(rad) + bp.y * sin(rad);
       float warp = (noise3(bp * 2.8) - 0.5) * 0.35;
@@ -104,11 +132,11 @@ void main() {
       baseColor = mix(baseColor, stripeLin, band * bellyMask);
     }
 
-    // 2. Procedural 3D Spots (Totol Sapi)
+    // 2. Procedural 3D Spots (Totol Sapi) evaluated in bind-pose space
     for (int i = 0; i < ${MAX_SPOTS}; i++) {
       if (i >= uSpotCount) break;
-      vec3 sp = (uSpotInvMats[i] * vec4(vWorldPos, 1.0)).xyz;
-      float nWarp = (noise3(vWorldPos * 2.4 + float(i) * 5.1) - 0.5) * 0.38;
+      vec3 sp = (uSpotInvMats[i] * vec4(vBindPos, 1.0)).xyz;
+      float nWarp = (noise3(vBindPos * 2.4 + float(i) * 5.1) - 0.5) * 0.38;
       float dist = length(sp) + nWarp;
       float soft = max(0.02, uSpotSoftness[i]);
       float mask = 1.0 - smoothstep(1.0 - soft, 1.0 + soft, dist);
@@ -183,6 +211,7 @@ uniform float uFloorY;
 uniform vec2 uShadowCenter;
 uniform float uShadowRadius;
 uniform float uDarkStudio;
+uniform float uFloorScrollZ;
 out vec4 outColor;
 
 void main() {
@@ -193,8 +222,9 @@ void main() {
   float ring = length(vPos.xz) / 5.5;
   float edgeFade = 1.0 - smoothstep(0.65, 1.0, ring);
 
-  // Subtle turntable grid line every 0.5 units
-  vec2 grid = abs(fract(vPos.xz * 2.0 - 0.5) - 0.5) / fwidth(vPos.xz * 2.0);
+  // Subtle turntable grid line every 0.5 units (scrolls along -Z when walking)
+  vec2 gridUv = vPos.xz - vec2(0.0, uFloorScrollZ);
+  vec2 grid = abs(fract(gridUv * 2.0 - 0.5) - 0.5) / fwidth(gridUv * 2.0);
   float line = 1.0 - min(min(grid.x, grid.y), 1.0);
   float gridAlpha = line * (uDarkStudio > 0.5 ? 0.045 : 0.06) * edgeFade;
 
@@ -203,6 +233,37 @@ void main() {
   float alpha = clamp(shadow + gridAlpha, 0.0, 0.65) * edgeFade;
   vec3 col = mix(gridCol, shadowCol, shadow / max(alpha, 0.001));
   outColor = vec4(col, alpha);
+}
+`;
+
+const WIRE_VERT = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPosition;
+layout(location = 1) in vec4 aBoneIdx;
+layout(location = 2) in vec4 aBoneWgt;
+layout(location = 3) in vec3 aMouthRoundDelta;
+layout(location = 4) in vec3 aMouthFlatDelta;
+layout(location = 5) in vec4 aMouthChewVec;
+uniform mat4 uViewProj;
+uniform mat4 uBones[${MAX_BONES}];
+uniform float uMouthRound;
+uniform float uMouthChew;
+uniform float uMouthWavePhase;
+void main() {
+  mat4 skinMat =
+    uBones[int(aBoneIdx.x + 0.5)] * aBoneWgt.x +
+    uBones[int(aBoneIdx.y + 0.5)] * aBoneWgt.y +
+    uBones[int(aBoneIdx.z + 0.5)] * aBoneWgt.z +
+    uBones[int(aBoneIdx.w + 0.5)] * aBoneWgt.w;
+  float chewWave =
+    sin(aMouthChewVec.w * 7.5 + uMouthWavePhase) * 0.62 +
+    sin(aMouthChewVec.w * 11.2 - uMouthWavePhase * 1.4) * 0.28 +
+    cos(uMouthWavePhase * 2.0) * 0.14 * (1.0 - aMouthChewVec.w * aMouthChewVec.w);
+  vec3 morphedPos = aPosition
+    + aMouthRoundDelta * uMouthRound
+    + aMouthFlatDelta * uMouthChew
+    + aMouthChewVec.xyz * (chewWave * uMouthChew);
+  gl_Position = uViewProj * skinMat * vec4(morphedPos, 1.0);
 }
 `;
 
@@ -237,10 +298,13 @@ layout(location = 5) in vec4 iCol2;
 layout(location = 6) in vec4 iCol3;
 layout(location = 7) in vec3 iColor;
 layout(location = 8) in vec4 iMeta;
+layout(location = 9) in vec4 iBoneIdx;
+layout(location = 10) in vec4 iBoneWgt;
 
 uniform mat4 uViewProj;
 uniform float uTime;
 uniform float uSwayAmount;
+uniform mat4 uBones[${MAX_BONES}];
 
 out vec3 vWorldPos;
 out vec3 vNormal;
@@ -257,9 +321,16 @@ void main() {
   wp.x += sin(uTime * 1.9 + iMeta.z) * t2 * uSwayAmount * 0.022;
   wp.z += cos(uTime * 1.5 + iMeta.z * 1.27) * t2 * uSwayAmount * 0.018;
 
+  mat4 skinMat =
+    uBones[int(iBoneIdx.x + 0.5)] * iBoneWgt.x +
+    uBones[int(iBoneIdx.y + 0.5)] * iBoneWgt.y +
+    uBones[int(iBoneIdx.z + 0.5)] * iBoneWgt.z +
+    uBones[int(iBoneIdx.w + 0.5)] * iBoneWgt.w;
+  wp = (skinMat * vec4(wp, 1.0)).xyz;
+
   mat3 normalMat = transpose(inverse(mat3(modelMat)));
   vWorldPos = wp;
-  vNormal = normalize(normalMat * aLocalNorm);
+  vNormal = normalize(mat3(skinMat) * (normalMat * aLocalNorm));
   vColor = iColor;
   vRoughness = iMeta.x;
   vTipLight = iMeta.y;
@@ -338,10 +409,13 @@ layout(location = 4) in vec4 iCol1;
 layout(location = 5) in vec4 iCol2;
 layout(location = 6) in vec4 iCol3;
 layout(location = 8) in vec4 iMeta;
+layout(location = 9) in vec4 iBoneIdx;
+layout(location = 10) in vec4 iBoneWgt;
 
 uniform mat4 uViewProj;
 uniform float uTime;
 uniform float uSwayAmount;
+uniform mat4 uBones[${MAX_BONES}];
 
 void main() {
   mat4 modelMat = mat4(iCol0, iCol1, iCol2, iCol3);
@@ -350,7 +424,14 @@ void main() {
   wp.y -= t2 * iMeta.w;
   wp.x += sin(uTime * 1.9 + iMeta.z) * t2 * uSwayAmount * 0.022;
   wp.z += cos(uTime * 1.5 + iMeta.z * 1.27) * t2 * uSwayAmount * 0.018;
-  wp += normalize(transpose(inverse(mat3(modelMat))) * aLocalNorm) * 0.0018;
+
+  mat4 skinMat =
+    uBones[int(iBoneIdx.x + 0.5)] * iBoneWgt.x +
+    uBones[int(iBoneIdx.y + 0.5)] * iBoneWgt.y +
+    uBones[int(iBoneIdx.z + 0.5)] * iBoneWgt.z +
+    uBones[int(iBoneIdx.w + 0.5)] * iBoneWgt.w;
+  vec3 wn = normalize(mat3(skinMat) * (transpose(inverse(mat3(modelMat))) * aLocalNorm));
+  wp = (skinMat * vec4(wp, 1.0)).xyz + wn * 0.0018;
   gl_Position = uViewProj * vec4(wp, 1.0);
 }
 `;
@@ -361,7 +442,17 @@ interface MeshBuffers {
   normVbo: WebGLBuffer;
   colVbo: WebGLBuffer;
   roughVbo: WebGLBuffer;
+  boneIdxVbo: WebGLBuffer;
+  boneWgtVbo: WebGLBuffer;
+  mouthRoundVbo: WebGLBuffer;
+  mouthFlatVbo: WebGLBuffer;
+  mouthChewVbo: WebGLBuffer;
   wireVbo: WebGLBuffer;
+  wireBoneIdxVbo: WebGLBuffer;
+  wireBoneWgtVbo: WebGLBuffer;
+  wireMouthRoundVbo: WebGLBuffer;
+  wireMouthFlatVbo: WebGLBuffer;
+  wireMouthChewVbo: WebGLBuffer;
   wireVao: WebGLVertexArrayObject;
   vertexCount: number;
   wireVertexCount: number;
@@ -373,6 +464,8 @@ interface FurBuffers {
   instMatVbo: WebGLBuffer;
   instColVbo: WebGLBuffer;
   instMetaVbo: WebGLBuffer;
+  instBoneIdxVbo: WebGLBuffer;
+  instBoneWgtVbo: WebGLBuffer;
   indexCount: number;
   wireIndexCount: number;
   instanceCount: number;
@@ -408,6 +501,7 @@ function createProgram(gl: WebGL2RenderingContext, vert: string, frag: string): 
 export class WebGL2AnimalRenderer {
   private gl: WebGL2RenderingContext;
   private clayProg: WebGLProgram;
+  private wireProg: WebGLProgram;
   private furProg: WebGLProgram;
   private furWireProg: WebGLProgram;
   private floorProg: WebGLProgram;
@@ -419,6 +513,7 @@ export class WebGL2AnimalRenderer {
   private floorVao: WebGLVertexArrayObject;
   private gizmoVao: WebGLVertexArrayObject;
   private gizmoVertCount = 0;
+  private identityBones: Float32Array;
 
   private floorY = -1.0;
   private shadowCenter: [number, number] = [0, 0];
@@ -436,10 +531,17 @@ export class WebGL2AnimalRenderer {
     this.gl = gl;
 
     this.clayProg = createProgram(gl, CLAY_VERT, CLAY_FRAG);
+    this.wireProg = createProgram(gl, WIRE_VERT, GIZMO_FRAG);
     this.furProg = createProgram(gl, FUR_VERT, FUR_FRAG);
     this.furWireProg = createProgram(gl, FUR_WIRE_VERT, GIZMO_FRAG);
     this.floorProg = createProgram(gl, FLOOR_VERT, FLOOR_FRAG);
     this.gizmoProg = createProgram(gl, GIZMO_VERT, GIZMO_FRAG);
+
+    this.identityBones = new Float32Array(MAX_BONES * 16);
+    const idMat = mat4Identity();
+    for (let b = 0; b < MAX_BONES; b++) {
+      this.identityBones.set(idMat, b * 16);
+    }
 
     this.sdfBuf = this.createMeshBuffers();
     this.accBuf = this.createMeshBuffers();
@@ -461,7 +563,17 @@ export class WebGL2AnimalRenderer {
     const normVbo = gl.createBuffer()!;
     const colVbo = gl.createBuffer()!;
     const roughVbo = gl.createBuffer()!;
+    const boneIdxVbo = gl.createBuffer()!;
+    const boneWgtVbo = gl.createBuffer()!;
+    const mouthRoundVbo = gl.createBuffer()!;
+    const mouthFlatVbo = gl.createBuffer()!;
+    const mouthChewVbo = gl.createBuffer()!;
     const wireVbo = gl.createBuffer()!;
+    const wireBoneIdxVbo = gl.createBuffer()!;
+    const wireBoneWgtVbo = gl.createBuffer()!;
+    const wireMouthRoundVbo = gl.createBuffer()!;
+    const wireMouthFlatVbo = gl.createBuffer()!;
+    const wireMouthChewVbo = gl.createBuffer()!;
     const wireVao = gl.createVertexArray()!;
 
     gl.bindVertexArray(vao);
@@ -481,10 +593,50 @@ export class WebGL2AnimalRenderer {
     gl.enableVertexAttribArray(3);
     gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 0, 0);
 
+    gl.bindBuffer(gl.ARRAY_BUFFER, boneIdxVbo);
+    gl.enableVertexAttribArray(4);
+    gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, boneWgtVbo);
+    gl.enableVertexAttribArray(5);
+    gl.vertexAttribPointer(5, 4, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, mouthRoundVbo);
+    gl.enableVertexAttribArray(6);
+    gl.vertexAttribPointer(6, 3, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, mouthFlatVbo);
+    gl.enableVertexAttribArray(7);
+    gl.vertexAttribPointer(7, 3, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, mouthChewVbo);
+    gl.enableVertexAttribArray(8);
+    gl.vertexAttribPointer(8, 4, gl.FLOAT, false, 0, 0);
+
     gl.bindVertexArray(wireVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, wireVbo);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, wireBoneIdxVbo);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, wireBoneWgtVbo);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, wireMouthRoundVbo);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 3, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, wireMouthFlatVbo);
+    gl.enableVertexAttribArray(4);
+    gl.vertexAttribPointer(4, 3, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, wireMouthChewVbo);
+    gl.enableVertexAttribArray(5);
+    gl.vertexAttribPointer(5, 4, gl.FLOAT, false, 0, 0);
 
     gl.bindVertexArray(null);
     return {
@@ -493,7 +645,17 @@ export class WebGL2AnimalRenderer {
       normVbo,
       colVbo,
       roughVbo,
+      boneIdxVbo,
+      boneWgtVbo,
+      mouthRoundVbo,
+      mouthFlatVbo,
+      mouthChewVbo,
       wireVbo,
+      wireBoneIdxVbo,
+      wireBoneWgtVbo,
+      wireMouthRoundVbo,
+      wireMouthFlatVbo,
+      wireMouthChewVbo,
       wireVao,
       vertexCount: 0,
       wireVertexCount: 0,
@@ -513,6 +675,8 @@ export class WebGL2AnimalRenderer {
     const instMatVbo = gl.createBuffer()!;
     const instColVbo = gl.createBuffer()!;
     const instMetaVbo = gl.createBuffer()!;
+    const instBoneIdxVbo = gl.createBuffer()!;
+    const instBoneWgtVbo = gl.createBuffer()!;
 
     gl.bindBuffer(gl.ARRAY_BUFFER, posVbo);
     gl.bufferData(gl.ARRAY_BUFFER, proto.positions, gl.STATIC_DRAW);
@@ -555,6 +719,16 @@ export class WebGL2AnimalRenderer {
       gl.enableVertexAttribArray(8);
       gl.vertexAttribPointer(8, 4, gl.FLOAT, false, 0, 0);
       gl.vertexAttribDivisor(8, 1);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, instBoneIdxVbo);
+      gl.enableVertexAttribArray(9);
+      gl.vertexAttribPointer(9, 4, gl.FLOAT, false, 0, 0);
+      gl.vertexAttribDivisor(9, 1);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, instBoneWgtVbo);
+      gl.enableVertexAttribArray(10);
+      gl.vertexAttribPointer(10, 4, gl.FLOAT, false, 0, 0);
+      gl.vertexAttribDivisor(10, 1);
     };
 
     bindCommonAttributes(vao, true);
@@ -572,6 +746,8 @@ export class WebGL2AnimalRenderer {
       instMatVbo,
       instColVbo,
       instMetaVbo,
+      instBoneIdxVbo,
+      instBoneWgtVbo,
       indexCount: proto.indices.length,
       wireIndexCount: proto.wireIndices.length,
       instanceCount: 0,
@@ -641,21 +817,104 @@ export class WebGL2AnimalRenderer {
     gl.bindBuffer(gl.ARRAY_BUFFER, buf.roughVbo);
     gl.bufferData(gl.ARRAY_BUFFER, mesh.roughness, gl.DYNAMIC_DRAW);
 
+    const boneIdx =
+      mesh.boneIndices && mesh.boneIndices.length === mesh.vertexCount * 4
+        ? mesh.boneIndices
+        : new Float32Array(mesh.vertexCount * 4);
+    let boneWgt = mesh.boneWeights;
+    if (!boneWgt || boneWgt.length !== mesh.vertexCount * 4) {
+      boneWgt = new Float32Array(mesh.vertexCount * 4);
+      for (let i = 0; i < mesh.vertexCount; i++) boneWgt[i * 4] = 1;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf.boneIdxVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, boneIdx, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf.boneWgtVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, boneWgt, gl.DYNAMIC_DRAW);
+
+    const mRound =
+      mesh.mouthRoundDelta && mesh.mouthRoundDelta.length === mesh.vertexCount * 3
+        ? mesh.mouthRoundDelta
+        : new Float32Array(mesh.vertexCount * 3);
+    const mFlat =
+      mesh.mouthFlatDelta && mesh.mouthFlatDelta.length === mesh.vertexCount * 3
+        ? mesh.mouthFlatDelta
+        : new Float32Array(mesh.vertexCount * 3);
+    const mChew =
+      mesh.mouthChewVec && mesh.mouthChewVec.length === mesh.vertexCount * 4
+        ? mesh.mouthChewVec
+        : new Float32Array(mesh.vertexCount * 4);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf.mouthRoundVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, mRound, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf.mouthFlatVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, mFlat, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf.mouthChewVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, mChew, gl.DYNAMIC_DRAW);
+
     if (buildWire && mesh.vertexCount > 0) {
       if (mesh.wirePositions && mesh.wirePositions.length > 0) {
         buf.wireVertexCount = mesh.wirePositions.length / 3;
         gl.bindBuffer(gl.ARRAY_BUFFER, buf.wireVbo);
         gl.bufferData(gl.ARRAY_BUFFER, mesh.wirePositions, gl.DYNAMIC_DRAW);
+
+        const wIdx =
+          mesh.wireBoneIndices &&
+          mesh.wireBoneIndices.length === buf.wireVertexCount * 4
+            ? mesh.wireBoneIndices
+            : new Float32Array(buf.wireVertexCount * 4);
+        let wWgt = mesh.wireBoneWeights;
+        if (!wWgt || wWgt.length !== buf.wireVertexCount * 4) {
+          wWgt = new Float32Array(buf.wireVertexCount * 4);
+          for (let i = 0; i < buf.wireVertexCount; i++) wWgt[i * 4] = 1;
+        }
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf.wireBoneIdxVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, wIdx, gl.DYNAMIC_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf.wireBoneWgtVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, wWgt, gl.DYNAMIC_DRAW);
+
+        const wMRound =
+          mesh.wireMouthRoundDelta &&
+          mesh.wireMouthRoundDelta.length === buf.wireVertexCount * 3
+            ? mesh.wireMouthRoundDelta
+            : new Float32Array(buf.wireVertexCount * 3);
+        const wMFlat =
+          mesh.wireMouthFlatDelta &&
+          mesh.wireMouthFlatDelta.length === buf.wireVertexCount * 3
+            ? mesh.wireMouthFlatDelta
+            : new Float32Array(buf.wireVertexCount * 3);
+        const wMChew =
+          mesh.wireMouthChewVec &&
+          mesh.wireMouthChewVec.length === buf.wireVertexCount * 4
+            ? mesh.wireMouthChewVec
+            : new Float32Array(buf.wireVertexCount * 4);
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf.wireMouthRoundVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, wMRound, gl.DYNAMIC_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf.wireMouthFlatVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, wMFlat, gl.DYNAMIC_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf.wireMouthChewVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, wMChew, gl.DYNAMIC_DRAW);
       } else {
         const w = new Float32Array(mesh.vertexCount * 6);
+        const wIdx = new Float32Array(mesh.vertexCount * 8);
+        const wWgt = new Float32Array(mesh.vertexCount * 8);
         const p = mesh.positions;
         const n = mesh.normals;
         let o = 0;
+        let bo = 0;
         const pushOffset = (idx: number) => {
           const k = idx * 3;
           w[o++] = p[k] + n[k] * 0.0025;
           w[o++] = p[k + 1] + n[k + 1] * 0.0025;
           w[o++] = p[k + 2] + n[k + 2] * 0.0025;
+          const bk = idx * 4;
+          wIdx[bo] = boneIdx[bk];
+          wIdx[bo + 1] = boneIdx[bk + 1];
+          wIdx[bo + 2] = boneIdx[bk + 2];
+          wIdx[bo + 3] = boneIdx[bk + 3];
+          wWgt[bo] = boneWgt![bk];
+          wWgt[bo + 1] = boneWgt![bk + 1];
+          wWgt[bo + 2] = boneWgt![bk + 2];
+          wWgt[bo + 3] = boneWgt![bk + 3];
+          bo += 4;
         };
         for (let i = 0; i < mesh.vertexCount; i += 3) {
           pushOffset(i);
@@ -668,6 +927,16 @@ export class WebGL2AnimalRenderer {
         buf.wireVertexCount = mesh.vertexCount * 2;
         gl.bindBuffer(gl.ARRAY_BUFFER, buf.wireVbo);
         gl.bufferData(gl.ARRAY_BUFFER, w, gl.DYNAMIC_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf.wireBoneIdxVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, wIdx, gl.DYNAMIC_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf.wireBoneWgtVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, wWgt, gl.DYNAMIC_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf.wireMouthRoundVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(buf.wireVertexCount * 3), gl.DYNAMIC_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf.wireMouthFlatVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(buf.wireVertexCount * 3), gl.DYNAMIC_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf.wireMouthChewVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(buf.wireVertexCount * 4), gl.DYNAMIC_DRAW);
       }
     } else {
       buf.wireVertexCount = 0;
@@ -718,6 +987,12 @@ export class WebGL2AnimalRenderer {
 
     gl.bindBuffer(gl.ARRAY_BUFFER, this.furBuf.instMetaVbo);
     gl.bufferData(gl.ARRAY_BUFFER, fur.meta, gl.DYNAMIC_DRAW);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.furBuf.instBoneIdxVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, fur.boneIndices, gl.DYNAMIC_DRAW);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.furBuf.instBoneWgtVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, fur.boneWeights, gl.DYNAMIC_DRAW);
   }
 
   public render(params: {
@@ -733,6 +1008,11 @@ export class WebGL2AnimalRenderer {
     stripes: CompiledStripes;
     selectedAnchor: { pos: Vec3; normal: Vec3 } | null;
     timeSec?: number;
+    boneMatrices?: Float32Array;
+    floorScrollZ?: number;
+    mouthRound?: number;
+    mouthChew?: number;
+    mouthWavePhase?: number;
   }): { viewProj: Float32Array; invViewProj: Float32Array } {
     const gl = this.gl;
     const {
@@ -748,6 +1028,10 @@ export class WebGL2AnimalRenderer {
       stripes,
       selectedAnchor,
     } = params;
+    const bones = params.boneMatrices ?? this.identityBones;
+    const mouthRound = params.mouthRound ?? 0;
+    const mouthChew = params.mouthChew ?? 0;
+    const mouthWavePhase = params.mouthWavePhase ?? 0;
 
     gl.viewport(0, 0, width, height);
     if (studioDark) {
@@ -774,6 +1058,10 @@ export class WebGL2AnimalRenderer {
     if (shading !== 'wireframe') {
       gl.useProgram(this.clayProg);
       gl.uniformMatrix4fv(gl.getUniformLocation(this.clayProg, 'uViewProj'), false, viewProj);
+      gl.uniformMatrix4fv(gl.getUniformLocation(this.clayProg, 'uBones'), false, bones);
+      gl.uniform1f(gl.getUniformLocation(this.clayProg, 'uMouthRound'), mouthRound);
+      gl.uniform1f(gl.getUniformLocation(this.clayProg, 'uMouthChew'), mouthChew);
+      gl.uniform1f(gl.getUniformLocation(this.clayProg, 'uMouthWavePhase'), mouthWavePhase);
       gl.uniform3fv(gl.getUniformLocation(this.clayProg, 'uCameraPos'), camPos);
       gl.uniform1f(gl.getUniformLocation(this.clayProg, 'uWireTint'), 0.0);
 
@@ -817,6 +1105,7 @@ export class WebGL2AnimalRenderer {
       if (this.furBuf.instanceCount > 0) {
         gl.useProgram(this.furProg);
         gl.uniformMatrix4fv(gl.getUniformLocation(this.furProg, 'uViewProj'), false, viewProj);
+        gl.uniformMatrix4fv(gl.getUniformLocation(this.furProg, 'uBones'), false, bones);
         gl.uniform3fv(gl.getUniformLocation(this.furProg, 'uCameraPos'), camPos);
         gl.uniform1f(gl.getUniformLocation(this.furProg, 'uTime'), params.timeSec ?? 0);
         gl.uniform1f(gl.getUniformLocation(this.furProg, 'uSwayAmount'), this.furSwayAmount);
@@ -833,15 +1122,13 @@ export class WebGL2AnimalRenderer {
 
     // 2. Render Wireframe overlay if requested
     if (shading === 'wireframe' || shading === 'clayWire') {
-      gl.useProgram(this.gizmoProg);
-      gl.uniformMatrix4fv(gl.getUniformLocation(this.gizmoProg, 'uViewProj'), false, viewProj);
-      gl.uniformMatrix4fv(gl.getUniformLocation(this.gizmoProg, 'uModel'), false, new Float32Array([
-        1, 0, 0, 0,
-        0, 1, 0, 0,
-        0, 0, 1, 0,
-        0, 0, 0, 1,
-      ]));
-      gl.uniform3fv(gl.getUniformLocation(this.gizmoProg, 'uColor'), [0.35, 0.27, 0.22]);
+      gl.useProgram(this.wireProg);
+      gl.uniformMatrix4fv(gl.getUniformLocation(this.wireProg, 'uViewProj'), false, viewProj);
+      gl.uniformMatrix4fv(gl.getUniformLocation(this.wireProg, 'uBones'), false, bones);
+      gl.uniform1f(gl.getUniformLocation(this.wireProg, 'uMouthRound'), mouthRound);
+      gl.uniform1f(gl.getUniformLocation(this.wireProg, 'uMouthChew'), mouthChew);
+      gl.uniform1f(gl.getUniformLocation(this.wireProg, 'uMouthWavePhase'), mouthWavePhase);
+      gl.uniform3fv(gl.getUniformLocation(this.wireProg, 'uColor'), [0.35, 0.27, 0.22]);
 
       if (this.sdfBuf.wireVertexCount > 0) {
         gl.bindVertexArray(this.sdfBuf.wireVao);
@@ -854,6 +1141,7 @@ export class WebGL2AnimalRenderer {
       if (this.furBuf.instanceCount > 0) {
         gl.useProgram(this.furWireProg);
         gl.uniformMatrix4fv(gl.getUniformLocation(this.furWireProg, 'uViewProj'), false, viewProj);
+        gl.uniformMatrix4fv(gl.getUniformLocation(this.furWireProg, 'uBones'), false, bones);
         gl.uniform1f(gl.getUniformLocation(this.furWireProg, 'uTime'), params.timeSec ?? 0);
         gl.uniform1f(gl.getUniformLocation(this.furWireProg, 'uSwayAmount'), this.furSwayAmount);
         gl.uniform3fv(gl.getUniformLocation(this.furWireProg, 'uColor'), [0.35, 0.27, 0.22]);
@@ -879,6 +1167,7 @@ export class WebGL2AnimalRenderer {
     gl.uniform2fv(gl.getUniformLocation(this.floorProg, 'uShadowCenter'), this.shadowCenter);
     gl.uniform1f(gl.getUniformLocation(this.floorProg, 'uShadowRadius'), this.shadowRadius);
     gl.uniform1f(gl.getUniformLocation(this.floorProg, 'uDarkStudio'), studioDark ? 1.0 : 0.0);
+    gl.uniform1f(gl.getUniformLocation(this.floorProg, 'uFloorScrollZ'), params.floorScrollZ ?? 0);
     gl.bindVertexArray(this.floorVao);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     gl.enable(gl.CULL_FACE);
@@ -904,6 +1193,7 @@ export class WebGL2AnimalRenderer {
   public dispose() {
     const gl = this.gl;
     gl.deleteProgram(this.clayProg);
+    gl.deleteProgram(this.wireProg);
     gl.deleteProgram(this.furProg);
     gl.deleteProgram(this.furWireProg);
     gl.deleteProgram(this.floorProg);

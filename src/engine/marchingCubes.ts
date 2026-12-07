@@ -1,4 +1,8 @@
 import {
+  computePointSkinWeights,
+  extractAnimalRigFromPrims,
+} from './animation';
+import {
   evaluateSdfDistance,
   evaluateSdfFull,
   evaluateSdfNormal,
@@ -22,6 +26,16 @@ export interface GeneratedMesh {
   triangleCount: number;
   quadCount?: number;
   wirePositions?: Float32Array;
+  boneIndices?: Float32Array;
+  boneWeights?: Float32Array;
+  wireBoneIndices?: Float32Array;
+  wireBoneWeights?: Float32Array;
+  mouthRoundDelta?: Float32Array;
+  mouthFlatDelta?: Float32Array;
+  mouthChewVec?: Float32Array;
+  wireMouthRoundDelta?: Float32Array;
+  wireMouthFlatDelta?: Float32Array;
+  wireMouthChewVec?: Float32Array;
   quadExport?: QuadExportData;
 }
 
@@ -324,10 +338,13 @@ export function extractSdfSurfaceMesh(
     nextPos = tmp;
   }
 
-  // Step 4: Newton-project relaxed quad vertices onto exact d = 0 SDF skin & sample shading
+  // Step 4: Newton-project relaxed quad vertices onto exact d = 0 SDF skin & sample shading + skin weights
+  const rig = extractAnimalRigFromPrims(prims);
   const vNorms = new Float32Array(numVerts * 3);
   const vCols = new Float32Array(numVerts * 3);
   const vRough = new Float32Array(numVerts);
+  const vBoneIdx = new Float32Array(numVerts * 4);
+  const vBoneWgt = new Float32Array(numVerts * 4);
   const gradEps = voxelSize * 0.35;
 
   for (let v = 0; v < numVerts; v++) {
@@ -358,6 +375,17 @@ export function extractSdfSurfaceMesh(
     vCols[v * 3 + 1] = sample.g;
     vCols[v * 3 + 2] = sample.b;
     vRough[v] = sample.roughness;
+
+    const skin = computePointSkinWeights(px, py, pz, prims, rig);
+    const bOff = v * 4;
+    vBoneIdx[bOff] = skin.idx[0];
+    vBoneIdx[bOff + 1] = skin.idx[1];
+    vBoneIdx[bOff + 2] = skin.idx[2];
+    vBoneIdx[bOff + 3] = skin.idx[3];
+    vBoneWgt[bOff] = skin.wgt[0];
+    vBoneWgt[bOff + 1] = skin.wgt[1];
+    vBoneWgt[bOff + 2] = skin.wgt[2];
+    vBoneWgt[bOff + 3] = skin.wgt[3];
   }
 
   // Step 5: Emit GPU triangles (short-diagonal quad split) + quad-only wireframe lines
@@ -367,10 +395,16 @@ export function extractSdfSurfaceMesh(
   const outNorm = new Float32Array(triVertCount * 3);
   const outCol = new Float32Array(triVertCount * 3);
   const outRough = new Float32Array(triVertCount);
-  const wirePos = new Float32Array(quadCount * 8 * 3); // 4 edges * 2 endpoints * 3 floats
+  const outBoneIdx = new Float32Array(triVertCount * 4);
+  const outBoneWgt = new Float32Array(triVertCount * 4);
+  const wireVertCount = quadCount * 8;
+  const wirePos = new Float32Array(wireVertCount * 3); // 4 edges * 2 endpoints * 3 floats
+  const wireBoneIdx = new Float32Array(wireVertCount * 4);
+  const wireBoneWgt = new Float32Array(wireVertCount * 4);
 
   let tv = 0;
   let wv = 0;
+  let wVert = 0;
 
   const writeVert = (vi: number) => {
     const src = vi * 3;
@@ -385,6 +419,17 @@ export function extractSdfSurfaceMesh(
     outCol[dst + 1] = vCols[src + 1];
     outCol[dst + 2] = vCols[src + 2];
     outRough[tv] = vRough[vi];
+
+    const bSrc = vi * 4;
+    const bDst = tv * 4;
+    outBoneIdx[bDst] = vBoneIdx[bSrc];
+    outBoneIdx[bDst + 1] = vBoneIdx[bSrc + 1];
+    outBoneIdx[bDst + 2] = vBoneIdx[bSrc + 2];
+    outBoneIdx[bDst + 3] = vBoneIdx[bSrc + 3];
+    outBoneWgt[bDst] = vBoneWgt[bSrc];
+    outBoneWgt[bDst + 1] = vBoneWgt[bSrc + 1];
+    outBoneWgt[bDst + 2] = vBoneWgt[bSrc + 2];
+    outBoneWgt[bDst + 3] = vBoneWgt[bSrc + 3];
     tv++;
   };
 
@@ -393,6 +438,18 @@ export function extractSdfSurfaceMesh(
     wirePos[wv++] = curPos[src] + vNorms[src] * 0.0022;
     wirePos[wv++] = curPos[src + 1] + vNorms[src + 1] * 0.0022;
     wirePos[wv++] = curPos[src + 2] + vNorms[src + 2] * 0.0022;
+
+    const bSrc = vi * 4;
+    const bDst = wVert * 4;
+    wireBoneIdx[bDst] = vBoneIdx[bSrc];
+    wireBoneIdx[bDst + 1] = vBoneIdx[bSrc + 1];
+    wireBoneIdx[bDst + 2] = vBoneIdx[bSrc + 2];
+    wireBoneIdx[bDst + 3] = vBoneIdx[bSrc + 3];
+    wireBoneWgt[bDst] = vBoneWgt[bSrc];
+    wireBoneWgt[bDst + 1] = vBoneWgt[bSrc + 1];
+    wireBoneWgt[bDst + 2] = vBoneWgt[bSrc + 2];
+    wireBoneWgt[bDst + 3] = vBoneWgt[bSrc + 3];
+    wVert++;
   };
 
   for (let q = 0; q < quads.length; q += 4) {
@@ -435,6 +492,10 @@ export function extractSdfSurfaceMesh(
     triangleCount: quadCount * 2,
     quadCount,
     wirePositions: wirePos,
+    boneIndices: outBoneIdx,
+    boneWeights: outBoneWgt,
+    wireBoneIndices: wireBoneIdx,
+    wireBoneWeights: wireBoneWgt,
     quadExport: {
       positions: curPos,
       normals: vNorms,

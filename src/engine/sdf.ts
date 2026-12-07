@@ -19,6 +19,18 @@ import type {
   Vec3,
 } from '../types/animal';
 
+export const BONE_BODY = 0;
+export const BONE_NECK = 1;
+export const BONE_HEAD = 2;
+export const BONE_LEG_FL = 3;
+export const BONE_LEG_FR = 4;
+export const BONE_LEG_BL = 5;
+export const BONE_LEG_BR = 6;
+export const BONE_TAIL = 7;
+export const BONE_EAR_L = 8;
+export const BONE_EAR_R = 9;
+export const BONE_HUMP = 10;
+
 export interface CompiledSdfPrim {
   id: string;
   shape: SdfShape;
@@ -32,6 +44,7 @@ export interface CompiledSdfPrim {
   invMatrix: Float32Array;
   worldPos: Vec3;
   boundRadius: number;
+  boneId: number;
 }
 
 export interface CompiledAccessory {
@@ -45,6 +58,8 @@ export interface CompiledAccessory {
   flushToSurface: boolean;
   normalOffset: number;
   targetMode: PlacerTargetMode;
+  boneId: number;
+  mirrorSign?: 1 | -1;
 }
 
 export interface CompiledSpot {
@@ -181,12 +196,33 @@ export function compileAnimalScene(root: AnimalNode): CompiledScene {
   }
   collectSubtreeIds(root);
 
+  function resolveNodeBoneId(
+    node: AnimalNode,
+    inheritedBone: number,
+    worldPosX: number
+  ): number {
+    if (node.id === 'body') return BONE_BODY;
+    if (node.id === 'neck') return BONE_NECK;
+    if (node.id === 'head') return BONE_HEAD;
+    if (node.id === 'legs-front') return worldPosX >= 0 ? BONE_LEG_FL : BONE_LEG_FR;
+    if (node.id === 'legs-back') return worldPosX >= 0 ? BONE_LEG_BL : BONE_LEG_BR;
+    if (node.id === 'tail' || node.shape === 'tailTip') return BONE_TAIL;
+    if (node.shape === 'ear' || node.id === 'ears') {
+      return worldPosX >= 0 ? BONE_EAR_L : BONE_EAR_R;
+    }
+    if (node.id === 'mane-top' || node.id === 'mane-side') return BONE_HEAD;
+    if (node.id === 'dewlap') return BONE_NECK;
+    if (node.id === 'zebu-hump') return BONE_HUMP;
+    return inheritedBone;
+  }
+
   function traverse(
     node: AnimalNode,
     parentWorld: Float32Array,
     parentId: string | null,
     geomParentId: string | null,
-    parentEnabled: boolean
+    parentEnabled: boolean,
+    inheritedBone: number
   ) {
     parentIds.set(node.id, parentId);
     geomParentIds.set(node.id, geomParentId);
@@ -231,6 +267,8 @@ export function compileAnimalScene(root: AnimalNode): CompiledScene {
       const sideLocal =
         side === 1 ? effectiveLocal : buildNodeLocalMatrix(node, -1);
       const sideWorld = mat4Multiply(parentWorld, sideLocal);
+      const sidePos = transformPoint(sideWorld, [0, 0, 0]);
+      const sideBoneId = resolveNodeBoneId(node, inheritedBone, sidePos[0]);
 
       if (isActive) {
         if (node.role === 'sdf') {
@@ -257,29 +295,32 @@ export function compileAnimalScene(root: AnimalNode): CompiledScene {
             color: hexToRgb(node.color),
             roughness: node.roughness,
             invMatrix: mat4Invert(worldMatWithScale),
-            worldPos: transformPoint(sideWorld, [0, 0, 0]),
+            worldPos: sidePos,
             boundRadius: shapeExtent + node.blend + 0.08,
+            boneId: sideBoneId,
           });
         } else if (node.role === 'accessory') {
           const scaledWorld = mat4Multiply(
             sideWorld,
             mat4FromTRS([0, 0, 0], [0, 0, 0], node.scale)
           );
-            accessories.push({
-              id: node.id,
-              shape: node.shape,
-              worldMatrix: scaledWorld,
-              color: hexToRgb(node.color),
-              roughness: node.roughness,
-              taper: node.taper,
-              bend: node.bend,
-              flushToSurface:
-                node.placer.enabled && (node.placer.flushToSurface ?? false),
-              normalOffset: node.placer.normalOffset,
-              targetMode: node.placer.targetMode ?? 'parentAndSiblings',
-            });
+          accessories.push({
+            id: node.id,
+            shape: node.shape,
+            worldMatrix: scaledWorld,
+            color: hexToRgb(node.color),
+            roughness: node.roughness,
+            taper: node.taper,
+            bend: node.bend,
+            flushToSurface:
+              node.placer.enabled && (node.placer.flushToSurface ?? false),
+            normalOffset: node.placer.normalOffset,
+            targetMode: node.placer.targetMode ?? 'parentAndSiblings',
+            boneId: sideBoneId,
+            mirrorSign: side,
+          });
           if (node.shape === 'eye') {
-            eyeWorldPositions.push(transformPoint(sideWorld, [0, 0, 0]));
+            eyeWorldPositions.push(sidePos);
           }
         } else if (node.role === 'fur') {
           const fp = node.furParams;
@@ -330,12 +371,12 @@ export function compileAnimalScene(root: AnimalNode): CompiledScene {
         node.role === 'folder' ? geomParentId : node.id;
 
       for (const child of node.children) {
-        traverse(child, sideWorld, node.id, nextGeomParent, childrenActive);
+        traverse(child, sideWorld, node.id, nextGeomParent, childrenActive, sideBoneId);
       }
     }
   }
 
-  traverse(root, mat4Identity(), null, null, true);
+  traverse(root, mat4Identity(), null, null, true, BONE_BODY);
   const invBody = mat4Invert(bodyWorldMatrix);
   stripes.invBodyMatrix = invBody;
   furCoat.invBodyMatrix = invBody;
@@ -517,7 +558,7 @@ function sdSmileArc(
   return Math.hypot(px - clampedX, dy, dz) - thickness;
 }
 
-function evalPrimitive(prim: CompiledSdfPrim, wx: number, wy: number, wz: number): number {
+export function evalPrimitive(prim: CompiledSdfPrim, wx: number, wy: number, wz: number): number {
   const m = prim.invMatrix;
   const lx = m[0] * wx + m[4] * wy + m[8] * wz + m[12];
   const ly = m[1] * wx + m[5] * wy + m[9] * wz + m[13];

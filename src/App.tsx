@@ -12,6 +12,7 @@ import {
 } from './data/presets';
 import { updateNodeWithAdaptiveChildren } from './engine/adaptive';
 import { generateFurInstances } from './engine/furBuilder';
+import { exportAnimalToGlb } from './engine/glbExporter';
 import { extractSdfSurfaceMesh } from './engine/marchingCubes';
 import { normalize3, transformPoint } from './engine/math';
 import { buildAccessoriesMesh, exportMeshesToObj } from './engine/meshBuilder';
@@ -24,7 +25,7 @@ import {
 import { InspectorPanel } from './components/InspectorPanel';
 import { TreePanel } from './components/TreePanel';
 import { ViewportCanvas } from './components/ViewportCanvas';
-import type { AnimalNode, ShadingMode, Vec3 } from './types/animal';
+import type { AnimalNode, AnimationMode, ShadingMode, Vec3 } from './types/animal';
 
 export default function App() {
   const initialPreset = useMemo(() => createPresetTree(DEFAULT_PRESET_ID), []);
@@ -32,6 +33,7 @@ export default function App() {
   const [root, setRoot] = useState<AnimalNode>(() => initialPreset.tree);
   const [selectedId, setSelectedId] = useState<string>(initialPreset.meta.defaultSelectedId);
   const [shading, setShading] = useState<ShadingMode>('clay');
+  const [animMode, setAnimMode] = useState<AnimationMode>('idle');
   const [resolution, setResolution] = useState<number>(36);
   const [adaptiveChildren, setAdaptiveChildren] = useState<boolean>(true);
 
@@ -217,6 +219,25 @@ export default function App() {
     URL.revokeObjectURL(url);
   };
 
+  const handleExportGlb = () => {
+    const glbBytes = exportAnimalToGlb(
+      compiled,
+      sdfMesh,
+      accMesh,
+      root.name,
+      furInstances
+    );
+    const blob = new Blob([glbBytes.buffer as ArrayBuffer], {
+      type: 'model/gltf-binary',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${root.name.toLowerCase().replace(/\s+/g, '_')}.glb`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="h-screen w-screen flex flex-col bg-[#141518] text-[#ECEAE4] overflow-hidden">
       {/* Three-Zone Top Bar Contract */}
@@ -263,13 +284,22 @@ export default function App() {
           )}
         </nav>
 
-        <div className="shrink-0">
+        <div className="shrink-0 flex items-center gap-2">
           <button
             type="button"
             onClick={handleExportObj}
-            className="px-4 py-1.5 text-xs font-semibold rounded-md bg-[#E58B49] text-[#141518] hover:bg-[#EDA067] transition-colors whitespace-nowrap shrink-0"
+            className="px-3 py-1.5 text-xs font-medium rounded-md bg-white/8 text-neutral-200 hover:bg-white/14 transition-colors whitespace-nowrap shrink-0"
+            title="Export mesh statis (.OBJ)"
           >
             Export OBJ
+          </button>
+          <button
+            type="button"
+            onClick={handleExportGlb}
+            className="px-4 py-1.5 text-xs font-semibold rounded-md bg-[#E58B49] text-[#141518] hover:bg-[#EDA067] transition-colors whitespace-nowrap shrink-0"
+            title="Export glTF Binary (.GLB) dengan Rig & Animasi Idle, Walk, Eat"
+          >
+            Export GLB + Animasi
           </button>
         </div>
       </header>
@@ -291,8 +321,10 @@ export default function App() {
           furInstances={furInstances}
           selectedNode={selectedNode}
           shading={shading}
+          animMode={animMode}
           resolution={resolution}
           onChangeShading={setShading}
+          onChangeAnimMode={setAnimMode}
           onChangeResolution={setResolution}
           onPlacerMove={handlePlacerMove}
         />
