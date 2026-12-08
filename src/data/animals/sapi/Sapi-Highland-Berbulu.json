@@ -114,7 +114,9 @@
               "length": 0.24,
               "gravity": 0.76,
               "bangsLength": 1.65,
+              "bangsStyle": "fluffy",
               "skirtLength": 1.55,
+              "bibStyle": "u",
               "tipLightness": 0.28,
               "swayAmount": 0.35,
               "underbellyFur": false

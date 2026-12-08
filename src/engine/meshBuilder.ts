@@ -503,6 +503,265 @@ function appendCurvedHairLock(
   }
 }
 
+function appendIsoRawToLocal(
+  target: RawMeshData,
+  iso: RawMeshData,
+  sx: number,
+  sy: number,
+  sz: number
+) {
+  const vBase = target.positions.length / 3;
+  for (let i = 0; i < iso.positions.length; i += 3) {
+    target.positions.push(
+      iso.positions[i] / sx,
+      iso.positions[i + 1] / sy,
+      iso.positions[i + 2] / sz
+    );
+    const n = normalize3([
+      iso.normals[i] * sx,
+      iso.normals[i + 1] * sy,
+      iso.normals[i + 2] * sz,
+    ]);
+    target.normals.push(n[0], n[1], n[2]);
+  }
+  target.colors.push(...iso.colors);
+  target.roughness.push(...iso.roughness);
+  for (let i = 0; i < iso.wirePairs.length; i++) {
+    target.wirePairs.push(vBase + iso.wirePairs[i]);
+  }
+  for (let i = 0; i < iso.quadFaces.length; i++) {
+    const idx = iso.quadFaces[i];
+    target.quadFaces.push(idx === -1 ? -1 : vBase + idx);
+  }
+}
+
+function buildStyledHornMesh(
+  targetMesh: RawMeshData,
+  acc: CompiledAccessory,
+  c: Vec3,
+  rough: number
+) {
+  const style = acc.hornStyle;
+  if (!style || style === 'default') return;
+
+  const wm = acc.worldMatrix;
+  const c0: Vec3 = [wm[0], wm[1], wm[2]];
+  const c1: Vec3 = [wm[4], wm[5], wm[6]];
+  const c2: Vec3 = [wm[8], wm[9], wm[10]];
+  const sx = Math.hypot(c0[0], c0[1], c0[2]) || 0.05;
+  const sy = Math.hypot(c1[0], c1[1], c1[2]) || 0.25;
+  const sz = Math.hypot(c2[0], c2[1], c2[2]) || 0.05;
+  const e0 = normalize3(c0);
+  const e1 = normalize3(c1);
+  const e2 = normalize3(c2);
+
+  const sideSign = acc.mirrorSign === -1 ? -1 : 1;
+  const outW: Vec3 = [sideSign, 0, 0];
+  const upW: Vec3 = [0, 1, 0];
+  const fwdW: Vec3 = [0, 0, 1];
+  const stemW: Vec3 = e1;
+
+  const toIso = (w: Vec3): Vec3 => [
+    dot3(e0, w),
+    dot3(e1, w),
+    dot3(e2, w),
+  ];
+
+  const baseR = Math.max(0.032, (sx + sz) * 0.52);
+  const span = Math.max(sy * 1.4, sx * 2.6);
+  const iso = createEmptyRaw();
+
+  const lum = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+  const tipCol: Vec3 =
+    lum > 0.78
+      ? [Math.min(1, c[0] * 0.96), Math.max(0.45, c[1] * 0.72), Math.max(0.48, c[2] * 0.76)]
+      : [Math.min(1, c[0] * 0.35 + 0.56), Math.min(1, c[1] * 0.35 + 0.44), Math.min(1, c[2] * 0.35 + 0.20)];
+
+  const mixCol = (t: number): Vec3 => [
+    c[0] * (1 - t) + tipCol[0] * t,
+    c[1] * (1 - t) + tipCol[1] * t,
+    c[2] * (1 - t) + tipCol[2] * t,
+  ];
+
+  const worldOffsetToIso = (oAmt: number, uAmt: number, fAmt: number): Vec3 => {
+    const wx = outW[0] * oAmt * span + upW[0] * uAmt * span + fwdW[0] * fAmt * span;
+    const wy = outW[1] * oAmt * span + upW[1] * uAmt * span + fwdW[1] * fAmt * span;
+    const wz = outW[2] * oAmt * span + upW[2] * uAmt * span + fwdW[2] * fAmt * span;
+    return toIso([wx, wy, wz]);
+  };
+
+  if (style === 'ramSpiral') {
+    const steps = 28;
+    const pts: Vec3[] = [[0, 0, 0]];
+    const radii: number[] = [0];
+    const cols: Vec3[] = [c];
+
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const theta = t * Math.PI * 1.76;
+      const R = 0.215 * (1 - 0.18 * t);
+      const o = 0.54 * (1 - Math.exp(-t * 4.2)) + 0.14 * Math.pow(t, 2.2);
+      const u = R * Math.sin(theta) + 0.02 * t;
+      const f = -R * (1 - Math.cos(theta)) + 0.04 * Math.pow(t, 2.0);
+      const wPt = worldOffsetToIso(o, u, f);
+      const stemLift = (1 - Math.min(1, t / 0.14)) * baseR * 0.18;
+      pts.push([
+        wPt[0] + toIso(stemW)[0] * stemLift,
+        wPt[1] + toIso(stemW)[1] * stemLift,
+        wPt[2] + toIso(stemW)[2] * stemLift,
+      ]);
+      const rib = 1 + 0.085 * Math.sin(t * Math.PI * 18) * (1 - t * 0.7);
+      const rVal = i === steps ? 0 : Math.max(0.008, baseR * 1.24 * Math.pow(1 - t, 0.56) * rib);
+      radii.push(rVal);
+      cols.push(mixCol(Math.max(0, Math.min(1, (t - 0.42) / 0.52))));
+    }
+    appendTaperedBranch(iso, pts, radii, cols, rough, 12);
+  } else if (style === 'lyreCrown') {
+    const steps = 22;
+    const pts: Vec3[] = [[0, 0, 0]];
+    const radii: number[] = [0];
+    const cols: Vec3[] = [c];
+    const stemIso = toIso(stemW);
+
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const o =
+        0.36 * Math.sin(t * Math.PI * 0.78) +
+        0.11 * Math.sin(t * Math.PI) -
+        0.16 * Math.pow(t, 2.3);
+      const u = 0.96 * Math.pow(t, 0.9);
+      const f = -0.14 * Math.sin(t * Math.PI) + 0.18 * Math.pow(t, 2.2);
+      const wPt = worldOffsetToIso(o, u, f);
+      const stemLift = (1 - Math.min(1, t / 0.12)) * baseR * 0.18;
+      pts.push([
+        wPt[0] + stemIso[0] * stemLift,
+        wPt[1] + stemIso[1] * stemLift,
+        wPt[2] + stemIso[2] * stemLift,
+      ]);
+      const rVal = i === steps ? 0 : Math.max(0.007, baseR * 1.12 * Math.pow(1 - t, 0.62));
+      radii.push(rVal);
+      cols.push(mixCol(Math.max(0, Math.min(1, (t - 0.52) / 0.44))));
+    }
+    appendTaperedBranch(iso, pts, radii, cols, rough, 12);
+
+    // Sculpted metallic royal collar band near horn base
+    const collarGold: Vec3 = [0.92, 0.76, 0.34];
+    const collarPts: Vec3[] = [];
+    const collarR: number[] = [];
+    const collarCols: Vec3[] = [];
+    for (let k = 0; k <= 6; k++) {
+      const s = k / 6;
+      const t = 0.06 + s * 0.12;
+      const o =
+        0.36 * Math.sin(t * Math.PI * 0.78) +
+        0.11 * Math.sin(t * Math.PI) -
+        0.16 * Math.pow(t, 2.3);
+      const u = 0.96 * Math.pow(t, 0.9);
+      const f = -0.14 * Math.sin(t * Math.PI) + 0.18 * Math.pow(t, 2.2);
+      collarPts.push(worldOffsetToIso(o, u, f));
+      const profile = Math.sin(s * Math.PI);
+      collarR.push(k === 0 || k === 6 ? 0 : baseR * (1.16 + 0.22 * profile));
+      collarCols.push(collarGold);
+    }
+    appendTaperedBranch(iso, collarPts, collarR, collarCols, 0.18, 12);
+  } else if (style === 'helixTwist') {
+    const steps = 32;
+    const pts: Vec3[] = [[0, 0, 0]];
+    const radii: number[] = [0];
+    const cols: Vec3[] = [c];
+    const stemIso = toIso(stemW);
+
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const oC = 0.36 * Math.pow(t, 0.85);
+      const uC = 0.96 * t;
+      const fC = -0.28 * Math.pow(t, 1.35);
+
+      const fadeIn = Math.min(1, t / 0.12);
+      const helAmp = 0.088 * Math.sin(Math.pow(t, 0.85) * Math.PI) * fadeIn;
+      const helAngle = t * Math.PI * 2 * 1.85;
+
+      const o = oC + helAmp * Math.cos(helAngle);
+      const u = uC + helAmp * 0.25 * Math.sin(helAngle);
+      const f = fC + helAmp * Math.sin(helAngle);
+
+      const wPt = worldOffsetToIso(o, u, f);
+      const stemLift = (1 - Math.min(1, t / 0.12)) * baseR * 0.18;
+      pts.push([
+        wPt[0] + stemIso[0] * stemLift,
+        wPt[1] + stemIso[1] * stemLift,
+        wPt[2] + stemIso[2] * stemLift,
+      ]);
+      const flute = 1 + 0.09 * Math.sin(helAngle * 2);
+      const rVal = i === steps ? 0 : Math.max(0.007, baseR * 0.98 * Math.pow(1 - t, 0.62) * flute);
+      radii.push(rVal);
+      cols.push(mixCol(Math.max(0, Math.min(1, (t - 0.45) / 0.5))));
+    }
+    appendTaperedBranch(iso, pts, radii, cols, Math.min(rough, 0.3), 12);
+  } else if (style === 'royalCrescent') {
+    const steps = 24;
+    const pts: Vec3[] = [[0, 0, 0]];
+    const radii: number[] = [0];
+    const cols: Vec3[] = [c];
+    const stemIso = toIso(stemW);
+
+    const crescentAt = (t: number): [number, number, number] => [
+      0.28 * Math.sin(t * Math.PI * 0.65) - 0.44 * Math.pow(t, 1.75),
+      0.72 * Math.sin(t * Math.PI * 0.58),
+      0.08 * Math.sin(t * Math.PI) - 0.04 * t,
+    ];
+
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const [o, u, f] = crescentAt(t);
+      const wPt = worldOffsetToIso(o, u, f);
+      const stemLift = (1 - Math.min(1, t / 0.12)) * baseR * 0.18;
+      pts.push([
+        wPt[0] + stemIso[0] * stemLift,
+        wPt[1] + stemIso[1] * stemLift,
+        wPt[2] + stemIso[2] * stemLift,
+      ]);
+      const bulge = 0.62 + 0.68 * Math.sin(Math.pow(t, 0.65) * Math.PI);
+      const rVal = i === steps ? 0 : Math.max(0.007, baseR * bulge * Math.pow(1 - t, 0.34));
+      radii.push(rVal);
+      cols.push(mixCol(Math.max(0, Math.min(1, (t - 0.55) / 0.42))));
+    }
+    appendTaperedBranch(iso, pts, radii, cols, rough, 12);
+
+    // Royal bezel band + gem jewel nestled on the outer crescent shoulder
+    const isPastel = c[0] > 0.85 && c[2] > 0.78;
+    const bezelCol: Vec3 = isPastel ? [0.92, 0.68, 0.58] : [0.93, 0.76, 0.32];
+    const gemCol: Vec3 = isPastel ? [0.96, 0.46, 0.62] : [0.28, 0.84, 0.94];
+
+    const bezelPts: Vec3[] = [];
+    const bezelR: number[] = [];
+    const bezelCols: Vec3[] = [];
+    for (let k = 0; k <= 6; k++) {
+      const s = k / 6;
+      const t = 0.24 + s * 0.14;
+      const [o, u, f] = crescentAt(t);
+      bezelPts.push(worldOffsetToIso(o, u, f));
+      const profile = Math.sin(s * Math.PI);
+      const hostR = baseR * (0.62 + 0.68 * Math.sin(Math.pow(t, 0.65) * Math.PI)) * Math.pow(1 - t, 0.34);
+      bezelR.push(k === 0 || k === 6 ? 0 : hostR + baseR * 0.22 * profile);
+      bezelCols.push(bezelCol);
+    }
+    appendTaperedBranch(iso, bezelPts, bezelR, bezelCols, 0.18, 12);
+
+    const [go, gu, gf] = crescentAt(0.31);
+    const gemCenterW: Vec3 = [
+      (outW[0] * (go + 0.04) + upW[0] * gu + fwdW[0] * (gf + 0.06)) * span,
+      (outW[1] * (go + 0.04) + upW[1] * gu + fwdW[1] * (gf + 0.06)) * span,
+      (outW[2] * (go + 0.04) + upW[2] * gu + fwdW[2] * (gf + 0.06)) * span,
+    ];
+    const gemIso = toIso(gemCenterW);
+    const gemR = baseR * 0.56;
+    appendSphere(iso, gemIso[0], gemIso[1], gemIso[2], gemR, gemR, gemR, gemCol, 0.06, 5, 10);
+  }
+
+  appendIsoRawToLocal(targetMesh, iso, sx, sy, sz);
+}
+
 function buildLocalAccessoryMesh(acc: CompiledAccessory): RawMeshData {
   const m = createEmptyRaw();
   const c = acc.color;
@@ -517,6 +776,10 @@ function buildLocalAccessoryMesh(acc: CompiledAccessory): RawMeshData {
       break;
     }
     case 'horn': {
+      if (acc.hornStyle && acc.hornStyle !== 'default') {
+        buildStyledHornMesh(m, acc, c, r);
+        break;
+      }
       if (acc.taper > 0.2) {
         // Wide sweeping S-curve Longhorn horn with dark-tipped ivory or stag antler gradient
         const steps = 14;
@@ -1624,6 +1887,42 @@ export function buildAccessoriesMesh(
               smoothAnchorY + ly * accSyW - acc.normalOffset,
               attachZ * xzPull + wp[2] * (1 - xzPull),
             ];
+          }
+        } else if (acc.shape === 'horn' && acc.hornStyle && acc.hornStyle !== 'default') {
+          const accSxW = Math.hypot(wm[0], wm[1], wm[2]) || 0.05;
+          const rootSpan = accSxW * 2.2;
+          const dxB = wp[0] - axisCenterW[0];
+          const dyB = wp[1] - axisCenterW[1];
+          const dzB = wp[2] - axisCenterW[2];
+          const distFromBase = Math.hypot(dxB, dyB, dzB);
+          if (distFromBase < rootSpan && ly > -0.08) {
+            const unitYW = normalize3(yAxisW);
+            const alongY = dxB * unitYW[0] + dyB * unitYW[1] + dzB * unitYW[2];
+            const baseW: Vec3 = [
+              wp[0] - unitYW[0] * alongY,
+              wp[1] - unitYW[1] * alongY,
+              wp[2] - unitYW[2] * alongY,
+            ];
+            const baseSurf = projectPointToSdfSurface(
+              targetPrims,
+              baseW,
+              acc.normalOffset
+            );
+            const t = Math.max(0, Math.min(1, distFromBase / rootSpan));
+            const weight = 1 - t * t * (3 - 2 * t);
+            wp = [
+              wp[0] + (baseSurf[0] - baseW[0]) * weight,
+              wp[1] + (baseSurf[1] - baseW[1]) * weight,
+              wp[2] + (baseSurf[2] - baseW[2]) * weight,
+            ];
+          }
+
+          const dv =
+            evaluateSdfDistance(targetPrims, wp[0], wp[1], wp[2]) -
+            acc.normalOffset;
+          if (dv < -0.0002) {
+            const n = evaluateSdfNormal(targetPrims, wp[0], wp[1], wp[2], 0.006);
+            wp = [wp[0] - n[0] * dv, wp[1] - n[1] * dv, wp[2] - n[2] * dv];
           }
         } else {
           if (ly < conformH) {

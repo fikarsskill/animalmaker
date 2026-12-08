@@ -18,7 +18,7 @@ import {
   type CompiledScene,
   type CompiledSdfPrim,
 } from './sdf';
-import type { AnimalNode, Vec3 } from '../types/animal';
+import type { AnimalNode, FurCoatStyle, Vec3 } from '../types/animal';
 
 // ===== SETELAN YANG BOLEH DIUBAH =====
 /** true = gumpalan lebih halus (tris kira-kira 1,5x). */
@@ -192,11 +192,16 @@ const NS = 13; // titik jalur
 type Sec = readonly (readonly [number, number])[]; // [lebar, tebal]
 const S4: Sec = [[1, 0], [0, 0.85], [-1, 0], [0, -0.45]];
 const S6: Sec = [[1, 0], [0.55, 0.9], [0, 0.6], [-0.55, 0.9], [-1, 0], [0, -0.45]];
+const S6_CURLY: Sec = [[1, 0.1], [0.68, 0.88], [0, 1.15], [-0.68, 0.88], [-1, 0.1], [0, -0.45]];
+const S6_SPIKY: Sec = [[0.9, -0.05], [0.42, 0.72], [0, 1.28], [-0.42, 0.72], [-0.9, -0.05], [0, -0.45]];
+const S6_PLUSH: Sec = [[1, 0.08], [0.62, 0.82], [0, 0.96], [-0.62, 0.82], [-1, 0.08], [0, -0.42]];
 const S8: Sec = [[1, 0], [0.72, 0.72], [0.34, 0.7], [0, 1], [-0.34, 0.7], [-0.72, 0.72], [-1, 0], [0, -0.45]];
 const T4 = [0, 0.3, 0.65, 1];
 const T5 = [0, 0.2, 0.45, 0.72, 1];
 const T6 = [0, 0.16, 0.34, 0.55, 0.77, 1];
 const T7 = [0, 0.14, 0.3, 0.5, 0.68, 0.85, 1];
+const T9 = [0, 0.11, 0.23, 0.36, 0.5, 0.64, 0.77, 0.89, 1];
+const T11 = [0, 0.09, 0.19, 0.3, 0.41, 0.52, 0.63, 0.74, 0.84, 0.93, 1];
 /** tingkat detail: 0 utama, 1 kaki, 2 sisi dalam kaki, 3 jambul */
 const LEVELS: { sec: Sec; t: number[] }[] = HALUS
   ? [{ sec: S8, t: T7 }, { sec: S6, t: T6 }, { sec: S6, t: T5 }, { sec: S8, t: T7 }]
@@ -337,14 +342,27 @@ export function generateFurInstances(
     return h[2] / hs[2] > 0.35 && h[1] / hs[1] < 0.42;
   };
 
+  const bibStyle = params.bibStyle ?? 'v';
   const bibMul = Math.max(0.75, Math.min(2.4, params.bibLength ?? 1));
   const bibTop = fur.headWorldPos ? headC[1] - hs[1] * 0.72 : bc[1] + ry * 1.1;
-  const bibBottom = bc[1] - ry * (0.3 + Math.max(0, bibMul - 1) * 0.24);
+  const bibBottom =
+    bibStyle === 'u'
+      ? bc[1] - ry * (0.14 + Math.max(0, bibMul - 1) * 0.16)
+      : bibStyle === 'parted'
+        ? bc[1] - ry * (0.22 + Math.max(0, bibMul - 1) * 0.18)
+        : bc[1] - ry * (0.3 + Math.max(0, bibMul - 1) * 0.24);
   const bibOn = has('dewlap', 'neck');
-  const bibHalf = (y: number) =>
-    mix(0.04, 0.31, clamp01((y - bibBottom) / Math.max(0.1, bibTop - bibBottom))) *
-    K *
-    (bibMul > 1.05 ? 1.16 : 1);
+  const bibHalf = (y: number) => {
+    const t = clamp01((y - bibBottom) / Math.max(0.1, bibTop - bibBottom));
+    const widthScale = K * (bibMul > 1.05 ? 1.16 : 1);
+    if (bibStyle === 'u') {
+      return mix(0.19, 0.30, Math.sqrt(t)) * widthScale;
+    }
+    if (bibStyle === 'parted') {
+      return mix(0.16, 0.31, t) * widthScale;
+    }
+    return mix(0.04, 0.31, t) * widthScale;
+  };
   const inBib = (p: Vec3) =>
     bibOn && p[2] > zf && p[1] > bibBottom && p[1] < bibTop + 0.05 && Math.abs(p[0]) < bibHalf(p[1]);
 
@@ -359,6 +377,74 @@ export function generateFurInstances(
   };
   const lenAll = Math.max(0.3, params.length / 0.24);
   const skirtMul = Math.max(0.75, Math.min(1.45, params.skirtLength / 1.55));
+  const furStyle: FurCoatStyle = params.furStyle ?? 'shaggy';
+  const styleBodyLen =
+    furStyle === 'curly'
+      ? 0.74
+      : furStyle === 'wavy'
+        ? 1.06
+        : furStyle === 'spiky'
+          ? 0.88
+          : furStyle === 'plush'
+            ? 0.68
+            : 1.0;
+  const styleSkirtLen =
+    furStyle === 'curly'
+      ? 0.64
+      : furStyle === 'wavy'
+        ? 1.06
+        : furStyle === 'spiky'
+          ? 0.66
+          : furStyle === 'plush'
+            ? 0.42
+            : 1.0;
+  const styleBibLen =
+    furStyle === 'curly'
+      ? 0.78
+      : furStyle === 'wavy'
+        ? 1.06
+        : furStyle === 'spiky'
+          ? 0.90
+          : furStyle === 'plush'
+            ? 0.64
+            : 1.0;
+  const styleBangsLen =
+    furStyle === 'curly'
+      ? 0.80
+      : furStyle === 'wavy'
+        ? 1.04
+        : furStyle === 'spiky'
+          ? 0.92
+          : furStyle === 'plush'
+            ? 0.70
+            : 1.0;
+  const styleWMul =
+    furStyle === 'curly'
+      ? 1.24
+      : furStyle === 'wavy'
+        ? 1.04
+        : furStyle === 'spiky'
+          ? 0.90
+          : furStyle === 'plush'
+            ? 1.18
+            : 1.0;
+  const styleHMul =
+    furStyle === 'curly'
+      ? 1.38
+      : furStyle === 'wavy'
+        ? 1.05
+        : furStyle === 'spiky'
+          ? 1.24
+          : furStyle === 'plush'
+            ? 1.18
+            : 1.0;
+  const styleWaveMul =
+    furStyle === 'spiky'
+      ? 0.20
+      : furStyle === 'plush'
+        ? 0.28
+        : 1.0;
+
   const plans: LockPlan[] = [];
   let strokeCount = 0;
 
@@ -378,11 +464,17 @@ export function generateFurInstances(
     usePatterns = true
   ) => {
     const finalColor = usePatterns ? applyPatternsToSrgb(anchor, color, compiled) : color;
+    const styledHug =
+      furStyle === 'spiky'
+        ? Math.min(hug, 0.36)
+        : furStyle === 'plush'
+          ? Math.max(hug, 0.85)
+          : hug;
     plans.push({
       ...shape,
-      w: w * (0.94 + 0.12 * rnd()),
-      h,
-      wave: (rnd() - 0.5) * wave * K,
+      w: w * styleWMul * (0.94 + 0.12 * rnd()),
+      h: h * styleHMul,
+      wave: (rnd() - 0.5) * wave * styleWaveMul * K,
       phase: rnd() * 6.28,
       color: sc(finalColor, 0.96 + 0.09 * rnd()),
       level,
@@ -390,14 +482,29 @@ export function generateFurInstances(
       hang: false,
       anchor,
       surf,
-      hug,
+      hug: styledHug,
     });
     strokeCount++;
   };
 
   /** pangkal terbenam -> menempel; flare hanya dipakai rumbai yang menggantung */
-  const liftAt = (t: number, flare: number) =>
-    (-0.016 + 0.021 * smoothstep(0, 0.25, t) + flare * Math.pow(t, 1.6)) * K;
+  const liftAt = (t: number, flare: number) => {
+    const styleLift =
+      furStyle === 'spiky'
+        ? 0.044 * Math.pow(t, 1.32)
+        : furStyle === 'curly'
+          ? 0.015 * Math.sin(Math.PI * t)
+          : furStyle === 'plush'
+            ? 0.011 * Math.sin(Math.PI * Math.min(1, t * 1.1))
+            : 0;
+    const f =
+      furStyle === 'spiky'
+        ? flare * 1.75
+        : furStyle === 'plush'
+          ? flare * 0.25
+          : flare;
+    return (-0.016 + 0.021 * smoothstep(0, 0.25, t) + f * Math.pow(t, 1.6) + styleLift) * K;
+  };
 
   /** menggantung lurus ke bawah seperti tirai */
   const hang = (
@@ -479,7 +586,7 @@ export function generateFurInstances(
       for (const side of [1, -1]) {
         for (let i = 0; i < per; i++) {
           const z = zf - i * gap + (li % 2 ? gap * 0.5 : 0);
-          const c = comb(side, z, angle, len * K * lenAll * (0.86 + 0.28 * rnd()), flare);
+          const c = comb(side, z, angle, len * K * lenAll * styleBodyLen * (0.86 + 0.28 * rnd()), flare);
           if (!c || inBib(c.root) || nearTail(c.root)) continue;
           addLock(c, c.root, gap * 0.68, 0.046 * K, coat, 0, 3);
         }
@@ -490,7 +597,7 @@ export function generateFurInstances(
     for (let i = 0; i < count; i++) {
       const side = i % 2 ? 1 : -1;
       const z0 = zf - ((zf - zr) * i) / (count - 1) + (rnd() - 0.5) * 0.03 * K;
-      const length = 0.28 * K * (0.82 + 0.36 * rnd());
+      const length = 0.28 * K * styleBodyLen * (0.82 + 0.36 * rnd());
       const spread = (0.1 + 0.07 * rnd()) * K;
       const path: Vec3[] = [];
       const nrms: Vec3[] = [];
@@ -519,7 +626,7 @@ export function generateFurInstances(
       for (let i = 0; i < num; i++) {
         const a = -spread + (2 * spread * i) / (num - 1);
         const c = hang(torso, 0, zr, [Math.sin(a), 0, -Math.cos(a)], bc[1] + ry * rise,
-          0.34 * K * lenAll * (0.86 + 0.28 * rnd()), 0.006, (rnd() - 0.5) * 0.08);
+          0.34 * K * lenAll * styleBodyLen * (0.86 + 0.28 * rnd()), 0.006, (rnd() - 0.5) * 0.08);
         if (!c || nearTail(c.root)) continue;
         addLock(c, c.root, 0.105 * K, 0.046 * K, coat, 0, 3);
       }
@@ -542,17 +649,75 @@ export function generateFurInstances(
     for (const a of [0.75, 1.2]) {
       rays.push({ az: zf, o: [Math.sin(a), 0, Math.cos(a)] }, { az: zf, o: [-Math.sin(a), 0, Math.cos(a)] });
     }
+    const skirtFlare = furStyle === 'curly' ? 0.036 : furStyle === 'plush' ? 0.02 : 0.056;
     rays.forEach(({ az, o }, i) => {
       const c = hang(torso, 0, az, o, y0 + (rnd() - 0.5) * 0.04 * K,
-        0.34 * K * lenAll * skirtMul * (i % 2 ? 0.88 : 1.08), 0.056, (rnd() - 0.5) * 0.07);
+        0.34 * K * lenAll * skirtMul * styleSkirtLen * (i % 2 ? 0.88 : 1.08), skirtFlare, (rnd() - 0.5) * 0.07);
       if (!c || inBib(c.root)) return;
       addLock(c, c.root, 0.088 * K, 0.044 * K, skirtColor, 0, 4, 0.035, torso, 0.4);
     });
   };
 
-  // ---------- 4. Dada: bentuk V, menggantung (atau menjuntai panjang jika bibLength > 1) ----------
+  // ---------- 4. Dada: V lancip, Kerah U membulat, atau Belahan Kiri-Kanan ----------
   const bibLocks = () => {
     if (!bibOn) return;
+    const bibFlare = furStyle === 'spiky' ? 0.095 : furStyle === 'curly' ? 0.058 : furStyle === 'plush' ? 0.035 : 0.072;
+
+    if (bibStyle === 'u') {
+      // [tinggi relatif, jumlah, panjang, lebar]
+      const rows: [number, number, number, number][] = [
+        [0.96, 7, 0.21, 0.082],
+        [0.72, 6, 0.21, 0.084],
+        [0.46, 5, 0.19, 0.086],
+        [0.22, 4, 0.16, 0.086],
+      ];
+      for (const [f, num, len, wBase] of rows) {
+        const y = mix(bibBottom, bibTop, f);
+        const half = bibHalf(y) * 0.92;
+        for (let i = 0; i < num; i++) {
+          const u = num === 1 ? 0 : -1 + (2 * i) / (num - 1);
+          const startY = y + 0.046 * u * u;
+          const rawLen = len * bibMul * styleBibLen * K * lenAll * (0.93 + 0.14 * rnd()) * (1 - 0.12 * Math.abs(u));
+          const length = Math.min(rawLen, Math.max(0.14 * K, startY - (floorY + 0.05 * K)));
+          const radialSweep = furStyle === 'spiky' ? u * 0.26 * length : -u * 0.16 * length;
+          const c = hang(torso, u * half, bc[2], [0, 0, 1], startY, length, bibFlare, radialSweep);
+          if (!c) continue;
+          addLock(c, c.root, wBase * K, 0.062 * K, bibColor, 0, 2, 0.025, torso, 0.4, false);
+        }
+      }
+      return;
+    }
+
+    if (bibStyle === 'parted') {
+      // [tinggi relatif, jumlah per sisi, panjang, lebar]
+      const rows: [number, number, number, number][] = [
+        [0.94, 3, 0.24, 0.080],
+        [0.68, 3, 0.25, 0.084],
+        [0.42, 2, 0.23, 0.086],
+        [0.18, 2, 0.19, 0.084],
+      ];
+      for (const [f, pairsPerSide, len, wBase] of rows) {
+        const y = mix(bibBottom, bibTop, f);
+        const innerGap = mix(0.058, 0.085, f) * K;
+        const outerHalf = Math.max(innerGap + 0.05 * K, bibHalf(y) * 0.94);
+        for (const side of [-1, 1] as const) {
+          for (let i = 0; i < pairsPerSide; i++) {
+            const s = pairsPerSide === 1 ? 0.4 : i / (pairsPerSide - 1);
+            const ax = side * mix(innerGap, outerHalf, s);
+            const startY = y + 0.025 * s * s - 0.012 * (1 - f);
+            const rawLen = len * bibMul * styleBibLen * K * lenAll * (0.93 + 0.14 * rnd()) * (1 - 0.08 * s);
+            const length = Math.min(rawLen, Math.max(0.15 * K, startY - (floorY + 0.05 * K)));
+            const sweep = -side * (0.34 + 0.22 * (1 - s)) * length;
+            const c = hang(torso, ax, bc[2], [0, 0, 1], startY, length, bibFlare, sweep);
+            if (!c) continue;
+            addLock(c, c.root, wBase * K, 0.058 * K, bibColor, 0, 2, 0.025, torso, 0.4, false);
+          }
+        }
+      }
+      return;
+    }
+
+    // Default 'v': bentuk V lancip (atau menjuntai panjang jika bibLength > 1)
     // [tinggi relatif, jumlah, panjang, lebar]
     const rows: [number, number, number, number][] =
       bibMul > 1.05
@@ -576,13 +741,20 @@ export function generateFurInstances(
       for (let i = 0; i < num; i++) {
         const u = num === 1 ? 0 : -1 + (2 * i) / (num - 1);
         const startY = y + 0.025 * u * u;
-        const rawLen = len * K * lenAll * (0.92 + 0.16 * rnd()) * (1 - 0.1 * Math.abs(u));
+        const rawLen = len * styleBibLen * K * lenAll * (0.92 + 0.16 * rnd()) * (1 - 0.1 * Math.abs(u));
         const length =
           bibMul > 1.05
             ? Math.min(rawLen, Math.max(0.2 * K, startY - (floorY + 0.05 * K)))
             : rawLen;
-        const flare = bibMul > 1.05 ? 0.072 : 0.065;
-        const wave = bibMul > 1.05 ? 0.04 : 0.02;
+        const flare =
+          furStyle === 'spiky'
+            ? 0.095
+            : furStyle === 'plush'
+              ? 0.032
+              : bibMul > 1.05
+                ? 0.072
+                : 0.065;
+        const wave = bibMul > 1.05 ? 0.04 : 0.022;
         const c = hang(torso, u * half, bc[2], [0, 0, 1], startY, length, flare, u * 0.26 * length);
         if (!c) continue;
         addLock(c, c.root, wBase * K, 0.055 * K, bibColor, 0, 2, wave, torso, 0.4, false);
@@ -638,6 +810,7 @@ export function generateFurInstances(
     if (!has('head', 'crown') || headSet.length === 0) return;
     const R = Math.abs(hs[0]);
     const spacing = 0.16 * K;
+    const headLenMul = furStyle === 'plush' ? 0.72 : furStyle === 'curly' ? 0.80 : furStyle === 'spiky' ? 0.92 : 1.0;
     // [elevasi, batas samping dari belakang, panjang, tinggi lapis]
     const rows = [[1.0, 2.5, 0.31, 0.012], [0.55, 2.3, 0.32, 0.008], [0.1, 2.15, 0.3, 0.004], [-0.35, 1.9, 0.22, 0]];
     rows.forEach(([el, azMax, len, raise], ri) => {
@@ -649,22 +822,122 @@ export function generateFurInstances(
         const az = -azMax + ((i + (half ? 0.5 : 0)) / n) * 2 * azMax;
         const hit = headHit([Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)]);
         if (!hit.hit || isFace(hit.point)) continue;
-        headLock(hit.point, len * K * lenAll * (0.95 + 0.1 * rnd()), headDown, raise, spacing * 0.63);
+        headLock(hit.point, len * K * lenAll * headLenMul * (0.95 + 0.1 * rnd()), headDown, raise, spacing * 0.63);
       }
     });
     // ubun-ubun: 3 gumpal disisir lurus ke belakang
     for (const x of [-0.3, 0, 0.3]) {
       const hit = headHit([x, 1, 0.2]);
       if (!hit.hit) continue;
-      headLock(hit.point, (x === 0 ? 0.38 : 0.33) * K * lenAll, headDir([x * 0.4, -0.2, -1]), 0.017, 0.098 * K);
+      headLock(hit.point, (x === 0 ? 0.38 : 0.33) * K * lenAll * headLenMul, headDir([x * 0.4, -0.2, -1]), 0.017, 0.098 * K);
     }
   };
 
-  // ---------- 6. Jambul: 5 gumpal besar disapu ke satu sisi ----------
+  // ---------- 6. Jambul: Sapuan Samping, Tirai Belah Tengah, atau Poni Bulat Tebal ----------
   const bangsLocks = () => {
     if (!has('bangs') || headSet.length === 0) return;
-    const mul = Math.max(0.7, Math.min(1.4, params.bangsLength / 1.65));
+    const bangsStyle = params.bangsStyle ?? 'swept';
+    const mul = Math.max(0.7, Math.min(1.4, params.bangsLength / 1.65)) * styleBangsLen;
+    const bangsRaiseBoost = furStyle === 'spiky' ? 0.022 : furStyle === 'curly' ? 0.008 : 0;
+    const bangsFlare = furStyle === 'spiky' ? 0.044 : furStyle === 'plush' ? 0.012 : 0.022;
     const color = colorOf('bangs');
+
+    if (bangsStyle === 'curtain') {
+      const sideVec = headDir([1, 0, 0]);
+      // [jarak dari tengah, panjang, setengah lebar]
+      const pairs: [number, number, number][] = [
+        [0.14, 0.42, 0.104],
+        [0.36, 0.39, 0.104],
+        [0.57, 0.31, 0.086],
+      ];
+      for (const side of [-1, 1] as const) {
+        for (const [xAbs, len, w] of pairs) {
+          const hit = headHit([side * xAbs, 0.96 - xAbs * 0.32, 0.12]);
+          if (!hit.hit) continue;
+          for (const [off, lm, wm, raise] of [
+            [0, 1, 1, 0.014],
+            [side * 0.65, 0.68, 0.56, -0.005],
+          ]) {
+            const start =
+              off === 0 ? hit.point : snap(headSet, ad(hit.point, sc(sideVec, off * w * K)));
+            const shape = trace(
+              start,
+              len * lm * mul * K,
+              (_p, t) =>
+                headDir([
+                  side * (0.44 + xAbs * 0.36 + t * 0.36),
+                  -0.50 - t * 0.34,
+                  0.86 - t * 0.06,
+                ]),
+              (p, t) =>
+                liftAt(t, bangsFlare) +
+                (0.009 * smoothstep(0, 0.3, t) + raise + bangsRaiseBoost) * K +
+                eyeClear(p)
+            );
+            addLock(shape, hit.point, w * wm * K, 0.052 * wm * K, color, 3, 0, 0.032, headSet, 0.65, false);
+          }
+        }
+      }
+      return;
+    }
+
+    if (bangsStyle === 'fluffy') {
+      const sideVec = headDir([1, 0, 0]);
+      // Lapisan bawah poni tebal simetris menutup dahi
+      const lowerRow: [number, number, number][] = [
+        [-0.56, 0.32, 0.092],
+        [-0.28, 0.39, 0.112],
+        [0, 0.42, 0.120],
+        [0.28, 0.39, 0.112],
+        [0.56, 0.32, 0.092],
+      ];
+      for (const [x, len, w] of lowerRow) {
+        const hit = headHit([x, 0.94 - Math.abs(x) * 0.28, 0.15]);
+        if (!hit.hit) continue;
+        for (const [off, lm, wm, raise] of [
+          [0, 1, 1, 0.015],
+          [x < 0 ? -0.6 : 0.6, 0.66, 0.54, -0.004],
+        ]) {
+          const start =
+            off === 0 ? hit.point : snap(headSet, ad(hit.point, sc(sideVec, off * w * K)));
+          const shape = trace(
+            start,
+            len * lm * mul * K,
+            (_p, t) =>
+              headDir([x * 0.34 * (1 - 0.15 * t), -0.54 - t * 0.38, 0.88 - t * 0.16]),
+            (p, t) =>
+              liftAt(t, bangsFlare) +
+              (0.010 * smoothstep(0, 0.3, t) + raise + bangsRaiseBoost) * K +
+              eyeClear(p)
+          );
+          addLock(shape, hit.point, w * wm * K, 0.058 * wm * K, color, 3, 0, 0.028, headSet, 0.62, false);
+        }
+      }
+      // Lapisan atas bertumpuk agar terlihat mengembang bulat khas Highland
+      const upperRow: [number, number, number][] = [
+        [-0.42, 0.27, 0.096],
+        [-0.14, 0.31, 0.108],
+        [0.14, 0.31, 0.108],
+        [0.42, 0.27, 0.096],
+      ];
+      for (const [x, len, w] of upperRow) {
+        const hit = headHit([x, 0.99 - Math.abs(x) * 0.22, 0.02]);
+        if (!hit.hit) continue;
+        const shape = trace(
+          hit.point,
+          len * mul * K,
+          (_p, t) => headDir([x * 0.28, -0.44 - t * 0.36, 0.92 - t * 0.12]),
+          (p, t) =>
+            liftAt(t, bangsFlare) +
+            (0.012 * smoothstep(0, 0.3, t) + 0.024 + bangsRaiseBoost) * K +
+            eyeClear(p)
+        );
+        addLock(shape, hit.point, w * K, 0.056 * K, color, 3, 0, 0.026, headSet, 0.60, false);
+      }
+      return;
+    }
+
+    // Default 'swept': 5 gumpal besar disapu ke satu sisi
     // [posisi kiri-kanan, panjang, setengah lebar]
     for (const [x, len, w] of [[-0.6, 0.3, 0.085], [-0.31, 0.4, 0.108], [0, 0.45, 0.115], [0.3, 0.41, 0.108], [0.58, 0.31, 0.085]]) {
       const hit = headHit([x, 0.95 - Math.abs(x) * 0.3, 0.12]);
@@ -677,7 +950,7 @@ export function generateFurInstances(
           start,
           len * lm * mul * K,
           (_p, t) => [dir[0] - t * 0.25, dir[1] - t * 0.35, dir[2]],
-          (p, t) => liftAt(t, 0.02) + (0.008 * smoothstep(0, 0.3, t) + raise) * K + eyeClear(p)
+          (p, t) => liftAt(t, bangsFlare) + (0.008 * smoothstep(0, 0.3, t) + raise + bangsRaiseBoost) * K + eyeClear(p)
         );
         addLock(shape, hit.point, w * wm * K, 0.052 * wm * K, color, 3, 0, 0.035, headSet, 0.65, false);
       }
@@ -687,6 +960,7 @@ export function generateFurInstances(
   // ---------- 7. Kaki: 2 lapis ----------
   const legLocks = () => {
     if (!has('legFront', 'legBack')) return;
+    const legLenMul = furStyle === 'plush' ? 0.68 : furStyle === 'curly' ? 0.78 : furStyle === 'spiky' ? 0.90 : 1.0;
     for (const hoof of compiled.accessories.filter((a) => a.shape === 'hoof')) {
       const m = hoof.worldMatrix;
       const cx = m[12];
@@ -698,7 +972,7 @@ export function generateFurInstances(
         for (let i = 0; i < 7; i++) {
           const a = ((i + li * 0.5) / 7) * Math.PI * 2;
           const o: Vec3 = [Math.cos(a), 0, Math.sin(a)];
-          const c = hang(legPrims, cx, cz, o, top + rise * K, len * K * (0.9 + 0.2 * rnd()), flare);
+          const c = hang(legPrims, cx, cz, o, top + rise * K, len * legLenMul * K * (0.9 + 0.2 * rnd()), flare);
           if (!c) continue;
           const inner = (cx >= 0 ? 1 : -1) * o[0] < -0.45;
           addLock(c, c.root, 0.07 * K, 0.034 * K, legColor, inner ? 2 : 1, group, 0.015, legPrims, li === 0 ? 1 : 0.35);
@@ -765,7 +1039,20 @@ export function generateFurInstances(
           : n[1] > 0.6 || n[1] < -0.42 ? [0, -0.25, -1] : [0, -1, -0.35];
       const flat = sb(f, sc(n, dot3(f, n)));
       const dir: Vec3 = Math.hypot(flat[0], flat[1], flat[2]) > 0.1 ? normalize3(flat) : [0, -1, 0];
-      const length = (leg ? 0.17 : head ? 0.21 : 0.27) * K;
+      const gapLenMul = leg
+        ? furStyle === 'plush'
+          ? 0.68
+          : furStyle === 'curly'
+            ? 0.78
+            : 1.0
+        : head
+          ? furStyle === 'plush'
+            ? 0.72
+            : furStyle === 'curly'
+              ? 0.80
+              : 1.0
+          : styleBodyLen;
+      const length = (leg ? 0.17 : head ? 0.21 : 0.27) * gapLenMul * K;
       // pangkal digeser ke hulu supaya bagian terlebar jatuh di celah
       const root = snap(set, sb(p, sc(dir, length * 0.35)));
       if (head && isFace(root)) continue;
@@ -819,7 +1106,27 @@ export function generateFurInstances(
       lastGroup = plan.group;
       groups.push({ name: GROUP_NAMES[plan.group], faceStart: objFaceArr.length / 4 });
     }
-    const { sec, t: ts } = LEVELS[plan.level];
+    const baseLevel = LEVELS[plan.level];
+    const sec: Sec =
+      furStyle === 'curly'
+        ? plan.level === 2
+          ? baseLevel.sec
+          : S6_CURLY
+        : furStyle === 'spiky'
+          ? plan.level === 2
+            ? baseLevel.sec
+            : S6_SPIKY
+          : furStyle === 'plush'
+            ? plan.level === 2
+              ? baseLevel.sec
+              : S6_PLUSH
+            : baseLevel.sec;
+    const ts: number[] =
+      furStyle === 'curly' || furStyle === 'wavy'
+        ? plan.level === 0 || plan.level === 3
+          ? T11
+          : T9
+        : baseLevel.t;
     const NA = sec.length;
     const NR = ts.length;
     const base = positionsArr.length / 3;
@@ -842,28 +1149,72 @@ export function generateFurInstances(
       const raw = at(plan.nrms, t);
       const N = normalize3(sb(raw, sc(T, dot3(raw, T))));
       const B = normalize3(cross3(N, T));
-      const center = ad(at(plan.path, t), sc(B, plan.wave * Math.sin(t * 4.6 + plan.phase) * t));
+      const basePos = at(plan.path, t);
+      let center: Vec3;
+      if (furStyle === 'curly') {
+        const coilEnv = Math.sin(Math.PI * Math.pow(t, 0.78));
+        const coilAmp = plan.w * 0.44 * coilEnv;
+        const coilAng = t * Math.PI * 3.1 + plan.phase;
+        center = ad(
+          basePos,
+          ad(
+            sc(B, Math.cos(coilAng) * coilAmp),
+            sc(N, (0.45 + 0.55 * Math.sin(coilAng)) * coilAmp * 0.72)
+          )
+        );
+      } else if (furStyle === 'wavy') {
+        const waveEnv = Math.sin(Math.PI * Math.pow(t, 0.72));
+        const sWave =
+          (Math.abs(plan.wave) + 0.012 * K) *
+          (plan.wave >= 0 ? 1 : -1) *
+          2.2 *
+          Math.sin(t * 7.8 + plan.phase) *
+          waveEnv;
+        const nRipple =
+          (Math.abs(plan.wave) + 0.01 * K) *
+          0.38 *
+          (0.5 + 0.5 * Math.cos(t * 7.8 + plan.phase)) *
+          waveEnv;
+        center = ad(basePos, ad(sc(B, sWave), sc(N, nRipple)));
+      } else {
+        center = ad(basePos, sc(B, plan.wave * Math.sin(t * 4.6 + plan.phase) * t));
+      }
       if (i === NR - 1) {
         addVert(center, 1, 0);
         break;
       }
       const swell =
-        t < 0.35
-          ? mix(0.62, 1, Math.sin(((t / 0.35) * Math.PI) / 2))
-          : Math.pow(Math.max(0, 1 - Math.pow((t - 0.35) / 0.65, 1.7)), 0.95);
+        furStyle === 'curly'
+          ? t < 0.45
+            ? mix(0.66, 1.05, Math.sin(((t / 0.45) * Math.PI) / 2))
+            : Math.pow(Math.max(0, 1 - Math.pow((t - 0.45) / 0.55, 2.0)), 0.78)
+          : furStyle === 'spiky'
+            ? t < 0.22
+              ? mix(0.84, 1.06, t / 0.22)
+              : Math.pow(Math.max(0, 1 - (t - 0.22) / 0.78), 1.35)
+            : furStyle === 'plush'
+              ? t < 0.42
+                ? mix(0.72, 1.04, Math.sin(((t / 0.42) * Math.PI) / 2))
+                : Math.pow(Math.max(0, 1 - Math.pow((t - 0.42) / 0.58, 1.85)), 0.82)
+              : t < 0.35
+                ? mix(0.62, 1, Math.sin(((t / 0.35) * Math.PI) / 2))
+                : Math.pow(Math.max(0, 1 - Math.pow((t - 0.35) / 0.65, 1.7)), 0.95);
       const W = plan.w * swell + 0.0015;
       const H = plan.h * swell + 0.001;
-      const base0 = at(plan.path, t);
+      const base0 = basePos;
       const clearance = dist(plan.surf, base0);
       const hugW = plan.hug >= 1 ? 1 : 1 - smoothstep(plan.hug - 0.15, plan.hug + 0.1, t);
+      const disp = sb(center, basePos);
+      const dispN = dot3(disp, N);
+      const dispTan = sb(disp, sc(N, dispN));
       for (const [u, v] of sec) {
-        let q = ad(center, sc(B, u * W));
+        let q = ad(ad(basePos, dispTan), sc(B, u * W));
         if (hugW > 0) {
           // tiap sisi mengikuti lengkung kulit, jadi tepinya tidak melayang
           const gap = Math.max(-W, Math.min(W, dist(plan.surf, q) - clearance));
           q = sb(q, sc(normalAt(plan.surf, q), gap * hugW));
         }
-        addVert(ad(q, sc(N, v * H)), t, u);
+        addVert(ad(q, sc(N, v * H + dispN)), t, u);
       }
     }
 

@@ -14,6 +14,7 @@ import type {
   AnimalNode,
   FurParams,
   FurStrokeParams,
+  HornStyle,
   PlacerTargetMode,
   SdfOp,
   SdfShape,
@@ -67,6 +68,7 @@ export interface CompiledAccessory {
   targetMode: PlacerTargetMode;
   boneId: number;
   mirrorSign?: 1 | -1;
+  hornStyle?: HornStyle;
   antlerStyle?: 'ironStag' | 'crystalStag';
 }
 
@@ -343,6 +345,7 @@ export function compileAnimalScene(root: AnimalNode): CompiledScene {
             targetMode: node.placer.targetMode ?? 'parentAndSiblings',
             boneId: sideBoneId,
             mirrorSign: side,
+            hornStyle: node.hornStyle,
             antlerStyle: node.antlerStyle,
           });
           if (node.shape === 'eye') {
@@ -361,11 +364,14 @@ export function compileAnimalScene(root: AnimalNode): CompiledScene {
             legColor: fp?.legColor ? hexToRgb(fp.legColor) : undefined,
             params: {
               density: fp?.density ?? 320,
+              furStyle: fp?.furStyle,
               length: fp?.length ?? 0.24,
               gravity: fp?.gravity ?? 0.76,
               bangsLength: fp?.bangsLength ?? 1.65,
+              bangsStyle: fp?.bangsStyle,
               skirtLength: fp?.skirtLength ?? 1.55,
               bibLength: fp?.bibLength,
+              bibStyle: fp?.bibStyle,
               tipLightness: fp?.tipLightness ?? 0.26,
               swayAmount: fp?.swayAmount ?? 0.35,
               underbellyFur: fp?.underbellyFur ?? true,

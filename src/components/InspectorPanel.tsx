@@ -3,8 +3,12 @@ import { Crosshair, FlipHorizontal2, Magnet, Trash2 } from 'lucide-react';
 import type {
   AccessoryShape,
   AnimalNode,
+  FurBangsStyle,
+  FurBibStyle,
+  FurCoatStyle,
   FurStrokeParams,
   FurZone,
+  HornStyle,
   PlacerTargetMode,
   SdfOp,
   SdfShape,
@@ -250,6 +254,48 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <option value="smileCurve">Garis Senyum (Arc)</option>
               <option value="udder">Ambing Pink (Udder)</option>
             </select>
+
+            {node.shape === 'horn' && (
+              <div className="pt-1.5 space-y-1.5">
+                <span className="text-[11px] text-neutral-400 block">
+                  Gaya Tanduk (5 Tipe)
+                </span>
+                <div className="grid grid-cols-2 gap-1 p-1 bg-black/25 rounded-md border border-white/8">
+                  {(
+                    [
+                      { id: 'default', label: 'Standar / S' },
+                      { id: 'ramSpiral', label: 'Spiral Domba' },
+                      { id: 'lyreCrown', label: 'Harpa Lyre' },
+                      { id: 'helixTwist', label: 'Ulir Kudu' },
+                      { id: 'royalCrescent', label: 'Bulan Sabit' },
+                    ] as { id: HornStyle; label: string }[]
+                  ).map((opt, idx) => {
+                    const activeStyle = node.hornStyle ?? 'default';
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          onChange((p) => ({
+                            ...p,
+                            hornStyle: opt.id === 'default' ? undefined : opt.id,
+                          }))
+                        }
+                        className={`py-1.5 px-2 text-[10px] font-medium rounded transition-colors whitespace-nowrap ${
+                          idx === 0 ? 'col-span-2' : ''
+                        } ${
+                          activeStyle === opt.id
+                            ? 'bg-[#E58B49] text-[#141518]'
+                            : 'text-neutral-400 hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -642,10 +688,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </div>
             {(() => {
               const fp = {
+                furStyle: (node.furParams?.furStyle ?? 'shaggy') as FurCoatStyle,
                 length: node.furParams?.length ?? 0.24,
                 gravity: node.furParams?.gravity ?? 0.76,
                 bangsLength: node.furParams?.bangsLength ?? 1.65,
+                bangsStyle: (node.furParams?.bangsStyle ?? 'swept') as FurBangsStyle,
                 skirtLength: node.furParams?.skirtLength ?? 1.55,
+                bibLength: node.furParams?.bibLength ?? 1.0,
+                bibStyle: (node.furParams?.bibStyle ?? 'v') as FurBibStyle,
+                bibColor: node.furParams?.bibColor ?? '#EDE8DE',
                 tipLightness: node.furParams?.tipLightness ?? 0.26,
                 swayAmount: node.furParams?.swayAmount ?? 0.35,
                 underbellyFur: node.furParams?.underbellyFur ?? true,
@@ -653,10 +704,94 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               const setFur = (patch: Partial<typeof fp>) =>
                 onChange((p) => ({
                   ...p,
-                  furParams: { ...fp, ...patch },
+                  furParams: { ...p.furParams, ...fp, ...patch },
                 }));
               return (
                 <>
+                  <div className="space-y-1">
+                    <span className="text-[11px] text-neutral-400 block">
+                      Gaya Bulu Utama (5 Tipe)
+                    </span>
+                    <div className="grid grid-cols-2 gap-1 p-1 bg-black/25 rounded-md border border-white/8">
+                      {(
+                        [
+                          { id: 'shaggy', label: 'Tirai Lurus' },
+                          { id: 'curly', label: 'Keriting Wol' },
+                          { id: 'wavy', label: 'Berombak' },
+                          { id: 'spiky', label: 'Surai Singa' },
+                          { id: 'plush', label: 'Pendek Rapat' },
+                        ] as { id: FurCoatStyle; label: string }[]
+                      ).map((opt, idx) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            setFur({
+                              furStyle: opt.id === 'shaggy' ? undefined : opt.id,
+                            })
+                          }
+                          className={`py-1.5 px-2 text-[10px] font-medium rounded transition-colors whitespace-nowrap ${
+                            idx === 0 ? 'col-span-2' : ''
+                          } ${
+                            fp.furStyle === opt.id
+                              ? 'bg-[#E58B49] text-[#141518]'
+                              : 'text-neutral-400 hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <span className="text-[11px] text-neutral-400 block">
+                      Bentuk Bulu Dada
+                    </span>
+                    <div className="grid grid-cols-3 gap-1 p-1 bg-black/25 rounded-md border border-white/8">
+                      {(
+                        [
+                          { id: 'v', label: 'V Lancip' },
+                          { id: 'u', label: 'Dada U' },
+                          { id: 'parted', label: 'Belah Tengah' },
+                        ] as { id: FurBibStyle; label: string }[]
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setFur({ bibStyle: opt.id })}
+                          className={`py-1 px-1 text-[10px] font-medium rounded transition-colors whitespace-nowrap ${
+                            fp.bibStyle === opt.id
+                              ? 'bg-[#E58B49] text-[#141518]'
+                              : 'text-neutral-400 hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-neutral-300">
+                    <span>Warna Bulu Dada</span>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="color"
+                        value={fp.bibColor}
+                        onChange={(e) => setFur({ bibColor: e.target.value })}
+                        className="w-6 h-5 rounded bg-transparent border border-white/15 cursor-pointer"
+                      />
+                      <span className="font-mono-tabular text-[10px] text-neutral-400 uppercase">
+                        {fp.bibColor}
+                      </span>
+                    </div>
+                  </div>
+                  <SliderRow
+                    label="Panjang Bulu Dada"
+                    value={fp.bibLength}
+                    min={0.75}
+                    max={2.1}
+                    step={0.05}
+                    onChange={(v) => setFur({ bibLength: v })}
+                  />
                   <SliderRow
                     label="Panjang Bulu Utama"
                     value={fp.length}
@@ -673,6 +808,33 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     step={0.02}
                     onChange={(v) => setFur({ gravity: v })}
                   />
+                  <div className="space-y-1">
+                    <span className="text-[11px] text-neutral-400 block">
+                      Bentuk Jambul / Poni
+                    </span>
+                    <div className="grid grid-cols-3 gap-1 p-1 bg-black/25 rounded-md border border-white/8">
+                      {(
+                        [
+                          { id: 'swept', label: 'Sapuan' },
+                          { id: 'curtain', label: 'Belah Tengah' },
+                          { id: 'fluffy', label: 'Poni Bulat' },
+                        ] as { id: FurBangsStyle; label: string }[]
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setFur({ bangsStyle: opt.id })}
+                          className={`py-1 px-1 text-[10px] font-medium rounded transition-colors whitespace-nowrap ${
+                            fp.bangsStyle === opt.id
+                              ? 'bg-[#E58B49] text-[#141518]'
+                              : 'text-neutral-400 hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <SliderRow
                     label="Panjang Jambul Dahi"
                     value={fp.bangsLength}

@@ -143,8 +143,29 @@ function hasNodeId(node: AnimalNode, id: string): boolean {
   return node.children.some((ch) => hasNodeId(ch, id));
 }
 
+function hasAnyFurStroke(node: AnimalNode): boolean {
+  if (node.role === 'furStroke') return true;
+  return node.children.some((ch) => hasAnyFurStroke(ch));
+}
+
+function hasBodyOrSkirtFurStroke(node: AnimalNode): boolean {
+  if (
+    node.role === 'furStroke' &&
+    node.enabled &&
+    node.furStrokeParams &&
+    (node.furStrokeParams.zone === 'body' ||
+      node.furStrokeParams.zone === 'skirt' ||
+      node.furStrokeParams.zone === 'hump')
+  ) {
+    return true;
+  }
+  return node.children.some((ch) => hasBodyOrSkirtFurStroke(ch));
+}
+
 function hasFurCoat(node: AnimalNode): boolean {
-  if (node.role === 'fur' && node.enabled) return true;
+  if (node.role === 'fur' && node.enabled) {
+    return !hasAnyFurStroke(node) || hasBodyOrSkirtFurStroke(node);
+  }
   return node.children.some((ch) => hasFurCoat(ch));
 }
 

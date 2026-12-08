@@ -55,13 +55,20 @@ export interface PatternParams {
   angle: number;
 }
 
+export type FurBibStyle = 'v' | 'u' | 'parted';
+export type FurBangsStyle = 'swept' | 'curtain' | 'fluffy';
+export type FurCoatStyle = 'shaggy' | 'curly' | 'wavy' | 'spiky' | 'plush';
+
 export interface FurParams {
   density?: number;
+  furStyle?: FurCoatStyle;
   length: number;
   gravity: number;
   bangsLength: number;
+  bangsStyle?: FurBangsStyle;
   skirtLength: number;
   bibLength?: number;
+  bibStyle?: FurBibStyle;
   tipLightness: number;
   swayAmount: number;
   underbellyFur: boolean;
@@ -99,6 +106,13 @@ export interface FurStrokeParams {
   underbellyOnly?: boolean;
 }
 
+export type HornStyle =
+  | 'default'
+  | 'ramSpiral'
+  | 'lyreCrown'
+  | 'helixTwist'
+  | 'royalCrescent';
+
 export interface AnimalNode {
   id: string;
   name: string;
@@ -115,6 +129,7 @@ export interface AnimalNode {
   scale: Vec3;
   taper: number;
   bend: number;
+  hornStyle?: HornStyle;
   antlerStyle?: 'ironStag' | 'crystalStag';
   placer: PlacerConfig;
   patternParams?: PatternParams;

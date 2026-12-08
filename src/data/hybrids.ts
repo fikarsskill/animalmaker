@@ -1,4 +1,4 @@
-import type { AnimalNode, FurParams, Vec3 } from '../types/animal';
+import type { AnimalNode, FurParams, HornStyle, Vec3 } from '../types/animal';
 
 export type YakHybridTierId =
   | 'tier1'
@@ -38,6 +38,32 @@ export type LonghornHybridTierId =
   | 't4-sunset'
   | 't5-iron-stag'
   | 't5-crystal-stag';
+
+export type HighlandHybridTierId =
+  | 'tier1'
+  | 't2-oreo'
+  | 't2-longhorn'
+  | 't2-honey'
+  | 't2-silver'
+  | 't3-ember'
+  | 't3-caramel'
+  | 't4-shogun-chestnut'
+  | 't4-cotton-princess'
+  | 't5-golden-lion'
+  | 't5-sakura-cloud';
+
+export type BrahmanHybridTierId =
+  | 'tier1'
+  | 't2-caramel'
+  | 't2-belt'
+  | 't2-copper'
+  | 't2-silver'
+  | 't3-tiger'
+  | 't3-snow'
+  | 't4-shogun-bronze'
+  | 't4-lotus'
+  | 't5-indigo-lyre'
+  | 't5-jade-kudu';
 
 export interface AnimalHybridMeta {
   id: string;
@@ -321,10 +347,194 @@ export const LONGHORN_HYBRID_TIERS: AnimalHybridMeta[] = [
   },
 ];
 
+export const HIGHLAND_HYBRID_TIERS: AnimalHybridMeta[] = [
+  {
+    id: 'tier1',
+    tier: 1,
+    label: 'Tier 1 · Highland Tembaga (Dasar)',
+    recipeLabel: 'Sapi Highland Berbulu Dasar',
+    shortSlug: 't1_highland_dasar',
+    treeName: 'Sapi Highland Berbulu',
+  },
+  {
+    id: 't2-oreo',
+    tier: 2,
+    label: 'Tier 2 · Highland Sabuk Oreo',
+    recipeLabel: 'Highland × Belted Galloway',
+    shortSlug: 't2_highland_sabuk_oreo',
+    treeName: 'Highland Sabuk Oreo',
+  },
+  {
+    id: 't2-longhorn',
+    tier: 2,
+    label: 'Tier 2 · Highland Tanduk Sabit',
+    recipeLabel: 'Highland × Texas Longhorn',
+    shortSlug: 't2_highland_tanduk_sabit',
+    treeName: 'Highland Tanduk Sabit',
+  },
+  {
+    id: 't2-honey',
+    tier: 2,
+    label: 'Tier 2 · Highland Pirang Madu',
+    recipeLabel: 'Highland × Jersey',
+    shortSlug: 't2_highland_pirang_madu',
+    treeName: 'Highland Pirang Madu',
+  },
+  {
+    id: 't2-silver',
+    tier: 2,
+    label: 'Tier 2 · Highland Punuk Perak',
+    recipeLabel: 'Highland × Brahman',
+    shortSlug: 't2_highland_punuk_perak',
+    treeName: 'Highland Punuk Perak',
+  },
+  {
+    id: 't3-ember',
+    tier: 3,
+    label: 'Tier 3 · Highland Bara Skotlandia',
+    recipeLabel: 'Quest T2 · Tanduk Sabit × Wagyu',
+    shortSlug: 't3_highland_bara_skotlandia',
+    treeName: 'Highland Bara Skotlandia',
+  },
+  {
+    id: 't3-caramel',
+    tier: 3,
+    label: 'Tier 3 · Highland Karamel Salju',
+    recipeLabel: 'Quest T2 · Pirang Madu × Hereford',
+    shortSlug: 't3_highland_karamel_salju',
+    treeName: 'Highland Karamel Salju',
+  },
+  {
+    id: 't4-shogun-chestnut',
+    tier: 4,
+    label: 'Tier 4 · Highland Shogun Kastanye',
+    recipeLabel: 'Quest T3 · Bara Skotlandia × Yak',
+    shortSlug: 't4_highland_shogun_kastanye',
+    treeName: 'Highland Shogun Kastanye',
+  },
+  {
+    id: 't4-cotton-princess',
+    tier: 4,
+    label: 'Tier 4 · Highland Putri Kapas',
+    recipeLabel: 'Quest T3 · Karamel Salju × Brahman',
+    shortSlug: 't4_highland_putri_kapas',
+    treeName: 'Highland Putri Kapas',
+  },
+  {
+    id: 't5-golden-lion',
+    tier: 5,
+    label: 'Tier 5 · Highland Maharaja Singa Emas',
+    recipeLabel: 'Quest T4 Apex · Shogun Kastanye',
+    shortSlug: 't5_highland_maharaja_singa_emas',
+    treeName: 'Highland Maharaja Singa Emas',
+  },
+  {
+    id: 't5-sakura-cloud',
+    tier: 5,
+    label: 'Tier 5 · Highland Maharaja Awan Sakura',
+    recipeLabel: 'Quest T4 Apex · Putri Kapas',
+    shortSlug: 't5_highland_maharaja_awan_sakura',
+    treeName: 'Highland Maharaja Awan Sakura',
+  },
+];
+
+export const BRAHMAN_HYBRID_TIERS: AnimalHybridMeta[] = [
+  {
+    id: 'tier1',
+    tier: 1,
+    label: 'Tier 1 · Brahman Chubby (Dasar)',
+    recipeLabel: 'Sapi Brahman Chubby Dasar',
+    shortSlug: 't1_brahman_dasar',
+    treeName: 'Sapi Brahman Chubby',
+  },
+  {
+    id: 't2-caramel',
+    tier: 2,
+    label: 'Tier 2 · Brahman Karamel Susu',
+    recipeLabel: 'Brahman × Jersey',
+    shortSlug: 't2_brahman_karamel',
+    treeName: 'Brahman Karamel Susu',
+  },
+  {
+    id: 't2-belt',
+    tier: 2,
+    label: 'Tier 2 · Brahman Sabuk Arang',
+    recipeLabel: 'Brahman × Belted Galloway',
+    shortSlug: 't2_brahman_sabuk',
+    treeName: 'Brahman Sabuk Arang',
+  },
+  {
+    id: 't2-copper',
+    tier: 2,
+    label: 'Tier 2 · Brahman Tembaga Merah',
+    recipeLabel: 'Brahman × Limousin',
+    shortSlug: 't2_brahman_tembaga',
+    treeName: 'Brahman Tembaga Merah',
+  },
+  {
+    id: 't2-silver',
+    tier: 2,
+    label: 'Tier 2 · Brahman Mutiara Perak',
+    recipeLabel: 'Brahman × Holstein',
+    shortSlug: 't2_brahman_mutiara',
+    treeName: 'Brahman Mutiara Perak',
+  },
+  {
+    id: 't3-tiger',
+    tier: 3,
+    label: 'Tier 3 · Brahman Panglima Kasta',
+    recipeLabel: 'Quest T2 · Karamel Susu × Texas Longhorn',
+    shortSlug: 't3_brahman_panglima',
+    treeName: 'Brahman Panglima Kasta',
+  },
+  {
+    id: 't3-snow',
+    tier: 3,
+    label: 'Tier 3 · Brahman Salju Suci',
+    recipeLabel: 'Quest T2 · Mutiara Perak × Hereford',
+    shortSlug: 't3_brahman_salju',
+    treeName: 'Brahman Salju Suci',
+  },
+  {
+    id: 't4-shogun-bronze',
+    tier: 4,
+    label: 'Tier 4 · Brahman Shogun Perunggu',
+    recipeLabel: 'Quest T3 · Panglima Kasta × Wagyu',
+    shortSlug: 't4_brahman_shogun',
+    treeName: 'Brahman Shogun Perunggu',
+  },
+  {
+    id: 't4-lotus',
+    tier: 4,
+    label: 'Tier 4 · Brahman Dewi Teratai',
+    recipeLabel: 'Quest T3 · Salju Suci × Highland',
+    shortSlug: 't4_brahman_teratai',
+    treeName: 'Brahman Dewi Teratai',
+  },
+  {
+    id: 't5-indigo-lyre',
+    tier: 5,
+    label: 'Tier 5 · Brahman Maharaja Nila Emas',
+    recipeLabel: 'Quest T4 Apex · Shogun Perunggu',
+    shortSlug: 't5_brahman_maharaja_nila',
+    treeName: 'Brahman Maharaja Nila Emas',
+  },
+  {
+    id: 't5-jade-kudu',
+    tier: 5,
+    label: 'Tier 5 · Brahman Maharaja Giok Suci',
+    recipeLabel: 'Quest T4 Apex · Dewi Teratai',
+    shortSlug: 't5_brahman_maharaja_giok',
+    treeName: 'Brahman Maharaja Giok Suci',
+  },
+];
+
 export function getHybridTiersForPreset(presetId: string): AnimalHybridMeta[] {
   if (presetId === 'sapi-yak') return YAK_HYBRID_TIERS;
   if (presetId === 'sapi-coklat-holstein') return HOLSTEIN_HYBRID_TIERS;
   if (presetId === 'sapi-texas-longhorn') return LONGHORN_HYBRID_TIERS;
+  if (presetId === 'sapi-highland-berbulu') return HIGHLAND_HYBRID_TIERS;
+  if (presetId === 'sapi-brahman-chubby') return BRAHMAN_HYBRID_TIERS;
   return [];
 }
 
@@ -332,7 +542,9 @@ export function getDefaultHybridForPreset(presetId: string): string {
   if (
     presetId === 'sapi-yak' ||
     presetId === 'sapi-coklat-holstein' ||
-    presetId === 'sapi-texas-longhorn'
+    presetId === 'sapi-texas-longhorn' ||
+    presetId === 'sapi-highland-berbulu' ||
+    presetId === 'sapi-brahman-chubby'
   ) {
     return 'tier1';
   }
@@ -1713,6 +1925,14 @@ interface LonghornHybridSpec {
     scale: Vec3;
     color: string;
   };
+  chestFur?: {
+    color: string;
+    length?: number;
+    bibLength?: number;
+    tipLightness?: number;
+    swayAmount?: number;
+    roughness?: number;
+  };
   ears?: {
     position?: Vec3;
     rotation?: Vec3;
@@ -1994,11 +2214,13 @@ const LONGHORN_SPECS: Record<Exclude<LonghornHybridTierId, 'tier1'>, LonghornHyb
       scale: [0.43, 0.3, 0.25],
       color: '#191A20',
     },
-    dewlap: {
-      position: [0, 0.01, 0.6],
-      rotation: [-20, 0, 0],
-      scale: [0.12, 0.055, 0.34],
-      color: '#2B252B',
+    chestFur: {
+      color: '#8F2D18',
+      length: 0.24,
+      bibLength: 1.04,
+      tipLightness: 0.36,
+      swayAmount: 0.34,
+      roughness: 0.84,
     },
     ears: { color: '#2B2930' },
     horns: {
@@ -2109,11 +2331,13 @@ const LONGHORN_SPECS: Record<Exclude<LonghornHybridTierId, 'tier1'>, LonghornHyb
       scale: [0.44, 0.31, 0.26],
       color: '#1B1C22',
     },
-    dewlap: {
-      position: [0, 0.01, 0.61],
-      rotation: [-20, 0, 0],
-      scale: [0.12, 0.055, 0.35],
-      color: '#5E2718',
+    chestFur: {
+      color: '#D4963B',
+      length: 0.26,
+      bibLength: 1.58,
+      tipLightness: 0.42,
+      swayAmount: 0.38,
+      roughness: 0.82,
     },
     ears: {
       position: [0.405, 0.11, -0.01],
@@ -2172,11 +2396,13 @@ const LONGHORN_SPECS: Record<Exclude<LonghornHybridTierId, 'tier1'>, LonghornHyb
       scale: [0.44, 0.31, 0.26],
       color: '#F7FBFF',
     },
-    dewlap: {
-      position: [0, 0.01, 0.61],
-      rotation: [-20, 0, 0],
-      scale: [0.12, 0.055, 0.35],
-      color: '#8CB2DB',
+    chestFur: {
+      color: '#EBF4FF',
+      length: 0.26,
+      bibLength: 1.58,
+      tipLightness: 0.34,
+      swayAmount: 0.38,
+      roughness: 0.82,
     },
     ears: {
       position: [0.405, 0.11, -0.01],
@@ -2260,6 +2486,83 @@ function makeStripesNode(s: NonNullable<LonghornHybridSpec['stripes']>): AnimalN
       anchorNormal: [0, 1, 0],
     },
     children: [],
+  };
+}
+
+function makeChestFurNode(cf: NonNullable<LonghornHybridSpec['chestFur']>): AnimalNode {
+  const rough = cf.roughness ?? 0.84;
+  return {
+    id: 'fur-coat',
+    name: 'Bulu Dada (Surai V)',
+    role: 'fur',
+    shape: 'furCoat',
+    op: 'union',
+    enabled: true,
+    mirrorX: false,
+    blend: 0,
+    color: cf.color,
+    roughness: rough,
+    position: [0, 0, 0],
+    rotation: [0, 0, 0],
+    scale: [1, 1, 1],
+    taper: 0,
+    bend: 0,
+    furParams: {
+      length: cf.length ?? 0.24,
+      gravity: 0.84,
+      bangsLength: 1.0,
+      skirtLength: 1.55,
+      bibLength: cf.bibLength ?? 1.2,
+      tipLightness: cf.tipLightness ?? 0.36,
+      swayAmount: cf.swayAmount ?? 0.36,
+      underbellyFur: false,
+      bibColor: cf.color,
+    },
+    placer: {
+      enabled: false,
+      alignToNormal: false,
+      normalOffset: 0,
+      anchorNormal: [0, 1, 0],
+    },
+    children: [
+      {
+        id: 'fur-dada-tengah',
+        name: 'Surai Dada V',
+        role: 'furStroke',
+        shape: 'furStroke',
+        op: 'union',
+        enabled: true,
+        mirrorX: false,
+        blend: 0,
+        color: cf.color,
+        roughness: rough,
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+        taper: 0,
+        bend: 0,
+        placer: {
+          enabled: false,
+          alignToNormal: false,
+          normalOffset: 0,
+          anchorNormal: [0, 1, 0],
+        },
+        furStrokeParams: {
+          zone: 'neck',
+          anchorOffset: [0, -0.08, 0.22],
+          rayDir: [0.0, -0.48, 0.88],
+          sweepDir: [0.0, -0.92, 0.36],
+          endSweepDir: [0.0, -0.98, -0.14],
+          length: 1.56,
+          width: 1.22,
+          thickness: 0.98,
+          curve: 0.0,
+          layerLift: 0.01,
+          forks: 4,
+        },
+        children: [],
+      },
+    ],
   };
 }
 
@@ -2382,10 +2685,13 @@ function applyLonghornHybrid(baseTree: AnimalNode, hybridId: string): AnimalNode
     }
 
     if (node.id === 'body') {
-      const clean = children.filter((c) => c.id !== 'zebu-hump' && c.id !== 'dewlap');
+      const clean = children.filter(
+        (c) => c.id !== 'zebu-hump' && c.id !== 'dewlap' && c.id !== 'fur-coat'
+      );
       const extras: AnimalNode[] = [];
       if (spec.hump) extras.push(makeHumpNode(spec.hump, spec.baseColor));
       if (spec.dewlap) extras.push(makeDewlapNode(spec.dewlap));
+      if (spec.chestFur) extras.push(makeChestFurNode(spec.chestFur));
       if (extras.length > 0) {
         const idx = clean.findIndex((c) => c.id === 'patterns-folder');
         if (idx >= 0) {
@@ -2393,6 +2699,1285 @@ function applyLonghornHybrid(baseTree: AnimalNode, hybridId: string): AnimalNode
         } else {
           clean.unshift(...extras);
         }
+      }
+      children = clean;
+    }
+
+    return {
+      ...next,
+      children,
+    };
+  };
+
+  return transformNode(baseTree);
+}
+
+interface HighlandHybridSpec {
+  treeName: string;
+  coatColor: string;
+  furRoughness?: number;
+  bangsColor: string;
+  bibColor: string;
+  headFurColor?: string;
+  skirtColor?: string;
+  legColor?: string;
+  snoutColor: string;
+  smileColor?: string;
+  tailColor: string;
+  hoofColor?: string;
+  bellColor?: string;
+  bellRoughness?: number;
+  bellScale?: Vec3;
+  eyeScale?: Vec3;
+  bodyScale?: Vec3;
+  neckScale?: Vec3;
+  hump?: {
+    position: Vec3;
+    rotation: Vec3;
+    scale: Vec3;
+    color?: string;
+  };
+  furOverrides?: Partial<FurParams>;
+  horns: {
+    position: Vec3;
+    rotation: Vec3;
+    scale: Vec3;
+    taper: number;
+    bend: number;
+    color: string;
+    roughness?: number;
+    alignToNormal?: boolean;
+    anchorNormal?: Vec3;
+    hornStyle?: HornStyle;
+  };
+  crownHorns?: {
+    position: Vec3;
+    rotation: Vec3;
+    scale: Vec3;
+    taper: number;
+    bend: number;
+    color: string;
+    roughness?: number;
+  };
+  ears?: {
+    position?: Vec3;
+    rotation?: Vec3;
+    scale?: Vec3;
+    bend?: number;
+    color?: string;
+    alignToNormal?: boolean;
+    anchorNormal?: Vec3;
+  };
+  spots?: SpotSpec[];
+  stripes?: {
+    color: string;
+    frequency: number;
+    contrast: number;
+    angle: number;
+  };
+}
+
+const HIGHLAND_SPECS: Record<Exclude<HighlandHybridTierId, 'tier1'>, HighlandHybridSpec> = {
+  't2-oreo': {
+    treeName: 'Highland Sabuk Oreo',
+    coatColor: '#1E2026',
+    furRoughness: 0.86,
+    bangsColor: '#2E313A',
+    bibColor: '#F6F4EE',
+    snoutColor: '#56535B',
+    tailColor: '#18191F',
+    hoofColor: '#17171B',
+    bellColor: '#DDE5EF',
+    bellRoughness: 0.22,
+    furOverrides: {
+      length: 0.24,
+      bangsLength: 1.62,
+      bangsStyle: 'fluffy',
+      skirtLength: 1.56,
+      bibStyle: 'u',
+      bibLength: 1.0,
+      tipLightness: 0.28,
+    },
+    horns: {
+      position: [0.23, 0.36, -0.01],
+      rotation: [8, 0, -22],
+      scale: [0.036, 0.088, 0.036],
+      taper: 0.34,
+      bend: -0.26,
+      color: '#DCD6CD',
+      roughness: 0.44,
+      alignToNormal: true,
+      anchorNormal: [0.56, 0.82, -0.04],
+    },
+    ears: { color: '#1E2026' },
+    spots: [
+      {
+        id: 'spot-belt',
+        name: 'Sabuk Salju Oreo (360°)',
+        position: [0, 0, 0.02],
+        scale: [2.4, 2.4, 0.28],
+        color: '#F6F4EE',
+        softness: 0.045,
+      },
+    ],
+  },
+  't2-longhorn': {
+    treeName: 'Highland Tanduk Sabit',
+    coatColor: '#75331E',
+    furRoughness: 0.84,
+    bangsColor: '#A8522E',
+    bibColor: '#F3E3CD',
+    snoutColor: '#CFA28C',
+    tailColor: '#542112',
+    hoofColor: '#2D1D17',
+    bodyScale: [0.46, 0.4, 0.72],
+    furOverrides: {
+      length: 0.245,
+      bangsLength: 1.66,
+      bangsStyle: 'fluffy',
+      skirtLength: 1.6,
+      bibStyle: 'u',
+      bibLength: 1.04,
+      tipLightness: 0.32,
+    },
+    horns: {
+      position: [0.26, 0.3, -0.02],
+      rotation: [8, 0, -82],
+      scale: [0.056, 0.35, 0.056],
+      taper: 0.65,
+      bend: 0.5,
+      color: '#EBDAC2',
+      roughness: 0.36,
+      alignToNormal: false,
+    },
+    ears: { color: '#75331E' },
+  },
+  't2-honey': {
+    treeName: 'Highland Pirang Madu',
+    coatColor: '#DDA052',
+    furRoughness: 0.86,
+    bangsColor: '#F4CA7B',
+    bibColor: '#FAF3E6',
+    snoutColor: '#F5C4B4',
+    smileColor: '#B56352',
+    tailColor: '#C48136',
+    hoofColor: '#69452B',
+    bellColor: '#F5B547',
+    bellRoughness: 0.22,
+    eyeScale: [0.074, 0.066, 0.074],
+    furOverrides: {
+      length: 0.24,
+      bangsLength: 1.68,
+      bangsStyle: 'fluffy',
+      skirtLength: 1.56,
+      bibStyle: 'u',
+      bibLength: 1.02,
+      tipLightness: 0.34,
+    },
+    horns: {
+      position: [0.24, 0.35, -0.02],
+      rotation: [6, 0, -28],
+      scale: [0.042, 0.125, 0.042],
+      taper: 0.18,
+      bend: -0.42,
+      color: '#EADAC2',
+      roughness: 0.4,
+      alignToNormal: true,
+      anchorNormal: [0.56, 0.82, -0.04],
+    },
+    ears: { color: '#D49144' },
+  },
+  't2-silver': {
+    treeName: 'Highland Punuk Perak',
+    coatColor: '#B9BDC4',
+    furRoughness: 0.82,
+    bangsColor: '#D6DAE0',
+    bibColor: '#F7F9FC',
+    skirtColor: '#A6ACB5',
+    snoutColor: '#9A969B',
+    tailColor: '#989CA6',
+    hoofColor: '#484952',
+    bellColor: '#DCE5F0',
+    bellRoughness: 0.2,
+    hump: {
+      position: [0, 0.42, 0.14],
+      rotation: [-14, 0, 0],
+      scale: [0.41, 0.28, 0.25],
+      color: '#B9BDC4',
+    },
+    furOverrides: {
+      length: 0.245,
+      bangsLength: 1.64,
+      bangsStyle: 'fluffy',
+      skirtLength: 1.6,
+      bibStyle: 'u',
+      bibLength: 1.05,
+      tipLightness: 0.28,
+    },
+    horns: {
+      position: [0.24, 0.32, -0.01],
+      rotation: [10, 0, -56],
+      scale: [0.048, 0.19, 0.048],
+      taper: 0.4,
+      bend: 0.38,
+      color: '#E2DDD5',
+      roughness: 0.38,
+      alignToNormal: false,
+    },
+    ears: {
+      position: [0.405, 0.11, 0.01],
+      rotation: [10, 0, -84],
+      scale: [0.115, 0.25, 0.115],
+      bend: 0.28,
+      color: '#AEB3BC',
+      alignToNormal: true,
+      anchorNormal: [0.95, 0.24, 0.04],
+    },
+  },
+  't3-ember': {
+    treeName: 'Highland Bara Skotlandia',
+    coatColor: '#7A2318',
+    furRoughness: 0.8,
+    bangsColor: '#B54A26',
+    bibColor: '#F2DEC2',
+    skirtColor: '#5C1912',
+    legColor: '#3B1412',
+    snoutColor: '#9E6F62',
+    tailColor: '#4D1610',
+    hoofColor: '#221614',
+    bellColor: '#EDA938',
+    bellRoughness: 0.2,
+    bodyScale: [0.47, 0.41, 0.73],
+    neckScale: [0.28, 0.17, 0.28],
+    furOverrides: {
+      length: 0.255,
+      bangsLength: 1.68,
+      bangsStyle: 'fluffy',
+      skirtLength: 1.68,
+      bibStyle: 'u',
+      bibLength: 1.15,
+      tipLightness: 0.36,
+    },
+    stripes: {
+      color: '#211412',
+      frequency: 7.5,
+      contrast: 0.78,
+      angle: 18,
+    },
+    horns: {
+      position: [0.25, 0.31, 0],
+      rotation: [22, 0, -58],
+      scale: [0.062, 0.31, 0.062],
+      taper: 0.58,
+      bend: 0.56,
+      color: '#E2D2B5',
+      roughness: 0.32,
+      alignToNormal: false,
+    },
+    ears: { color: '#6E1E14' },
+  },
+  't3-caramel': {
+    treeName: 'Highland Karamel Salju',
+    coatColor: '#B86A35',
+    furRoughness: 0.84,
+    bangsColor: '#FBF9F4',
+    headFurColor: '#FBF9F4',
+    bibColor: '#FCF9F2',
+    snoutColor: '#F3C7BB',
+    smileColor: '#A8584B',
+    tailColor: '#F7F3EA',
+    hoofColor: '#69452B',
+    bellColor: '#F2C142',
+    bellRoughness: 0.2,
+    eyeScale: [0.072, 0.064, 0.072],
+    furOverrides: {
+      length: 0.25,
+      bangsLength: 1.68,
+      bangsStyle: 'fluffy',
+      skirtLength: 1.64,
+      bibStyle: 'u',
+      bibLength: 1.12,
+      tipLightness: 0.32,
+    },
+    horns: {
+      position: [0.24, 0.34, -0.01],
+      rotation: [8, 0, -48],
+      scale: [0.048, 0.18, 0.048],
+      taper: 0.36,
+      bend: -0.46,
+      color: '#F4ECDC',
+      roughness: 0.32,
+      alignToNormal: false,
+    },
+    ears: { color: '#B86A35' },
+  },
+  't4-shogun-chestnut': {
+    treeName: 'Highland Shogun Kastanye',
+    coatColor: '#1E1B1E',
+    furRoughness: 0.68,
+    bangsColor: '#C46833',
+    bibColor: '#E5A852',
+    skirtColor: '#3A1F1B',
+    legColor: '#1B181B',
+    snoutColor: '#5B4C4A',
+    tailColor: '#B55726',
+    hoofColor: '#231917',
+    bellColor: '#D6DFEB',
+    bellRoughness: 0.18,
+    bodyScale: [0.48, 0.41, 0.73],
+    neckScale: [0.29, 0.18, 0.29],
+    hump: {
+      position: [0, 0.43, 0.14],
+      rotation: [-15, 0, 0],
+      scale: [0.43, 0.29, 0.25],
+      color: '#1E1B1E',
+    },
+    furOverrides: {
+      length: 0.265,
+      bangsLength: 1.7,
+      bangsStyle: 'fluffy',
+      skirtLength: 1.78,
+      bibStyle: 'u',
+      bibLength: 1.38,
+      tipLightness: 0.38,
+    },
+    stripes: {
+      color: '#9C401E',
+      frequency: 7,
+      contrast: 0.68,
+      angle: 18,
+    },
+    horns: {
+      position: [0.26, 0.3, 0.01],
+      rotation: [28, 0, -48],
+      scale: [0.064, 0.34, 0.064],
+      taper: 0.62,
+      bend: 0.64,
+      color: '#E5D8C1',
+      roughness: 0.28,
+      alignToNormal: false,
+    },
+    ears: { color: '#241F22' },
+  },
+  't4-cotton-princess': {
+    treeName: 'Highland Putri Kapas',
+    coatColor: '#FAF6F4',
+    furRoughness: 0.74,
+    bangsColor: '#F5D5B8',
+    bibColor: '#FFFFFF',
+    skirtColor: '#F2E5DF',
+    legColor: '#EFE4DF',
+    snoutColor: '#F4C5BA',
+    smileColor: '#B5635D',
+    tailColor: '#F2D2B8',
+    hoofColor: '#916D5E',
+    bellColor: '#FFD970',
+    bellRoughness: 0.16,
+    eyeScale: [0.072, 0.064, 0.072],
+    hump: {
+      position: [0, 0.42, 0.13],
+      rotation: [-14, 0, 0],
+      scale: [0.41, 0.28, 0.24],
+      color: '#FAF6F4',
+    },
+    furOverrides: {
+      length: 0.26,
+      bangsLength: 1.68,
+      bangsStyle: 'fluffy',
+      skirtLength: 1.76,
+      bibStyle: 'u',
+      bibLength: 1.38,
+      tipLightness: 0.3,
+    },
+    horns: {
+      position: [0.25, 0.32, -0.01],
+      rotation: [12, 0, -60],
+      scale: [0.052, 0.24, 0.052],
+      taper: 0.5,
+      bend: 0.48,
+      color: '#F5ECDA',
+      roughness: 0.24,
+      alignToNormal: false,
+    },
+    ears: {
+      position: [0.405, 0.11, 0.01],
+      rotation: [10, 0, -82],
+      scale: [0.115, 0.24, 0.115],
+      bend: 0.26,
+      color: '#F2C6B8',
+      alignToNormal: true,
+      anchorNormal: [0.95, 0.24, 0.04],
+    },
+  },
+  't5-golden-lion': {
+    treeName: 'Highland Maharaja Singa Emas',
+    coatColor: '#6E1B1A',
+    furRoughness: 0.66,
+    bangsColor: '#F4D378',
+    bibColor: '#F9E6B3',
+    skirtColor: '#D4963B',
+    legColor: '#4D1517',
+    snoutColor: '#D9A78E',
+    tailColor: '#F4D378',
+    hoofColor: '#9A752A',
+    bellColor: '#FFE058',
+    bellRoughness: 0.14,
+    bellScale: [0.34, 0.34, 0.34],
+    bodyScale: [0.49, 0.42, 0.72],
+    neckScale: [0.29, 0.19, 0.29],
+    hump: {
+      position: [0, 0.44, 0.14],
+      rotation: [-15, 0, 0],
+      scale: [0.44, 0.31, 0.26],
+      color: '#6E1B1A',
+    },
+    furOverrides: {
+      length: 0.27,
+      bangsLength: 1.72,
+      bangsStyle: 'fluffy',
+      skirtLength: 1.88,
+      bibStyle: 'u',
+      bibLength: 1.95,
+      tipLightness: 0.42,
+    },
+    stripes: {
+      color: '#E5AA42',
+      frequency: 6.5,
+      contrast: 0.56,
+      angle: 18,
+    },
+    spots: [
+      {
+        id: 'spot-royal-mantle',
+        name: 'Jubah Emas Bahu & Punuk',
+        position: [0, 0.34, 0.02],
+        scale: [0.44, 0.28, 0.54],
+        color: '#DF9F3E',
+        softness: 0.14,
+      },
+    ],
+    horns: {
+      position: [0.26, 0.3, 0.01],
+      rotation: [18, 0, -68],
+      scale: [0.068, 0.36, 0.068],
+      taper: 0.64,
+      bend: 0.66,
+      color: '#F5E4AE',
+      roughness: 0.24,
+      alignToNormal: false,
+      hornStyle: 'ramSpiral',
+    },
+    ears: {
+      position: [0.405, 0.11, 0.01],
+      rotation: [10, 0, -80],
+      scale: [0.11, 0.22, 0.11],
+      bend: 0.24,
+      color: '#8C2A24',
+      alignToNormal: true,
+      anchorNormal: [0.95, 0.24, 0.04],
+    },
+  },
+  't5-sakura-cloud': {
+    treeName: 'Highland Maharaja Awan Sakura',
+    coatColor: '#FBF6F8',
+    furRoughness: 0.68,
+    bangsColor: '#F4AFC0',
+    bibColor: '#FFFFFF',
+    skirtColor: '#F5CFD9',
+    legColor: '#F2D7DF',
+    snoutColor: '#F5B9C6',
+    smileColor: '#BD6278',
+    tailColor: '#F09FB4',
+    hoofColor: '#A67B6E',
+    bellColor: '#FFD3C4',
+    bellRoughness: 0.14,
+    bellScale: [0.34, 0.34, 0.34],
+    bodyScale: [0.49, 0.42, 0.72],
+    neckScale: [0.29, 0.19, 0.29],
+    hump: {
+      position: [0, 0.44, 0.14],
+      rotation: [-15, 0, 0],
+      scale: [0.44, 0.31, 0.26],
+      color: '#FBF6F8',
+    },
+    furOverrides: {
+      length: 0.27,
+      bangsLength: 1.72,
+      bangsStyle: 'fluffy',
+      skirtLength: 1.88,
+      bibStyle: 'u',
+      bibLength: 1.95,
+      tipLightness: 0.34,
+    },
+    spots: [
+      {
+        id: 'spot-royal-mantle',
+        name: 'Jubah Sakura Bahu & Punuk',
+        position: [0, 0.34, 0.02],
+        scale: [0.44, 0.28, 0.54],
+        color: '#F5C4D1',
+        softness: 0.14,
+      },
+    ],
+    horns: {
+      position: [0.25, 0.31, 0.01],
+      rotation: [12, 0, -56],
+      scale: [0.064, 0.36, 0.064],
+      taper: 0.64,
+      bend: 0.66,
+      color: '#FFF4F6',
+      roughness: 0.2,
+      alignToNormal: false,
+      hornStyle: 'royalCrescent',
+    },
+    ears: {
+      position: [0.405, 0.11, 0.01],
+      rotation: [10, 0, -82],
+      scale: [0.11, 0.23, 0.11],
+      bend: 0.24,
+      color: '#F2B8C6',
+      alignToNormal: true,
+      anchorNormal: [0.95, 0.24, 0.04],
+    },
+  },
+};
+
+function applyHighlandHybrid(baseTree: AnimalNode, hybridId: string): AnimalNode {
+  const spec = HIGHLAND_SPECS[hybridId as Exclude<HighlandHybridTierId, 'tier1'>];
+  if (!spec) return baseTree;
+
+  const transformNode = (node: AnimalNode): AnimalNode => {
+    let next: AnimalNode = { ...node };
+
+    if (node.id === 'root') {
+      next.name = spec.treeName;
+      next.color = spec.coatColor;
+    } else if (node.id === 'body') {
+      next.color = spec.coatColor;
+      if (spec.bodyScale) next.scale = [...spec.bodyScale];
+    } else if (node.id === 'legs-front' || node.id === 'legs-back') {
+      next.color = spec.legColor ?? spec.coatColor;
+    } else if (node.id === 'hoof-front' || node.id === 'hoof-back') {
+      if (spec.hoofColor) next.color = spec.hoofColor;
+    } else if (node.id === 'tail') {
+      next.color = spec.tailColor;
+    } else if (node.id === 'neck') {
+      next.color = spec.coatColor;
+      if (spec.neckScale) next.scale = [...spec.neckScale];
+    } else if (node.id === 'neck-bell') {
+      if (spec.bellColor) next.color = spec.bellColor;
+      if (spec.bellRoughness !== undefined) next.roughness = spec.bellRoughness;
+      if (spec.bellScale) next.scale = [...spec.bellScale];
+    } else if (node.id === 'head') {
+      next.color = spec.headFurColor ?? spec.coatColor;
+    } else if (node.id === 'snout') {
+      next.color = spec.snoutColor;
+    } else if (node.id === 'smile' && spec.smileColor) {
+      next.color = spec.smileColor;
+    } else if (node.id === 'eyes' && spec.eyeScale) {
+      next.scale = [...spec.eyeScale];
+    } else if (node.id === 'ears' && spec.ears) {
+      if (spec.ears.position) next.position = [...spec.ears.position];
+      if (spec.ears.rotation) next.rotation = [...spec.ears.rotation];
+      if (spec.ears.scale) next.scale = [...spec.ears.scale];
+      if (spec.ears.bend !== undefined) next.bend = spec.ears.bend;
+      if (spec.ears.color) next.color = spec.ears.color;
+      if (
+        spec.ears.alignToNormal !== undefined ||
+        spec.ears.anchorNormal !== undefined
+      ) {
+        next.placer = {
+          ...next.placer,
+          alignToNormal: spec.ears.alignToNormal ?? next.placer.alignToNormal,
+          anchorNormal: spec.ears.anchorNormal
+            ? [...spec.ears.anchorNormal]
+            : [...next.placer.anchorNormal],
+        };
+      }
+    } else if (node.id === 'horns') {
+      next.position = [...spec.horns.position];
+      next.rotation = [...spec.horns.rotation];
+      next.scale = [...spec.horns.scale];
+      next.taper = spec.horns.taper;
+      next.bend = spec.horns.bend;
+      next.color = spec.horns.color;
+      if (spec.horns.roughness !== undefined) {
+        next.roughness = spec.horns.roughness;
+      }
+      if (spec.horns.hornStyle && spec.horns.hornStyle !== 'default') {
+        next.hornStyle = spec.horns.hornStyle;
+      } else {
+        delete next.hornStyle;
+      }
+      next.placer = {
+        ...next.placer,
+        alignToNormal: spec.horns.alignToNormal ?? false,
+        anchorNormal: spec.horns.anchorNormal
+          ? [...spec.horns.anchorNormal]
+          : [...next.placer.anchorNormal],
+      };
+    } else if (node.role === 'fur') {
+      next.color = spec.coatColor;
+      if (spec.furRoughness !== undefined) {
+        next.roughness = spec.furRoughness;
+      }
+      const fp = node.furParams;
+      if (fp) {
+        next.furParams = {
+          ...fp,
+          ...(spec.furOverrides ?? {}),
+          bibColor: spec.bibColor,
+          headColor: spec.headFurColor,
+          skirtColor: spec.skirtColor,
+          legColor: spec.legColor,
+        };
+      }
+    } else if (node.id === 'fur-folder-jambul') {
+      next.color = spec.bangsColor;
+    } else if (node.id === 'fur-folder-kepala') {
+      next.color = spec.headFurColor ?? spec.coatColor;
+    } else if (node.id === 'fur-folder-rok') {
+      next.color = spec.skirtColor ?? spec.coatColor;
+    } else if (node.id === 'fur-folder-kaki') {
+      next.color = spec.legColor ?? spec.coatColor;
+    } else if (node.role === 'folder') {
+      next.color = spec.coatColor;
+    } else if (node.role === 'furStroke' && node.furStrokeParams) {
+      const zone = node.furStrokeParams.zone;
+      if (zone === 'bangs' || zone === 'crown') {
+        next.color = spec.bangsColor;
+      } else if (zone === 'head') {
+        next.color = spec.headFurColor ?? spec.coatColor;
+      } else if (zone === 'skirt') {
+        next.color = spec.skirtColor ?? spec.coatColor;
+      } else if (zone === 'legFront' || zone === 'legBack') {
+        next.color = spec.legColor ?? spec.coatColor;
+      } else {
+        next.color = spec.coatColor;
+      }
+    }
+
+    let children = next.children.map(transformNode);
+
+    if (node.id === 'head') {
+      const withoutCrown = children.filter((c) => c.id !== 'crown-horns');
+      children = spec.crownHorns
+        ? [...withoutCrown, makeCrownHornsNode(spec.crownHorns)]
+        : withoutCrown;
+    }
+
+    if (node.id === 'body') {
+      const clean = children.filter(
+        (c) => c.id !== 'zebu-hump' && c.id !== 'patterns-folder'
+      );
+      const extras: AnimalNode[] = [];
+      if ((spec.spots && spec.spots.length > 0) || spec.stripes) {
+        const patternFolder = makePatternFolderNode(spec.spots ?? []);
+        if (spec.stripes) {
+          patternFolder.children = [
+            ...patternFolder.children,
+            makeStripesNode(spec.stripes),
+          ];
+        }
+        extras.push(patternFolder);
+      }
+      if (spec.hump) {
+        extras.push(makeHumpNode(spec.hump, spec.coatColor));
+      }
+      if (extras.length > 0) {
+        clean.unshift(...extras);
+      }
+      children = clean;
+    }
+
+    return {
+      ...next,
+      children,
+    };
+  };
+
+  return transformNode(baseTree);
+}
+
+interface BrahmanHybridSpec {
+  treeName: string;
+  baseColor: string;
+  headColor?: string;
+  roughness?: number;
+  humpColor?: string;
+  humpScale?: Vec3;
+  dewlapColor?: string;
+  dewlapScale?: Vec3;
+  hideDewlap?: boolean;
+  snoutColor: string;
+  smileColor?: string;
+  hoofColor: string;
+  tailColor: string;
+  bodyScale?: Vec3;
+  eyeScale?: Vec3;
+  bell?: {
+    color: string;
+    roughness?: number;
+    scale?: Vec3;
+  };
+  spots?: SpotSpec[];
+  stripes?: {
+    color: string;
+    frequency: number;
+    contrast: number;
+    angle: number;
+  };
+  chestFur?: {
+    color: string;
+    length?: number;
+    bibLength?: number;
+    tipLightness?: number;
+    swayAmount?: number;
+    roughness?: number;
+  };
+  ears?: {
+    position?: Vec3;
+    rotation?: Vec3;
+    scale?: Vec3;
+    bend?: number;
+    color?: string;
+  };
+  horns: {
+    position: Vec3;
+    rotation: Vec3;
+    scale: Vec3;
+    taper: number;
+    bend: number;
+    color: string;
+    roughness?: number;
+    alignToNormal?: boolean;
+    anchorNormal?: Vec3;
+    hornStyle?: HornStyle;
+  };
+}
+
+const BRAHMAN_SPECS: Record<Exclude<BrahmanHybridTierId, 'tier1'>, BrahmanHybridSpec> = {
+  't2-caramel': {
+    treeName: 'Brahman Karamel Susu',
+    baseColor: '#C88B54',
+    roughness: 0.78,
+    humpColor: '#BA7C46',
+    dewlapColor: '#E5BC96',
+    snoutColor: '#564137',
+    smileColor: '#362721',
+    hoofColor: '#48342A',
+    tailColor: '#69422C',
+    eyeScale: [0.072, 0.06, 0.072],
+    bell: {
+      color: '#E29B4E',
+      roughness: 0.22,
+      scale: [0.29, 0.29, 0.29],
+    },
+    ears: { color: '#B57742' },
+    horns: {
+      position: [0.20, 0.35, -0.02],
+      rotation: [0, 0, 6],
+      scale: [0.042, 0.085, 0.042],
+      taper: 0.16,
+      bend: 0.24,
+      color: '#5C4436',
+      roughness: 0.44,
+      alignToNormal: true,
+      anchorNormal: [0.52, 0.85, -0.04],
+    },
+  },
+  't2-belt': {
+    treeName: 'Brahman Sabuk Arang',
+    baseColor: '#2B2D34',
+    roughness: 0.78,
+    humpColor: '#24262D',
+    humpScale: [0.40, 0.27, 0.24],
+    dewlapColor: '#3B3E47',
+    snoutColor: '#66636B',
+    smileColor: '#302D34',
+    hoofColor: '#1B1C21',
+    tailColor: '#202127',
+    bell: {
+      color: '#D6DFEB',
+      roughness: 0.2,
+      scale: [0.29, 0.29, 0.29],
+    },
+    spots: [
+      {
+        id: 'spot-belt',
+        name: 'Sabuk Putih Oreo (360°)',
+        position: [0, 0, 0.02],
+        scale: [2.4, 2.4, 0.28],
+        color: '#F6F4EE',
+        softness: 0.045,
+      },
+    ],
+    ears: { color: '#26282F' },
+    horns: {
+      position: [0.20, 0.35, -0.02],
+      rotation: [0, 0, 4],
+      scale: [0.042, 0.078, 0.042],
+      taper: 0.12,
+      bend: 0.22,
+      color: '#DFDCD5',
+      roughness: 0.42,
+      alignToNormal: true,
+      anchorNormal: [0.52, 0.85, -0.04],
+    },
+  },
+  't2-copper': {
+    treeName: 'Brahman Tembaga Merah',
+    baseColor: '#B54B27',
+    roughness: 0.74,
+    humpColor: '#A13D1C',
+    humpScale: [0.41, 0.28, 0.24],
+    dewlapColor: '#E8B87E',
+    snoutColor: '#E5AE96',
+    hoofColor: '#543222',
+    tailColor: '#7D2C16',
+    ears: { color: '#9E3D1E' },
+    horns: {
+      position: [0.22, 0.33, -0.01],
+      rotation: [10, 0, -48],
+      scale: [0.05, 0.18, 0.05],
+      taper: 0.44,
+      bend: 0.42,
+      color: '#EBD9C1',
+      roughness: 0.36,
+      alignToNormal: false,
+    },
+  },
+  't2-silver': {
+    treeName: 'Brahman Mutiara Perak',
+    baseColor: '#F3F5F8',
+    roughness: 0.76,
+    humpColor: '#F3F5F8',
+    dewlapColor: '#E8ECF2',
+    snoutColor: '#D6C4C2',
+    hoofColor: '#4F5763',
+    tailColor: '#758294',
+    bell: {
+      color: '#D8E3F0',
+      roughness: 0.2,
+      scale: [0.29, 0.29, 0.29],
+    },
+    spots: [
+      {
+        id: 'spot-1',
+        name: 'Totol Bahu Perak',
+        position: [0.35, 0.22, 0.20],
+        scale: [0.32, 0.28, 0.34],
+        color: '#7D8A9C',
+        softness: 0.06,
+      },
+      {
+        id: 'spot-2',
+        name: 'Totol Pinggul Perak',
+        position: [-0.36, 0.14, -0.22],
+        scale: [0.34, 0.3, 0.38],
+        color: '#6E7B8E',
+        softness: 0.06,
+      },
+      {
+        id: 'face-patch',
+        name: 'Bercak Wajah Perak',
+        position: [0.33, 0.04, 0.2],
+        scale: [0.16, 0.19, 0.18],
+        color: '#7D8A9C',
+        softness: 0.055,
+      },
+    ],
+    ears: { color: '#8A96A8' },
+    horns: {
+      position: [0.21, 0.34, -0.01],
+      rotation: [8, 0, -34],
+      scale: [0.046, 0.14, 0.046],
+      taper: 0.32,
+      bend: 0.34,
+      color: '#E4E0D8',
+      roughness: 0.38,
+      alignToNormal: false,
+    },
+  },
+  't3-tiger': {
+    treeName: 'Brahman Panglima Kasta',
+    baseColor: '#914624',
+    roughness: 0.72,
+    humpColor: '#7D391B',
+    humpScale: [0.43, 0.3, 0.25],
+    dewlapColor: '#D69956',
+    snoutColor: '#BA856E',
+    hoofColor: '#3B2318',
+    tailColor: '#4F1E0E',
+    bodyScale: [0.46, 0.42, 0.65],
+    bell: {
+      color: '#E3A642',
+      roughness: 0.2,
+      scale: [0.3, 0.3, 0.3],
+    },
+    stripes: {
+      color: '#24140F',
+      frequency: 7.5,
+      contrast: 0.8,
+      angle: 18,
+    },
+    ears: { color: '#6E3219' },
+    horns: {
+      position: [0.23, 0.32, -0.01],
+      rotation: [14, 0, -64],
+      scale: [0.056, 0.29, 0.056],
+      taper: 0.62,
+      bend: 0.54,
+      color: '#EAD8BE',
+      roughness: 0.3,
+      alignToNormal: false,
+    },
+  },
+  't3-snow': {
+    treeName: 'Brahman Salju Suci',
+    baseColor: '#8D9AA8',
+    headColor: '#FAF7F0',
+    roughness: 0.76,
+    humpColor: '#9BA8B6',
+    dewlapColor: '#F2ECE1',
+    snoutColor: '#F2C6BA',
+    hoofColor: '#4E5866',
+    tailColor: '#FAF7F0',
+    bell: {
+      color: '#E2ECF7',
+      roughness: 0.18,
+      scale: [0.3, 0.3, 0.3],
+    },
+    spots: [
+      {
+        id: 'spot-1',
+        name: 'Corak Awan Samping',
+        position: [0.38, 0.18, 0.08],
+        scale: [0.32, 0.28, 0.42],
+        color: '#FAF7F0',
+        softness: 0.08,
+        mirrorX: true,
+      },
+    ],
+    ears: { color: '#8390A0' },
+    horns: {
+      position: [0.22, 0.32, -0.01],
+      rotation: [10, 0, -52],
+      scale: [0.05, 0.22, 0.05],
+      taper: 0.48,
+      bend: 0.44,
+      color: '#F4ECDC',
+      roughness: 0.28,
+      alignToNormal: false,
+    },
+  },
+  't4-shogun-bronze': {
+    treeName: 'Brahman Shogun Perunggu',
+    baseColor: '#1E2027',
+    roughness: 0.64,
+    humpColor: '#181920',
+    humpScale: [0.44, 0.32, 0.26],
+    dewlapColor: '#A67A44',
+    dewlapScale: [0.12, 0.055, 0.35],
+    snoutColor: '#5B545A',
+    smileColor: '#2C2629',
+    hoofColor: '#9C762F',
+    tailColor: '#D49E48',
+    bodyScale: [0.47, 0.43, 0.66],
+    bell: {
+      color: '#F0C24B',
+      roughness: 0.18,
+      scale: [0.31, 0.31, 0.31],
+    },
+    stripes: {
+      color: '#C48C3C',
+      frequency: 7.0,
+      contrast: 0.74,
+      angle: 16,
+    },
+    ears: { color: '#282A33' },
+    horns: {
+      position: [0.24, 0.31, 0],
+      rotation: [22, 0, -60],
+      scale: [0.06, 0.32, 0.06],
+      taper: 0.64,
+      bend: 0.58,
+      color: '#E5D5B8',
+      roughness: 0.24,
+      alignToNormal: false,
+    },
+  },
+  't4-lotus': {
+    treeName: 'Brahman Dewi Teratai',
+    baseColor: '#FAF6FA',
+    roughness: 0.72,
+    humpColor: '#F5ECF5',
+    humpScale: [0.41, 0.29, 0.25],
+    hideDewlap: true,
+    snoutColor: '#F4C4CF',
+    smileColor: '#B55B73',
+    hoofColor: '#8B7082',
+    tailColor: '#D4A8CF',
+    eyeScale: [0.07, 0.058, 0.07],
+    bell: {
+      color: '#F5D0E6',
+      roughness: 0.16,
+      scale: [0.31, 0.31, 0.31],
+    },
+    spots: [
+      {
+        id: 'spot-1',
+        name: 'Corak Teratai Bahu',
+        position: [0.34, 0.20, 0.14],
+        scale: [0.32, 0.28, 0.36],
+        color: '#DFB4DB',
+        softness: 0.09,
+        mirrorX: true,
+      },
+      {
+        id: 'spot-2',
+        name: 'Corak Teratai Belakang',
+        position: [-0.34, 0.12, -0.24],
+        scale: [0.34, 0.3, 0.34],
+        color: '#CE9AC9',
+        softness: 0.09,
+      },
+    ],
+    chestFur: {
+      color: '#FFF4FA',
+      length: 0.23,
+      bibLength: 1.08,
+      tipLightness: 0.34,
+      swayAmount: 0.34,
+      roughness: 0.84,
+    },
+    ears: { color: '#D9B0D6' },
+    horns: {
+      position: [0.22, 0.32, -0.01],
+      rotation: [12, 0, -56],
+      scale: [0.052, 0.25, 0.052],
+      taper: 0.54,
+      bend: 0.48,
+      color: '#FAF0F6',
+      roughness: 0.22,
+      alignToNormal: false,
+    },
+  },
+  't5-indigo-lyre': {
+    treeName: 'Brahman Maharaja Nila Emas',
+    baseColor: '#1D274D',
+    roughness: 0.62,
+    humpColor: '#E0AE43',
+    humpScale: [0.46, 0.34, 0.27],
+    dewlapColor: '#E5B852',
+    dewlapScale: [0.125, 0.06, 0.36],
+    snoutColor: '#667091',
+    smileColor: '#2A314A',
+    hoofColor: '#B3892D',
+    tailColor: '#F5D26B',
+    bodyScale: [0.48, 0.43, 0.67],
+    bell: {
+      color: '#FFE058',
+      roughness: 0.14,
+      scale: [0.34, 0.34, 0.34],
+    },
+    spots: [
+      {
+        id: 'spot-royal-mantle',
+        name: 'Jubah Emas Bahu & Punuk',
+        position: [0, 0.33, 0.04],
+        scale: [0.44, 0.28, 0.50],
+        color: '#E0AE43',
+        softness: 0.13,
+      },
+    ],
+    stripes: {
+      color: '#EBBF52',
+      frequency: 6.5,
+      contrast: 0.58,
+      angle: 18,
+    },
+    ears: {
+      position: [0.405, 0.1, 0.01],
+      rotation: [10, 0, -80],
+      scale: [0.115, 0.26, 0.115],
+      bend: 0.26,
+      color: '#2A3768',
+    },
+    horns: {
+      position: [0.23, 0.32, 0],
+      rotation: [10, 0, -48],
+      scale: [0.062, 0.38, 0.062],
+      taper: 0.64,
+      bend: 0.6,
+      color: '#F6E8BD',
+      roughness: 0.2,
+      alignToNormal: false,
+      hornStyle: 'lyreCrown',
+    },
+  },
+  't5-jade-kudu': {
+    treeName: 'Brahman Maharaja Giok Suci',
+    baseColor: '#F6FBF8',
+    roughness: 0.64,
+    humpColor: '#63AE90',
+    humpScale: [0.45, 0.33, 0.27],
+    dewlapColor: '#6EB89B',
+    dewlapScale: [0.12, 0.058, 0.35],
+    snoutColor: '#F2C7CE',
+    smileColor: '#B55C70',
+    hoofColor: '#3E735E',
+    tailColor: '#66B094',
+    bodyScale: [0.48, 0.43, 0.67],
+    eyeScale: [0.07, 0.058, 0.07],
+    bell: {
+      color: '#9BF0CE',
+      roughness: 0.14,
+      scale: [0.34, 0.34, 0.34],
+    },
+    spots: [
+      {
+        id: 'spot-royal-mantle',
+        name: 'Jubah Giok Bahu & Punuk',
+        position: [0, 0.33, 0.04],
+        scale: [0.44, 0.28, 0.50],
+        color: '#63AE90',
+        softness: 0.13,
+      },
+    ],
+    stripes: {
+      color: '#E2C572',
+      frequency: 6.5,
+      contrast: 0.48,
+      angle: 16,
+    },
+    ears: {
+      position: [0.405, 0.1, 0.01],
+      rotation: [10, 0, -82],
+      scale: [0.115, 0.26, 0.115],
+      bend: 0.26,
+      color: '#6DB599',
+    },
+    horns: {
+      position: [0.23, 0.32, 0],
+      rotation: [10, 0, -48],
+      scale: [0.06, 0.38, 0.06],
+      taper: 0.64,
+      bend: 0.6,
+      color: '#E9FAF2',
+      roughness: 0.18,
+      alignToNormal: false,
+      hornStyle: 'helixTwist',
+    },
+  },
+};
+
+function applyBrahmanHybrid(baseTree: AnimalNode, hybridId: string): AnimalNode {
+  const spec = BRAHMAN_SPECS[hybridId as Exclude<BrahmanHybridTierId, 'tier1'>];
+  if (!spec) return baseTree;
+
+  const transformNode = (node: AnimalNode): AnimalNode => {
+    let next: AnimalNode = { ...node };
+
+    if (node.id === 'root') {
+      next.name = spec.treeName;
+      next.color = spec.baseColor;
+      if (spec.roughness !== undefined) next.roughness = spec.roughness;
+    } else if (node.id === 'body') {
+      next.color = spec.baseColor;
+      if (spec.roughness !== undefined) next.roughness = spec.roughness;
+      if (spec.bodyScale) next.scale = [...spec.bodyScale];
+    } else if (node.id === 'zebu-hump') {
+      next.color = spec.humpColor ?? spec.baseColor;
+      if (spec.roughness !== undefined) next.roughness = spec.roughness;
+      if (spec.humpScale) next.scale = [...spec.humpScale];
+    } else if (node.id === 'dewlap') {
+      if (spec.hideDewlap) {
+        next.enabled = false;
+      } else {
+        next.enabled = true;
+        if (spec.dewlapColor) next.color = spec.dewlapColor;
+        if (spec.dewlapScale) next.scale = [...spec.dewlapScale];
+        if (spec.roughness !== undefined) next.roughness = spec.roughness;
+      }
+    } else if (node.id === 'legs-folder' || node.id === 'legs-front' || node.id === 'legs-back') {
+      next.color = spec.baseColor;
+      if (spec.roughness !== undefined) next.roughness = spec.roughness;
+    } else if (node.id === 'hoof-front' || node.id === 'hoof-back') {
+      next.color = spec.hoofColor;
+    } else if (node.id === 'tail') {
+      next.color = spec.tailColor;
+    } else if (node.id === 'neck') {
+      next.color = spec.headColor ?? spec.baseColor;
+      if (spec.roughness !== undefined) next.roughness = spec.roughness;
+    } else if (node.id === 'neck-bell') {
+      if (spec.bell) {
+        next.enabled = true;
+        next.color = spec.bell.color;
+        if (spec.bell.roughness !== undefined) next.roughness = spec.bell.roughness;
+        if (spec.bell.scale) next.scale = [...spec.bell.scale];
+      } else {
+        next.enabled = false;
+      }
+    } else if (node.id === 'head') {
+      next.color = spec.headColor ?? spec.baseColor;
+      if (spec.roughness !== undefined) next.roughness = spec.roughness;
+    } else if (node.id === 'snout') {
+      next.color = spec.snoutColor;
+    } else if (node.id === 'smile' && spec.smileColor) {
+      next.color = spec.smileColor;
+    } else if (node.id === 'eyes' && spec.eyeScale) {
+      next.scale = [...spec.eyeScale];
+    } else if (node.id === 'ears' && spec.ears) {
+      if (spec.ears.position) next.position = [...spec.ears.position];
+      if (spec.ears.rotation) next.rotation = [...spec.ears.rotation];
+      if (spec.ears.scale) next.scale = [...spec.ears.scale];
+      if (spec.ears.bend !== undefined) next.bend = spec.ears.bend;
+      if (spec.ears.color) next.color = spec.ears.color;
+    } else if (node.id === 'horns') {
+      next.position = [...spec.horns.position];
+      next.rotation = [...spec.horns.rotation];
+      next.scale = [...spec.horns.scale];
+      next.taper = spec.horns.taper;
+      next.bend = spec.horns.bend;
+      next.color = spec.horns.color;
+      if (spec.horns.roughness !== undefined) next.roughness = spec.horns.roughness;
+      if (spec.horns.hornStyle && spec.horns.hornStyle !== 'default') {
+        next.hornStyle = spec.horns.hornStyle;
+      } else {
+        delete next.hornStyle;
+      }
+      next.placer = {
+        ...next.placer,
+        alignToNormal: spec.horns.alignToNormal ?? false,
+        anchorNormal: spec.horns.anchorNormal
+          ? [...spec.horns.anchorNormal]
+          : [...next.placer.anchorNormal],
+      };
+    }
+
+    let children = next.children.map(transformNode);
+
+    if (node.id === 'body') {
+      const clean = children.filter(
+        (c) => c.id !== 'patterns-folder' && c.id !== 'fur-coat'
+      );
+      const extras: AnimalNode[] = [];
+      if ((spec.spots && spec.spots.length > 0) || spec.stripes) {
+        const patternFolder = makePatternFolderNode(spec.spots ?? []);
+        if (spec.stripes) {
+          patternFolder.children = [
+            ...patternFolder.children,
+            makeStripesNode(spec.stripes),
+          ];
+        }
+        extras.push(patternFolder);
+      }
+      if (spec.chestFur) {
+        extras.push(makeChestFurNode(spec.chestFur));
+      }
+      if (extras.length > 0) {
+        clean.unshift(...extras);
       }
       children = clean;
     }
@@ -2422,6 +4007,14 @@ export function applyAnimalHybrid(
 
   if (presetId === 'sapi-texas-longhorn') {
     return applyLonghornHybrid(cloned, hybridId);
+  }
+
+  if (presetId === 'sapi-highland-berbulu') {
+    return applyHighlandHybrid(cloned, hybridId);
+  }
+
+  if (presetId === 'sapi-brahman-chubby') {
+    return applyBrahmanHybrid(cloned, hybridId);
   }
 
   if (presetId !== 'sapi-yak') {

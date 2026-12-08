@@ -199,7 +199,17 @@ export default function App() {
                     : ch.color,
                 children: syncColor(ch.children),
               }));
-            return { ...next, children: syncColor(next.children) };
+            const nextFurParams =
+              next.furParams &&
+              next.furParams.bibColor &&
+              next.furParams.bibColor.toUpperCase() === n.color.toUpperCase()
+                ? { ...next.furParams, bibColor: next.color }
+                : next.furParams;
+            return {
+              ...next,
+              furParams: nextFurParams,
+              children: syncColor(next.children),
+            };
           }
           return next;
         },
