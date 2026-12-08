@@ -67,6 +67,7 @@ export interface CompiledAccessory {
   targetMode: PlacerTargetMode;
   boneId: number;
   mirrorSign?: 1 | -1;
+  antlerStyle?: 'ironStag' | 'crystalStag';
 }
 
 export interface CompiledSpot {
@@ -100,6 +101,10 @@ export interface CompiledFurCoat {
   color: Vec3;
   roughness: number;
   params: FurParams;
+  bibColor?: Vec3;
+  headColor?: Vec3;
+  skirtColor?: Vec3;
+  legColor?: Vec3;
   strokes: CompiledFurStroke[];
   invHeadMatrix: Float32Array;
   invBodyMatrix: Float32Array;
@@ -338,6 +343,7 @@ export function compileAnimalScene(root: AnimalNode): CompiledScene {
             targetMode: node.placer.targetMode ?? 'parentAndSiblings',
             boneId: sideBoneId,
             mirrorSign: side,
+            antlerStyle: node.antlerStyle,
           });
           if (node.shape === 'eye') {
             eyeWorldPositions.push(sidePos);
@@ -349,15 +355,24 @@ export function compileAnimalScene(root: AnimalNode): CompiledScene {
             enabled: true,
             color: hexToRgb(node.color),
             roughness: node.roughness,
+            bibColor: fp?.bibColor ? hexToRgb(fp.bibColor) : undefined,
+            headColor: fp?.headColor ? hexToRgb(fp.headColor) : undefined,
+            skirtColor: fp?.skirtColor ? hexToRgb(fp.skirtColor) : undefined,
+            legColor: fp?.legColor ? hexToRgb(fp.legColor) : undefined,
             params: {
               density: fp?.density ?? 320,
               length: fp?.length ?? 0.24,
               gravity: fp?.gravity ?? 0.76,
               bangsLength: fp?.bangsLength ?? 1.65,
               skirtLength: fp?.skirtLength ?? 1.55,
+              bibLength: fp?.bibLength,
               tipLightness: fp?.tipLightness ?? 0.26,
               swayAmount: fp?.swayAmount ?? 0.35,
               underbellyFur: fp?.underbellyFur ?? true,
+              bibColor: fp?.bibColor,
+              headColor: fp?.headColor,
+              skirtColor: fp?.skirtColor,
+              legColor: fp?.legColor,
             },
           };
         } else if (node.role === 'furStroke') {

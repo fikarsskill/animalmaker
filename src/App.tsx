@@ -16,6 +16,11 @@ import {
   getDefaultVariantForPreset,
   type AnimalVariantId,
 } from './data/variants';
+import {
+  applyAnimalHybrid,
+  getDefaultHybridForPreset,
+  getHybridTiersForPreset,
+} from './data/hybrids';
 import { updateNodeWithAdaptiveChildren } from './engine/adaptive';
 import { generateFurInstances } from './engine/furBuilder';
 import { exportAnimalToGlb } from './engine/glbExporter';
@@ -35,14 +40,23 @@ import type { AnimalNode, AnimationMode, ShadingMode, Vec3 } from './types/anima
 
 export default function App() {
   const initialPreset = useMemo(() => createPresetTree(DEFAULT_PRESET_ID), []);
+  const initialHybrid = useMemo(
+    () => getDefaultHybridForPreset(initialPreset.meta.id),
+    [initialPreset]
+  );
   const initialVariant = useMemo(
     () => getDefaultVariantForPreset(initialPreset.meta.id),
     [initialPreset]
   );
   const [activePresetId, setActivePresetId] = useState<string>(initialPreset.meta.id);
+  const [activeHybrid, setActiveHybrid] = useState<string>(initialHybrid);
   const [activeVariant, setActiveVariant] = useState<AnimalVariantId>(initialVariant);
   const [root, setRoot] = useState<AnimalNode>(() =>
-    applyAnimalVariant(initialPreset.tree, initialVariant, initialPreset.meta.id)
+    applyAnimalVariant(
+      applyAnimalHybrid(initialPreset.tree, initialHybrid, initialPreset.meta.id),
+      initialVariant,
+      initialPreset.meta.id
+    )
   );
   const [selectedId, setSelectedId] = useState<string>(initialPreset.meta.defaultSelectedId);
   const [shading, setShading] = useState<ShadingMode>('clay');
@@ -90,6 +104,16 @@ export default function App() {
     [activePresetMeta]
   );
 
+  const hybridOptions = useMemo(
+    () => getHybridTiersForPreset(activePresetId),
+    [activePresetId]
+  );
+
+  const activeHybridMeta = useMemo(
+    () => hybridOptions.find((h) => h.id === activeHybrid) ?? null,
+    [hybridOptions, activeHybrid]
+  );
+
   const activeVariantMeta = useMemo(
     () => ANIMAL_VARIANTS.find((v) => v.id === activeVariant) ?? ANIMAL_VARIANTS[0],
     [activeVariant]
@@ -97,9 +121,15 @@ export default function App() {
 
   const handleLoadPreset = (presetId: string) => {
     const loaded = createPresetTree(presetId);
+    const nextHybrid = getDefaultHybridForPreset(loaded.meta.id);
     const nextVariant = getDefaultVariantForPreset(loaded.meta.id);
-    const nextTree = applyAnimalVariant(loaded.tree, nextVariant, loaded.meta.id);
+    const nextTree = applyAnimalVariant(
+      applyAnimalHybrid(loaded.tree, nextHybrid, loaded.meta.id),
+      nextVariant,
+      loaded.meta.id
+    );
     setActivePresetId(loaded.meta.id);
+    setActiveHybrid(nextHybrid);
     setActiveVariant(nextVariant);
     setRoot(nextTree);
     setSelectedId(
@@ -109,9 +139,31 @@ export default function App() {
     );
   };
 
+  const handleChangeHybrid = (nextHybrid: string) => {
+    const loaded = createPresetTree(activePresetId);
+    const nextTree = applyAnimalVariant(
+      applyAnimalHybrid(loaded.tree, nextHybrid, loaded.meta.id),
+      activeVariant,
+      loaded.meta.id
+    );
+    setActiveHybrid(nextHybrid);
+    setRoot(nextTree);
+    setSelectedId((prevSelected) =>
+      findNodeById(nextTree, prevSelected)
+        ? prevSelected
+        : findNodeById(nextTree, loaded.meta.defaultSelectedId)
+          ? loaded.meta.defaultSelectedId
+          : 'body'
+    );
+  };
+
   const handleChangeVariant = (nextVariant: AnimalVariantId) => {
     const loaded = createPresetTree(activePresetId);
-    const nextTree = applyAnimalVariant(loaded.tree, nextVariant, loaded.meta.id);
+    const nextTree = applyAnimalVariant(
+      applyAnimalHybrid(loaded.tree, activeHybrid, loaded.meta.id),
+      nextVariant,
+      loaded.meta.id
+    );
     setActiveVariant(nextVariant);
     setRoot(nextTree);
     setSelectedId((prevSelected) =>
@@ -280,7 +332,10 @@ export default function App() {
   };
 
   const exportBaseName = `${root.name} ${activeVariantMeta.label.replace(/\s*\([^)]*\)/g, '')}`;
-  const exportSlug = `${root.name.toLowerCase().replace(/\s+/g, '_')}_${activeVariantMeta.shortSlug}`;
+  const exportSlug =
+    activeHybridMeta && activeHybridMeta.id !== 'tier1'
+      ? `${activeHybridMeta.shortSlug}_${activeVariantMeta.shortSlug}`
+      : `${root.name.toLowerCase().replace(/\s+/g, '_')}_${activeVariantMeta.shortSlug}`;
 
   const handleExportObj = () => {
     const objText = exportMeshesToObj(sdfMesh, accMesh, exportBaseName, furInstances);
@@ -354,6 +409,21 @@ export default function App() {
                   </option>
                 ))}
               </select>
+              {hybridOptions.length > 0 && (
+                <select
+                  aria-label="Pilih Hybrid Tier 1-5"
+                  value={activeHybrid}
+                  onChange={(e) => handleChangeHybrid(e.target.value)}
+                  className="bg-[#212328] text-xs font-medium text-[#ECEAE4] border border-white/10 rounded-md px-2.5 py-1 focus:outline-none focus:border-[#E58B49] cursor-pointer shrink-0"
+                  title={activeHybridMeta ? `Resep: ${activeHybridMeta.recipeLabel}` : 'Pilih Hybrid Tier 1-5'}
+                >
+                  {hybridOptions.map((h) => (
+                    <option key={h.id} value={h.id}>
+                      {h.label}
+                    </option>
+                  ))}
+                </select>
+              )}
               <select
                 aria-label="Pilih Varian Umur & Gender"
                 value={activeVariant}

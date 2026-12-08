@@ -61,9 +61,14 @@ export interface FurParams {
   gravity: number;
   bangsLength: number;
   skirtLength: number;
+  bibLength?: number;
   tipLightness: number;
   swayAmount: number;
   underbellyFur: boolean;
+  bibColor?: string;
+  headColor?: string;
+  skirtColor?: string;
+  legColor?: string;
 }
 
 export type FurZone =
@@ -110,6 +115,7 @@ export interface AnimalNode {
   scale: Vec3;
   taper: number;
   bend: number;
+  antlerStyle?: 'ironStag' | 'crystalStag';
   placer: PlacerConfig;
   patternParams?: PatternParams;
   furParams?: FurParams;
@@ -121,7 +127,19 @@ export interface AnimalNode {
 
 export type ShadingMode = 'clay' | 'wireframe' | 'clayWire';
 
-export type AnimationMode = 'off' | 'idle' | 'walk' | 'eat' | 'happy' | 'refuse';
+export type AnimationMode =
+  | 'off'
+  | 'idle'
+  | 'walk'
+  | 'run'
+  | 'jump'
+  | 'eat'
+  | 'sleep'
+  | 'happy'
+  | 'refuse'
+  | 'attack'
+  | 'hit'
+  | 'faint';
 
 export interface PresetMetadata {
   id: string;

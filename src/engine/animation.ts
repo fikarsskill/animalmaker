@@ -306,14 +306,26 @@ function smoothstep(e0: number, e1: number, x: number): number {
 export interface BonePoseEvalParams {
   idleBlend: number;
   walkBlend: number;
+  runBlend?: number;
+  jumpBlend?: number;
   eatBlend?: number;
+  sleepBlend?: number;
   happyBlend?: number;
   refuseBlend?: number;
+  attackBlend?: number;
+  hitBlend?: number;
+  faintBlend?: number;
   idleTime: number;
   walkTime: number;
+  runTime?: number;
+  jumpTime?: number;
   eatTime?: number;
+  sleepTime?: number;
   happyTime?: number;
   refuseTime?: number;
+  attackTime?: number;
+  hitTime?: number;
+  faintTime?: number;
 }
 
 export interface AnimalAnimEvalResult {
@@ -325,7 +337,7 @@ export interface AnimalAnimEvalResult {
 
 /**
  * Evaluates all 17 world-space skinning matrices plus mouth morph weights
- * for the current Idle / Walk / Eat / Happy / Refuse blend state.
+ * for the current 11-animation blend state.
  */
 export function evaluateAnimalAnimation(
   rig: AnimalRig,
@@ -334,16 +346,28 @@ export function evaluateAnimalAnimation(
 ): AnimalAnimEvalResult {
   const iw = clamp01(params.idleBlend);
   const ww = clamp01(params.walkBlend);
+  const runW = clamp01(params.runBlend ?? 0);
+  const jmpW = clamp01(params.jumpBlend ?? 0);
   const ew = clamp01(params.eatBlend ?? 0);
+  const sw = clamp01(params.sleepBlend ?? 0);
   const hw = clamp01(params.happyBlend ?? 0);
   const rw = clamp01(params.refuseBlend ?? 0);
+  const atkW = clamp01(params.attackBlend ?? 0);
+  const hitW = clamp01(params.hitBlend ?? 0);
+  const fntW = clamp01(params.faintBlend ?? 0);
 
   if (
     iw < 0.0005 &&
     ww < 0.0005 &&
+    runW < 0.0005 &&
+    jmpW < 0.0005 &&
     ew < 0.0005 &&
+    sw < 0.0005 &&
     hw < 0.0005 &&
-    rw < 0.0005
+    rw < 0.0005 &&
+    atkW < 0.0005 &&
+    hitW < 0.0005 &&
+    fntW < 0.0005
   ) {
     const id = mat4Identity();
     for (let b = 0; b < MAX_BONES; b++) {
@@ -631,9 +655,304 @@ export function evaluateAnimalAnimation(
     rot[BONE_TAIL][1] += Math.sin(p * Math.PI * 10) * 12.0 * shakeWin * rw;
   }
 
-  // --- 6. RIGID FACIAL EXPRESSION SWAP (Normal Eyes <-> Happy ∩∩ + Blush / Refuse X X) ---
-  const happySwap = smoothstep(0.20, 0.36, hw);
-  const refuseSwap = smoothstep(0.20, 0.36, rw);
+  // --- 5B. RUN ANIMATION (fast quadruped bounding gallop) ---
+  if (runW > 0.0005) {
+    const phase = (params.runTime ?? 0) * 9.2;
+    const bound = (Math.abs(Math.sin(phase)) * 0.082 - 0.014) * ms;
+    const pitch = Math.cos(phase) * 8.2;
+
+    pos[BONE_BODY][1] += bound * runW;
+    pos[BONE_BODY][2] += Math.sin(phase * 2) * 0.018 * ms * runW;
+    rot[BONE_BODY][0] += pitch * runW;
+    rot[BONE_BODY][1] += Math.sin(phase) * 3.8 * runW;
+    rot[BONE_BODY][2] += Math.cos(phase) * 4.2 * runW;
+
+    // Neck & head drive rhythmically into gallop
+    rot[BONE_NECK][0] += (6.0 - Math.cos(phase - 0.35) * 7.5) * runW;
+    rot[BONE_NECK][1] += -Math.sin(phase) * 2.5 * runW;
+    rot[BONE_HEAD][0] += (-5.0 - Math.cos(phase - 0.65) * 6.5) * runW;
+    rot[BONE_HEAD][2] += -Math.cos(phase - 0.4) * 3.2 * runW;
+
+    // Canter / gallop leg phases: front pair leads back pair slightly
+    const applyGallopLeg = (boneId: number, legPhase: number, sideSign: 1 | -1) => {
+      const swing = Math.sin(legPhase);
+      const cosP = Math.cos(legPhase);
+      const lift = Math.pow(Math.max(0, cosP), 0.78);
+      const stance = Math.max(0, -cosP);
+
+      rot[boneId][0] += (-swing * 34.0 - pitch * 0.35) * runW;
+      rot[boneId][2] += sideSign * lift * 4.5 * runW;
+      pos[boneId][1] += (lift * 0.132 * ms - stance * Math.max(0, bound) * 0.5) * runW;
+    };
+
+    applyGallopLeg(BONE_LEG_FL, phase, 1);
+    applyGallopLeg(BONE_LEG_FR, phase + 0.45, -1);
+    applyGallopLeg(BONE_LEG_BL, phase + Math.PI * 0.88, 1);
+    applyGallopLeg(BONE_LEG_BR, phase + Math.PI * 0.88 + 0.45, -1);
+
+    // Swept-back ears & streaming tail
+    rot[BONE_EAR_L][0] -= (10.0 + Math.sin(phase) * 4.5) * runW;
+    rot[BONE_EAR_R][0] -= (10.0 + Math.sin(phase) * 4.5) * runW;
+    rot[BONE_EAR_L][2] += Math.cos(phase - 0.6) * 11.0 * runW;
+    rot[BONE_EAR_R][2] -= Math.cos(phase - 0.6) * 11.0 * runW;
+
+    rot[BONE_TAIL][0] -= (16.0 + Math.sin(phase * 2) * 7.0) * runW;
+    rot[BONE_TAIL][1] += Math.sin(phase) * 22.0 * runW;
+    rot[BONE_TAIL][2] += Math.cos(phase) * 16.0 * runW;
+
+    rot[BONE_HUMP][0] += Math.sin(phase * 2 - 0.9) * 5.0 * runW;
+  }
+
+  // --- 5C. JUMP ANIMATION (anticipation crouch -> energetic arc leap -> cushioned landing) ---
+  if (jmpW > 0.0005) {
+    const t = params.jumpTime ?? 0;
+    const cycleSec = 1.6;
+    const p = (((t % cycleSec) + cycleSec) % cycleSec) / cycleSec;
+
+    const crouch = Math.sin(clamp01(p / 0.22) * Math.PI);
+    const airT = clamp01((p - 0.20) / 0.54);
+    const air = p >= 0.20 && p <= 0.74 ? Math.sin(airT * Math.PI) : 0;
+    const land = Math.sin(clamp01((p - 0.74) / 0.24) * Math.PI);
+
+    const dipY = -(crouch * 0.082 + land * 0.072) * ms;
+    const airY = air * 0.44 * ms;
+    const bodyPitch =
+      crouch * 7.5 +
+      (p >= 0.20 && p <= 0.74 ? Math.cos(airT * Math.PI) * -17.0 : 0) +
+      land * 8.5;
+
+    pos[BONE_BODY][1] += (airY + dipY) * jmpW;
+    rot[BONE_BODY][0] += bodyPitch * jmpW;
+
+    // Legs compress during crouch/land (staying planted), tuck & extend cleanly mid-air
+    const legCompressY = (crouch * 0.075 + land * 0.068) * ms;
+    const tuckFront = air * -28.0 + (p > 0.48 && p < 0.74 ? smoothstep(0.48, 0.70, p) * 34.0 : 0);
+    const tuckBack = air * 26.0 - (p > 0.50 && p < 0.74 ? smoothstep(0.50, 0.72, p) * 38.0 : 0);
+
+    pos[BONE_LEG_FL][1] += (legCompressY + air * 0.055 * ms) * jmpW;
+    pos[BONE_LEG_FR][1] += (legCompressY + air * 0.055 * ms) * jmpW;
+    pos[BONE_LEG_BL][1] += (legCompressY + air * 0.048 * ms) * jmpW;
+    pos[BONE_LEG_BR][1] += (legCompressY + air * 0.048 * ms) * jmpW;
+
+    rot[BONE_LEG_FL][0] += (tuckFront + crouch * -12.0 + land * -14.0) * jmpW;
+    rot[BONE_LEG_FR][0] += (tuckFront + crouch * -10.0 + land * -14.0) * jmpW;
+    rot[BONE_LEG_BL][0] += (tuckBack + crouch * 12.0 + land * 12.0) * jmpW;
+    rot[BONE_LEG_BR][0] += (tuckBack + crouch * 10.0 + land * 12.0) * jmpW;
+
+    // Neck & head track launch and brace landing
+    rot[BONE_NECK][0] += (crouch * 12.0 - air * 10.0 + land * 11.0) * jmpW;
+    rot[BONE_HEAD][0] += (crouch * 8.0 - air * 8.0 + land * 7.0) * jmpW;
+
+    // Ears flap inversely with vertical motion
+    const earFlap = -Math.cos(airT * Math.PI) * 16.0 * (air > 0.01 ? 1 : 0) + land * 12.0 - crouch * 6.0;
+    rot[BONE_EAR_L][2] += earFlap * jmpW;
+    rot[BONE_EAR_R][2] -= earFlap * jmpW;
+
+    // Tail whips up on takeoff
+    rot[BONE_TAIL][0] += (-air * 24.0 + land * 10.0) * jmpW;
+    rot[BONE_TAIL][2] += Math.sin(p * Math.PI * 4) * 10.0 * air * jmpW;
+
+    rot[BONE_HUMP][0] += (crouch * 4.0 - air * 4.5 + land * 5.0) * jmpW;
+    mouthRound += 0.16 * air * jmpW;
+  }
+
+  // --- 5D. SLEEP ANIMATION (curled lying down + slow peaceful breathing + closed eyes) ---
+  if (sw > 0.0005) {
+    const t = params.sleepTime ?? 0;
+    const cycleSec = 4.0;
+    const p = (((t % cycleSec) + cycleSec) % cycleSec) / cycleSec;
+    const breath = Math.sin(p * Math.PI * 2);
+    const breathLift = (breath * 0.5 + 0.5) * 0.015 * ms;
+
+    // Belly rests gently on the floor plane, tilted cozily to the side
+    pos[BONE_BODY][1] += (-0.36 * ms + breathLift) * sw;
+    rot[BONE_BODY][0] += 3.5 * sw;
+    rot[BONE_BODY][2] += (9.5 + breath * 1.1) * sw;
+
+    // Fold all 4 legs neatly beside the body so hooves never poke under the floor
+    pos[BONE_LEG_FL][1] += 0.31 * ms * sw;
+    pos[BONE_LEG_FR][1] += 0.31 * ms * sw;
+    pos[BONE_LEG_BL][1] += 0.31 * ms * sw;
+    pos[BONE_LEG_BR][1] += 0.31 * ms * sw;
+
+    pos[BONE_LEG_FL][0] += 0.05 * ms * sw;
+    pos[BONE_LEG_FR][0] -= 0.05 * ms * sw;
+    pos[BONE_LEG_BL][0] += 0.05 * ms * sw;
+    pos[BONE_LEG_BR][0] -= 0.05 * ms * sw;
+
+    rot[BONE_LEG_FL][0] += 62.0 * sw;
+    rot[BONE_LEG_FR][0] += 62.0 * sw;
+    rot[BONE_LEG_BL][0] -= 62.0 * sw;
+    rot[BONE_LEG_BR][0] -= 62.0 * sw;
+    rot[BONE_LEG_FL][2] += 14.0 * sw;
+    rot[BONE_LEG_FR][2] -= 14.0 * sw;
+    rot[BONE_LEG_BL][2] += 14.0 * sw;
+    rot[BONE_LEG_BR][2] -= 14.0 * sw;
+
+    // Neck & head curl cozily onto flank/ground with rhythmic sleep breathing nod
+    rot[BONE_NECK][0] += (19.0 + breath * 1.8) * sw;
+    rot[BONE_NECK][1] += 16.0 * sw;
+    rot[BONE_HEAD][0] += (15.0 + breath * 2.2) * sw;
+    rot[BONE_HEAD][1] += 24.0 * sw;
+    rot[BONE_HEAD][2] -= 14.0 * sw;
+
+    // Relaxed droopy ears + tiny dreamy ear twitch
+    const sleepTwitch = Math.pow(Math.max(0, Math.sin(p * Math.PI * 2 - 0.8)), 14) * 7.5;
+    rot[BONE_EAR_L][2] += (-13.0 + sleepTwitch) * sw;
+    rot[BONE_EAR_R][2] += (13.0 - sleepTwitch * 0.5) * sw;
+
+    // Curled tail resting quietly
+    rot[BONE_TAIL][0] += 22.0 * sw;
+    rot[BONE_TAIL][1] -= 26.0 * sw;
+    rot[BONE_TAIL][2] += (-12.0 + breath * 2.0) * sw;
+
+    rot[BONE_HUMP][0] += breath * 1.5 * sw;
+  }
+
+  // --- 5E. ATTACK ANIMATION (horn charge / headbutt "Seruduk") ---
+  if (atkW > 0.0005) {
+    const t = params.attackTime ?? 0;
+    const cycleSec = 1.4;
+    const p = (((t % cycleSec) + cycleSec) % cycleSec) / cycleSec;
+
+    const windUp = smoothstep(0.0, 0.16, p) * (1 - smoothstep(0.24, 0.34, p));
+    const lunge = smoothstep(0.26, 0.40, p) * (1 - smoothstep(0.56, 0.88, p));
+    const uppercut = smoothstep(0.36, 0.46, p) * (1 - smoothstep(0.56, 0.82, p));
+    const paw = Math.sin(clamp01((p - 0.05) / 0.20) * Math.PI);
+
+    // Body coils back, then explodes forward into a horn charge
+    const bodyZ = (-0.09 * windUp + 0.28 * lunge) * ms;
+    const bodyY = (-0.045 * windUp + 0.032 * lunge) * ms;
+    const bodyPitch = 7.5 * windUp - 4.0 * lunge;
+
+    pos[BONE_BODY][2] += bodyZ * atkW;
+    pos[BONE_BODY][1] += bodyY * atkW;
+    rot[BONE_BODY][0] += bodyPitch * atkW;
+
+    // Front right leg scrapes ground in wind-up; legs drive powerfully during lunge
+    pos[BONE_LEG_FR][1] += paw * 0.065 * ms * atkW;
+    rot[BONE_LEG_FR][0] += (-paw * 24.0 + lunge * -22.0 + windUp * 8.0) * atkW;
+    rot[BONE_LEG_FL][0] += (windUp * -12.0 + lunge * -26.0) * atkW;
+    rot[BONE_LEG_BL][0] += (windUp * 10.0 + lunge * 28.0) * atkW;
+    rot[BONE_LEG_BR][0] += (windUp * 12.0 + lunge * 24.0) * atkW;
+
+    // Lower horns aggressively forward, then violent upward horn toss on impact!
+    const aimDown = smoothstep(0.04, 0.22, p) * (1 - smoothstep(0.38, 0.56, p));
+    rot[BONE_NECK][0] += (aimDown * 32.0 - uppercut * 24.0) * atkW;
+    rot[BONE_HEAD][0] += (aimDown * 26.0 - uppercut * 28.0) * atkW;
+    rot[BONE_HEAD][2] += Math.sin(p * Math.PI * 2) * 4.0 * lunge * atkW;
+
+    // Pinned fierce ears & whipped tail
+    rot[BONE_EAR_L][0] -= (14.0 * aimDown + 18.0 * lunge) * atkW;
+    rot[BONE_EAR_R][0] -= (14.0 * aimDown + 18.0 * lunge) * atkW;
+    rot[BONE_EAR_L][2] -= 10.0 * lunge * atkW;
+    rot[BONE_EAR_R][2] += 10.0 * lunge * atkW;
+
+    rot[BONE_TAIL][0] -= 26.0 * lunge * atkW;
+    rot[BONE_TAIL][1] += Math.sin(p * Math.PI * 6) * 18.0 * lunge * atkW;
+
+    rot[BONE_HUMP][0] += (aimDown * 10.0 - uppercut * 8.0) * atkW;
+    mouthRound += 0.38 * uppercut * atkW;
+  }
+
+  // --- 5F. HIT ANIMATION (impact stagger & knockback + X X shock eyes) ---
+  if (hitW > 0.0005) {
+    const t = params.hitTime ?? 0;
+    const cycleSec = 0.95;
+    const p = (((t % cycleSec) + cycleSec) % cycleSec) / cycleSec;
+
+    const shock = smoothstep(0.0, 0.14, p) * (1 - smoothstep(0.32, 0.92, p));
+    const jitter = Math.sin(p * Math.PI * 10) * (1 - p) * smoothstep(0.0, 0.10, p);
+
+    pos[BONE_BODY][2] -= 0.17 * ms * shock * hitW;
+    pos[BONE_BODY][1] += 0.03 * ms * shock * hitW;
+    rot[BONE_BODY][0] += (-13.0 * shock + jitter * 2.5) * hitW;
+    rot[BONE_BODY][1] += 11.0 * shock * hitW;
+    rot[BONE_BODY][2] += (9.0 * shock + jitter * 3.0) * hitW;
+
+    // Front hooves lift off floor on heavy recoil, back legs brace
+    pos[BONE_LEG_FL][1] += 0.075 * ms * shock * hitW;
+    pos[BONE_LEG_FR][1] += 0.060 * ms * shock * hitW;
+    rot[BONE_LEG_FL][0] += -18.0 * shock * hitW;
+    rot[BONE_LEG_FR][0] += -14.0 * shock * hitW;
+    rot[BONE_LEG_BL][0] += 12.0 * shock * hitW;
+    rot[BONE_LEG_BR][0] += 10.0 * shock * hitW;
+
+    // Head whips back sharply from impact
+    rot[BONE_NECK][0] -= 16.0 * shock * hitW;
+    rot[BONE_NECK][1] += 10.0 * shock * hitW;
+    rot[BONE_HEAD][0] -= 22.0 * shock * hitW;
+    rot[BONE_HEAD][1] += 22.0 * shock * hitW;
+    rot[BONE_HEAD][2] -= 15.0 * shock * hitW;
+
+    rot[BONE_EAR_L][2] -= 16.0 * shock * hitW;
+    rot[BONE_EAR_R][2] += 16.0 * shock * hitW;
+    rot[BONE_TAIL][0] += 18.0 * shock * hitW;
+    rot[BONE_TAIL][1] -= 20.0 * shock * hitW;
+
+    mouthRound += 0.65 * shock * hitW;
+  }
+
+  // --- 5G. FAINT ANIMATION (dizzy stagger -> collapse onto side -> unconscious breath) ---
+  if (fntW > 0.0005) {
+    const t = params.faintTime ?? 0;
+    const durationSec = 2.4;
+    const p = clamp01(t / durationSec);
+
+    const staggerWin = smoothstep(0.02, 0.14, p) * (1 - smoothstep(0.32, 0.50, p));
+    const sway = Math.sin(p * Math.PI * 7.0) * staggerWin;
+    const fall = smoothstep(0.28, 0.72, p);
+    const limp = smoothstep(0.55, 0.90, p);
+    const faintBreath = Math.sin(Math.max(0, t - 1.5) * 1.8) * 0.5 + 0.5;
+
+    // Wobble while standing, then topple onto flank cleanly on floor height
+    pos[BONE_BODY][0] += sway * 0.055 * ms * fntW;
+    pos[BONE_BODY][1] += (-0.43 * ms * fall + faintBreath * 0.01 * ms * limp) * fntW;
+    rot[BONE_BODY][0] += (8.0 * fall - 6.0 * staggerWin) * fntW;
+    rot[BONE_BODY][1] += sway * 10.0 * fntW;
+    rot[BONE_BODY][2] += (sway * 11.0 + 78.0 * fall) * fntW;
+
+    // Legs buckle slightly during stagger, then extend limp & rotated with body (staying off subsurface)
+    pos[BONE_LEG_FL][1] += 0.14 * ms * fall * fntW;
+    pos[BONE_LEG_FR][1] += 0.12 * ms * fall * fntW;
+    pos[BONE_LEG_BL][1] += 0.14 * ms * fall * fntW;
+    pos[BONE_LEG_BR][1] += 0.12 * ms * fall * fntW;
+
+    rot[BONE_LEG_FL][0] += (22.0 * fall + sway * 8.0) * fntW;
+    rot[BONE_LEG_FR][0] += (-16.0 * fall + sway * 8.0) * fntW;
+    rot[BONE_LEG_BL][0] += (20.0 * fall - sway * 6.0) * fntW;
+    rot[BONE_LEG_BR][0] += (-14.0 * fall - sway * 6.0) * fntW;
+
+    rot[BONE_LEG_FL][2] += 18.0 * fall * fntW;
+    rot[BONE_LEG_FR][2] += 10.0 * fall * fntW;
+    rot[BONE_LEG_BL][2] += 16.0 * fall * fntW;
+    rot[BONE_LEG_BR][2] += 8.0 * fall * fntW;
+
+    // Heavy head & neck droop sideways onto floor
+    rot[BONE_NECK][0] += (16.0 * fall + sway * 8.0) * fntW;
+    rot[BONE_NECK][2] += 14.0 * fall * fntW;
+    rot[BONE_HEAD][0] += (14.0 * fall + 12.0 * staggerWin) * fntW;
+    rot[BONE_HEAD][1] += sway * 18.0 * fntW;
+    rot[BONE_HEAD][2] += 18.0 * fall * fntW;
+
+    // Limp floppy ears & flat tail
+    rot[BONE_EAR_L][2] -= 18.0 * fall * fntW;
+    rot[BONE_EAR_R][2] += 22.0 * fall * fntW;
+    rot[BONE_TAIL][0] += 16.0 * fall * fntW;
+    rot[BONE_TAIL][2] += 18.0 * fall * fntW;
+
+    mouthRound += 0.28 * limp * fntW;
+  }
+
+  // --- 6. RIGID FACIAL EXPRESSION SWAP (Normal Eyes <-> Happy/Sleep ∩∩ + Blush / Refuse/Hit/Faint X X) ---
+  const happyExpr = clamp01(hw + sw);
+  const refuseExpr = clamp01(rw + hitW + fntW);
+  const exprTotal = happyExpr + refuseExpr;
+  const happyNorm = exprTotal > 1 ? happyExpr / exprTotal : happyExpr;
+  const refuseNorm = exprTotal > 1 ? refuseExpr / exprTotal : refuseExpr;
+
+  const happySwap = smoothstep(0.20, 0.36, happyNorm);
+  const refuseSwap = smoothstep(0.20, 0.36, refuseNorm);
   const eyeHide = Math.min(1, happySwap + refuseSwap);
   const tuck = getFacialTuckDepth(ms);
 

@@ -66,6 +66,88 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
+function hash31(x: number, y: number, z: number): number {
+  const n = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453123;
+  return n - Math.floor(n);
+}
+
+function noise3(x: number, y: number, z: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fy = y - iy;
+  const fz = z - iz;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+  const uz = fz * fz * (3 - 2 * fz);
+  return mix(
+    mix(
+      mix(hash31(ix, iy, iz), hash31(ix + 1, iy, iz), ux),
+      mix(hash31(ix, iy + 1, iz), hash31(ix + 1, iy + 1, iz), ux),
+      uy
+    ),
+    mix(
+      mix(hash31(ix, iy, iz + 1), hash31(ix + 1, iy, iz + 1), ux),
+      mix(hash31(ix, iy + 1, iz + 1), hash31(ix + 1, iy + 1, iz + 1), ux),
+      uy
+    ),
+    uz
+  );
+}
+
+function srgbToLinear(c: number): number {
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+
+function linearToSrgb(c: number): number {
+  const v = clamp01(c);
+  return v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
+}
+
+function applyPatternsToSrgb(
+  p: Vec3,
+  baseSrgb: Vec3,
+  compiled: CompiledScene
+): Vec3 {
+  if (!compiled.stripes.enabled && compiled.spots.length === 0) {
+    return baseSrgb;
+  }
+  let r = srgbToLinear(baseSrgb[0]);
+  let g = srgbToLinear(baseSrgb[1]);
+  let b = srgbToLinear(baseSrgb[2]);
+
+  if (compiled.stripes.enabled) {
+    const bp = transformPoint(compiled.stripes.invBodyMatrix, p);
+    const rad = (compiled.stripes.angle * Math.PI) / 180;
+    const coord = bp[2] * Math.cos(rad) + bp[1] * Math.sin(rad);
+    const warp = (noise3(bp[0] * 2.8, bp[1] * 2.8, bp[2] * 2.8) - 0.5) * 0.35;
+    const wave = Math.sin((coord + warp) * compiled.stripes.frequency);
+    const band = smoothstep(0.18, 0.55, wave) * compiled.stripes.contrast;
+    const bellyMask = smoothstep(-0.55, 0.0, bp[1]);
+    const w = band * bellyMask;
+    r = mix(r, srgbToLinear(compiled.stripes.color[0]), w);
+    g = mix(g, srgbToLinear(compiled.stripes.color[1]), w);
+    b = mix(b, srgbToLinear(compiled.stripes.color[2]), w);
+  }
+
+  const maxSpots = Math.min(12, compiled.spots.length);
+  for (let i = 0; i < maxSpots; i++) {
+    const spot = compiled.spots[i];
+    const sp = transformPoint(spot.invMatrix, p);
+    const nWarp =
+      (noise3(p[0] * 2.4 + i * 5.1, p[1] * 2.4 + i * 5.1, p[2] * 2.4 + i * 5.1) - 0.5) * 0.38;
+    const d = Math.hypot(sp[0], sp[1], sp[2]) + nWarp;
+    const soft = Math.max(0.02, spot.softness);
+    const mask = 1.0 - smoothstep(1.0 - soft, 1.0 + soft, d);
+    r = mix(r, srgbToLinear(spot.color[0]), mask);
+    g = mix(g, srgbToLinear(spot.color[1]), mask);
+    b = mix(b, srgbToLinear(spot.color[2]), mask);
+  }
+
+  return [linearToSrgb(r), linearToSrgb(g), linearToSrgb(b)];
+}
+
 function flattenFallbackStrokes(
   nodes: AnimalNode[],
   coatColor: Vec3,
@@ -228,6 +310,10 @@ export function generateFurInstances(
   const zr = bc[2] - rz * 0.55;
   /** warna ikut warna Body supaya sela kecil tidak mencolok */
   const coat = bodyPrim.color;
+  const skirtColor = fur.skirtColor ?? coat;
+  const headColor = fur.headColor ?? coat;
+  const legColor = fur.legColor ?? coat;
+  const bibColor = fur.bibColor ?? BIB_COLOR;
 
   const eyeClear = (p: Vec3) => {
     let extra = 0;
@@ -251,11 +337,14 @@ export function generateFurInstances(
     return h[2] / hs[2] > 0.35 && h[1] / hs[1] < 0.42;
   };
 
+  const bibMul = Math.max(0.75, Math.min(2.4, params.bibLength ?? 1));
   const bibTop = fur.headWorldPos ? headC[1] - hs[1] * 0.72 : bc[1] + ry * 1.1;
-  const bibBottom = bc[1] - ry * 0.3;
+  const bibBottom = bc[1] - ry * (0.3 + Math.max(0, bibMul - 1) * 0.24);
   const bibOn = has('dewlap', 'neck');
   const bibHalf = (y: number) =>
-    mix(0.04, 0.31, clamp01((y - bibBottom) / Math.max(0.1, bibTop - bibBottom))) * K;
+    mix(0.04, 0.31, clamp01((y - bibBottom) / Math.max(0.1, bibTop - bibBottom))) *
+    K *
+    (bibMul > 1.05 ? 1.16 : 1);
   const inBib = (p: Vec3) =>
     bibOn && p[2] > zf && p[1] > bibBottom && p[1] < bibTop + 0.05 && Math.abs(p[0]) < bibHalf(p[1]);
 
@@ -285,15 +374,17 @@ export function generateFurInstances(
     group: number,
     wave = 0.035,
     surf: CompiledSdfPrim[] = torso,
-    hug = 1
+    hug = 1,
+    usePatterns = true
   ) => {
+    const finalColor = usePatterns ? applyPatternsToSrgb(anchor, color, compiled) : color;
     plans.push({
       ...shape,
       w: w * (0.94 + 0.12 * rnd()),
       h,
       wave: (rnd() - 0.5) * wave * K,
       phase: rnd() * 6.28,
-      color: sc(color, 0.96 + 0.09 * rnd()),
+      color: sc(finalColor, 0.96 + 0.09 * rnd()),
       level,
       group,
       hang: false,
@@ -455,23 +546,46 @@ export function generateFurInstances(
       const c = hang(torso, 0, az, o, y0 + (rnd() - 0.5) * 0.04 * K,
         0.34 * K * lenAll * skirtMul * (i % 2 ? 0.88 : 1.08), 0.056, (rnd() - 0.5) * 0.07);
       if (!c || inBib(c.root)) return;
-      addLock(c, c.root, 0.088 * K, 0.044 * K, coat, 0, 4, 0.035, torso, 0.4);
+      addLock(c, c.root, 0.088 * K, 0.044 * K, skirtColor, 0, 4, 0.035, torso, 0.4);
     });
   };
 
-  // ---------- 4. Dada: bentuk V, menggantung ----------
+  // ---------- 4. Dada: bentuk V, menggantung (atau menjuntai panjang jika bibLength > 1) ----------
   const bibLocks = () => {
     if (!bibOn) return;
-    // [tinggi relatif, jumlah, panjang]
-    for (const [f, num, len] of [[0.96, 6, 0.27], [0.7, 5, 0.29], [0.46, 3, 0.3], [0.24, 1, 0.32]]) {
+    // [tinggi relatif, jumlah, panjang, lebar]
+    const rows: [number, number, number, number][] =
+      bibMul > 1.05
+        ? [
+            [0.98, 7, 0.26, 0.076],
+            [0.78, 6, 0.29 * bibMul * 0.72, 0.084],
+            [0.56, 5, 0.33 * bibMul * 0.85, 0.092],
+            [0.34, 4, 0.36 * bibMul * 0.96, 0.098],
+            [0.14, 3, 0.38 * bibMul, 0.104],
+            [-0.02, 1, 0.4 * bibMul, 0.112],
+          ]
+        : [
+            [0.96, 6, 0.27, 0.08],
+            [0.7, 5, 0.29, 0.08],
+            [0.46, 3, 0.3, 0.08],
+            [0.24, 1, 0.32, 0.08],
+          ];
+    for (const [f, num, len, wBase] of rows) {
       const y = mix(bibBottom, bibTop, f);
       const half = bibHalf(y) * 0.9;
       for (let i = 0; i < num; i++) {
         const u = num === 1 ? 0 : -1 + (2 * i) / (num - 1);
-        const length = len * K * lenAll * (0.92 + 0.16 * rnd()) * (1 - 0.1 * Math.abs(u));
-        const c = hang(torso, u * half, bc[2], [0, 0, 1], y + 0.025 * u * u, length, 0.065, u * 0.28 * length);
+        const startY = y + 0.025 * u * u;
+        const rawLen = len * K * lenAll * (0.92 + 0.16 * rnd()) * (1 - 0.1 * Math.abs(u));
+        const length =
+          bibMul > 1.05
+            ? Math.min(rawLen, Math.max(0.2 * K, startY - (floorY + 0.05 * K)))
+            : rawLen;
+        const flare = bibMul > 1.05 ? 0.072 : 0.065;
+        const wave = bibMul > 1.05 ? 0.04 : 0.02;
+        const c = hang(torso, u * half, bc[2], [0, 0, 1], startY, length, flare, u * 0.26 * length);
         if (!c) continue;
-        addLock(c, c.root, 0.08 * K, 0.052 * K, BIB_COLOR, 0, 2, 0.02, torso, 0.4);
+        addLock(c, c.root, wBase * K, 0.055 * K, bibColor, 0, 2, wave, torso, 0.4, false);
       }
     }
   };
@@ -515,7 +629,7 @@ export function generateFurInstances(
     for (let attempt = 0; attempt < 3; attempt++, length *= 0.7) {
       const shape = trace(hit, length, () => flow, (_p, t) => liftAt(t, 0) + raise * K);
       if (shape.path.some(isFace)) continue; // dipendekkan sampai tidak menutup muka
-      addLock(shape, hit, w, 0.04 * K, coat, 0, 1, 0.012, headSet);
+      addLock(shape, hit, w, 0.04 * K, headColor, 0, 1, 0.012, headSet);
       return;
     }
   };
@@ -565,7 +679,7 @@ export function generateFurInstances(
           (_p, t) => [dir[0] - t * 0.25, dir[1] - t * 0.35, dir[2]],
           (p, t) => liftAt(t, 0.02) + (0.008 * smoothstep(0, 0.3, t) + raise) * K + eyeClear(p)
         );
-        addLock(shape, hit.point, w * wm * K, 0.052 * wm * K, color, 3, 0, 0.035, headSet, 0.65);
+        addLock(shape, hit.point, w * wm * K, 0.052 * wm * K, color, 3, 0, 0.035, headSet, 0.65, false);
       }
     }
   };
@@ -587,7 +701,7 @@ export function generateFurInstances(
           const c = hang(legPrims, cx, cz, o, top + rise * K, len * K * (0.9 + 0.2 * rnd()), flare);
           if (!c) continue;
           const inner = (cx >= 0 ? 1 : -1) * o[0] < -0.45;
-          addLock(c, c.root, 0.07 * K, 0.034 * K, coat, inner ? 2 : 1, group, 0.015, legPrims, li === 0 ? 1 : 0.35);
+          addLock(c, c.root, 0.07 * K, 0.034 * K, legColor, inner ? 2 : 1, group, 0.015, legPrims, li === 0 ? 1 : 0.35);
         }
       });
     }
@@ -658,7 +772,8 @@ export function generateFurInstances(
       const shape = trace(root, length, () => f, (_q, t) => liftAt(t, 0) - 0.002 * K, set);
       if (head && shape.path.some(isFace)) continue;
       const group = head ? 1 : leg ? 5 + (p[2] > bc[2] ? 0 : 2) + (p[0] >= 0 ? 0 : 1) : 4;
-      addLock(shape, root, (leg ? 0.066 : 0.085) * K, 0.034 * K, coat, 1, group, 0.015, set);
+      const gapColor = head ? headColor : leg ? legColor : skirtColor;
+      addLock(shape, root, (leg ? 0.066 : 0.085) * K, 0.034 * K, gapColor, 1, group, 0.015, set);
       mark(plans[plans.length - 1]);
     }
   };

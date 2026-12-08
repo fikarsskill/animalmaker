@@ -90,14 +90,26 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
     lastNow: performance.now(),
     idleBlend: animMode === 'idle' ? 1 : 0,
     walkBlend: animMode === 'walk' ? 1 : 0,
+    runBlend: animMode === 'run' ? 1 : 0,
+    jumpBlend: animMode === 'jump' ? 1 : 0,
     eatBlend: animMode === 'eat' ? 1 : 0,
+    sleepBlend: animMode === 'sleep' ? 1 : 0,
     happyBlend: animMode === 'happy' ? 1 : 0,
     refuseBlend: animMode === 'refuse' ? 1 : 0,
+    attackBlend: animMode === 'attack' ? 1 : 0,
+    hitBlend: animMode === 'hit' ? 1 : 0,
+    faintBlend: animMode === 'faint' ? 1 : 0,
     idleTime: 0,
     walkTime: 0,
+    runTime: 0,
+    jumpTime: 0,
     eatTime: 0,
+    sleepTime: 0,
     happyTime: 0,
     refuseTime: 0,
+    attackTime: 0,
+    hitTime: 0,
+    faintTime: 0,
     floorScrollZ: 0,
   });
   const boneBufferRef = useRef<Float32Array>(new Float32Array(MAX_BONES * 16));
@@ -180,55 +192,92 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
 
       const targetIdle = effectiveMode === 'idle' ? 1 : 0;
       const targetWalk = effectiveMode === 'walk' ? 1 : 0;
+      const targetRun = effectiveMode === 'run' ? 1 : 0;
+      const targetJump = effectiveMode === 'jump' ? 1 : 0;
       const targetEat = effectiveMode === 'eat' ? 1 : 0;
+      const targetSleep = effectiveMode === 'sleep' ? 1 : 0;
       const targetHappy = effectiveMode === 'happy' ? 1 : 0;
       const targetRefuse = effectiveMode === 'refuse' ? 1 : 0;
+      const targetAttack = effectiveMode === 'attack' ? 1 : 0;
+      const targetHit = effectiveMode === 'hit' ? 1 : 0;
+      const targetFaint = effectiveMode === 'faint' ? 1 : 0;
+
       const alpha = 1 - Math.exp(-6.5 * dt);
-      st.idleBlend += (targetIdle - st.idleBlend) * alpha;
-      st.walkBlend += (targetWalk - st.walkBlend) * alpha;
-      st.eatBlend += (targetEat - st.eatBlend) * alpha;
-      st.happyBlend += (targetHappy - st.happyBlend) * alpha;
-      st.refuseBlend += (targetRefuse - st.refuseBlend) * alpha;
-      if (st.idleBlend < 0.001 && targetIdle === 0) st.idleBlend = 0;
-      if (st.walkBlend < 0.001 && targetWalk === 0) st.walkBlend = 0;
-      if (st.eatBlend < 0.001 && targetEat === 0) st.eatBlend = 0;
-      if (st.happyBlend < 0.001 && targetHappy === 0) st.happyBlend = 0;
-      if (st.refuseBlend < 0.001 && targetRefuse === 0) st.refuseBlend = 0;
+      const damp = (cur: number, target: number) => {
+        const next = cur + (target - cur) * alpha;
+        return next < 0.001 && target === 0 ? 0 : next;
+      };
+
+      st.idleBlend = damp(st.idleBlend, targetIdle);
+      st.walkBlend = damp(st.walkBlend, targetWalk);
+      st.runBlend = damp(st.runBlend, targetRun);
+      st.jumpBlend = damp(st.jumpBlend, targetJump);
+      st.eatBlend = damp(st.eatBlend, targetEat);
+      st.sleepBlend = damp(st.sleepBlend, targetSleep);
+      st.happyBlend = damp(st.happyBlend, targetHappy);
+      st.refuseBlend = damp(st.refuseBlend, targetRefuse);
+      st.attackBlend = damp(st.attackBlend, targetAttack);
+      st.hitBlend = damp(st.hitBlend, targetHit);
+      st.faintBlend = damp(st.faintBlend, targetFaint);
 
       if (st.idleBlend > 0) st.idleTime += dt;
       if (st.walkBlend > 0) {
         st.walkTime += dt;
         st.floorScrollZ = (st.floorScrollZ + dt * 0.85 * st.walkBlend) % 100;
       }
-      if (st.eatBlend > 0) {
-        st.eatTime += dt;
-      } else if (targetEat === 0) {
-        st.eatTime = 0;
+      if (st.runBlend > 0) {
+        st.runTime += dt;
+        st.floorScrollZ = (st.floorScrollZ + dt * 2.15 * st.runBlend) % 100;
       }
-      if (st.happyBlend > 0) {
-        st.happyTime += dt;
-      } else if (targetHappy === 0) {
-        st.happyTime = 0;
-      }
-      if (st.refuseBlend > 0) {
-        st.refuseTime += dt;
-      } else if (targetRefuse === 0) {
-        st.refuseTime = 0;
-      }
+      if (st.jumpBlend > 0) st.jumpTime += dt;
+      else if (targetJump === 0) st.jumpTime = 0;
+
+      if (st.eatBlend > 0) st.eatTime += dt;
+      else if (targetEat === 0) st.eatTime = 0;
+
+      if (st.sleepBlend > 0) st.sleepTime += dt;
+      else if (targetSleep === 0) st.sleepTime = 0;
+
+      if (st.happyBlend > 0) st.happyTime += dt;
+      else if (targetHappy === 0) st.happyTime = 0;
+
+      if (st.refuseBlend > 0) st.refuseTime += dt;
+      else if (targetRefuse === 0) st.refuseTime = 0;
+
+      if (st.attackBlend > 0) st.attackTime += dt;
+      else if (targetAttack === 0) st.attackTime = 0;
+
+      if (st.hitBlend > 0) st.hitTime += dt;
+      else if (targetHit === 0) st.hitTime = 0;
+
+      if (st.faintBlend > 0) st.faintTime += dt;
+      else if (targetFaint === 0) st.faintTime = 0;
 
       const animEval = evaluateAnimalAnimation(
         curRig,
         {
           idleBlend: st.idleBlend,
           walkBlend: st.walkBlend,
+          runBlend: st.runBlend,
+          jumpBlend: st.jumpBlend,
           eatBlend: st.eatBlend,
+          sleepBlend: st.sleepBlend,
           happyBlend: st.happyBlend,
           refuseBlend: st.refuseBlend,
+          attackBlend: st.attackBlend,
+          hitBlend: st.hitBlend,
+          faintBlend: st.faintBlend,
           idleTime: st.idleTime,
           walkTime: st.walkTime,
+          runTime: st.runTime,
+          jumpTime: st.jumpTime,
           eatTime: st.eatTime,
+          sleepTime: st.sleepTime,
           happyTime: st.happyTime,
           refuseTime: st.refuseTime,
+          attackTime: st.attackTime,
+          hitTime: st.hitTime,
+          faintTime: st.faintTime,
         },
         boneBufferRef.current
       );
@@ -495,41 +544,6 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
             </button>
           </div>
 
-          {/* Animation Mode */}
-          <div className="flex items-center gap-1 p-1 bg-[#18191D]/90 backdrop-blur-sm border border-white/10 rounded-lg">
-            {(
-              [
-                { id: 'off', label: 'Pose' },
-                { id: 'idle', label: 'Idle' },
-                { id: 'walk', label: 'Walk' },
-                { id: 'eat', label: 'Eat' },
-                { id: 'happy', label: 'Senang' },
-                { id: 'refuse', label: 'Nolak' },
-              ] as { id: AnimationMode; label: string }[]
-            ).map((anim) => {
-              const active = animMode === anim.id && toolMode !== 'placer';
-              return (
-                <button
-                  key={anim.id}
-                  type="button"
-                  onClick={() => {
-                    onChangeAnimMode(anim.id);
-                    if (anim.id !== 'off' && toolMode === 'placer') {
-                      setToolMode('orbit');
-                    }
-                  }}
-                  className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
-                    active
-                      ? 'bg-[#E58B49] text-[#141518]'
-                      : 'text-neutral-300 hover:text-white'
-                  }`}
-                >
-                  {anim.label}
-                </button>
-              );
-            })}
-          </div>
-
           {/* Shading Mode */}
           <div className="flex items-center gap-1 p-1 bg-[#18191D]/90 backdrop-blur-sm border border-white/10 rounded-lg">
             {(
@@ -620,9 +634,91 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
         </div>
       </div>
 
-      {/* Subtle Bottom Helper Bar */}
-      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 pointer-events-none z-10">
-        <div className="px-3.5 py-1.5 rounded-lg bg-[#18191D]/85 backdrop-blur-sm border border-white/10 text-[11px] text-neutral-200 flex items-center gap-3 whitespace-nowrap">
+      {/* Bottom Floating Animation Dock + Helper Bar */}
+      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 max-w-[calc(100%-2rem)] z-10 pointer-events-none">
+        <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1 p-1 bg-[#18191D]/92 backdrop-blur-sm border border-white/10 rounded-lg shadow-lg">
+          <button
+            type="button"
+            onClick={() => onChangeAnimMode('off')}
+            className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors whitespace-nowrap ${
+              animMode === 'off' && toolMode !== 'placer'
+                ? 'bg-[#E58B49] text-[#141518]'
+                : 'text-neutral-300 hover:text-white'
+            }`}
+          >
+            Pose
+          </button>
+
+          {(
+            [
+              {
+                group: 'Gerak',
+                items: [
+                  { id: 'idle', label: 'Idle' },
+                  { id: 'walk', label: 'Walk' },
+                  { id: 'run', label: 'Run' },
+                  { id: 'jump', label: 'Jump' },
+                ],
+              },
+              {
+                group: 'Emosi',
+                items: [
+                  { id: 'eat', label: 'Eat' },
+                  { id: 'sleep', label: 'Sleep' },
+                  { id: 'happy', label: 'Senang' },
+                  { id: 'refuse', label: 'Nolak' },
+                ],
+              },
+              {
+                group: 'Aksi',
+                items: [
+                  { id: 'attack', label: 'Seruduk' },
+                  { id: 'hit', label: 'Hit' },
+                  { id: 'faint', label: 'Pingsan' },
+                ],
+              },
+            ] as {
+              group: string;
+              items: { id: AnimationMode; label: string }[];
+            }[]
+          ).map((section) => (
+            <div
+              key={section.group}
+              className="flex items-center gap-0.5 pl-1.5 ml-0.5 border-l border-white/10"
+            >
+              <span className="text-[10px] uppercase tracking-wider text-neutral-500 px-1 select-none">
+                {section.group}
+              </span>
+              {section.items.map((anim) => {
+                const active = animMode === anim.id && toolMode !== 'placer';
+                return (
+                  <button
+                    key={anim.id}
+                    type="button"
+                    onClick={() => {
+                      if (anim.id === 'faint' && animMode === 'faint') {
+                        animStateRef.current.faintTime = 0;
+                      }
+                      onChangeAnimMode(anim.id);
+                      if (toolMode === 'placer') {
+                        setToolMode('orbit');
+                      }
+                    }}
+                    className={`px-2 py-1 text-[11px] font-medium rounded transition-colors whitespace-nowrap ${
+                      active
+                        ? 'bg-[#E58B49] text-[#141518]'
+                        : 'text-neutral-300 hover:text-white'
+                    }`}
+                  >
+                    {anim.label}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+
+        <div className="px-3.5 py-1 rounded-lg bg-[#18191D]/85 backdrop-blur-sm border border-white/10 text-[11px] text-neutral-200 flex items-center gap-3 whitespace-nowrap">
           <span>Drag: Orbit</span>
           <span aria-hidden="true" className="text-neutral-500">·</span>
           <span>Scroll: Zoom</span>

@@ -279,6 +279,74 @@ function appendLatheProfile(
   }
 }
 
+function appendTaperedBranch(
+  mesh: RawMeshData,
+  pts: Vec3[],
+  radii: number[],
+  cols: Vec3[],
+  rough: number,
+  segs = 10
+) {
+  const count = pts.length;
+  if (count < 2) return;
+  const rings: { p: Vec3; n: Vec3 }[][] = [];
+  let prevRef: Vec3 = [0, 0, 1];
+
+  for (let i = 0; i < count; i++) {
+    const pPrev = pts[Math.max(0, i - 1)];
+    const pNext = pts[Math.min(count - 1, i + 1)];
+    const tan = normalize3([
+      pNext[0] - pPrev[0],
+      pNext[1] - pPrev[1],
+      pNext[2] - pPrev[2],
+    ]);
+    let b1 = cross3(tan, prevRef);
+    if (Math.hypot(b1[0], b1[1], b1[2]) < 1e-4) {
+      b1 = cross3(tan, [1, 0, 0]);
+    }
+    b1 = normalize3(b1);
+    const b2 = normalize3(cross3(b1, tan));
+    prevRef = b2;
+
+    const r = radii[i];
+    const row: { p: Vec3; n: Vec3 }[] = [];
+    for (let j = 0; j < segs; j++) {
+      const th = (j / segs) * Math.PI * 2;
+      const cs = Math.cos(th);
+      const sn = Math.sin(th);
+      const nx = b1[0] * cs + b2[0] * sn;
+      const ny = b1[1] * cs + b2[1] * sn;
+      const nz = b1[2] * cs + b2[2] * sn;
+      const nOut = r < 1e-4 ? tan : normalize3([nx, ny, nz]);
+      row.push({
+        p: [pts[i][0] + nx * r, pts[i][1] + ny * r, pts[i][2] + nz * r],
+        n: nOut,
+      });
+    }
+    rings.push(row);
+  }
+
+  for (let i = 0; i < count - 1; i++) {
+    const r0 = radii[i] > 1e-4;
+    const r1 = radii[i + 1] > 1e-4;
+    const ringCol = cols[i] ?? cols[i + 1];
+    for (let j = 0; j < segs; j++) {
+      const jn = (j + 1) % segs;
+      const a = rings[i][j];
+      const b = rings[i + 1][j];
+      const d = rings[i + 1][jn];
+      const e = rings[i][jn];
+      if (r0 && r1) {
+        pushQuad(mesh, a.p, b.p, d.p, e.p, a.n, b.n, d.n, e.n, ringCol, rough);
+      } else if (r0 && !r1) {
+        pushTri(mesh, a.p, b.p, e.p, a.n, b.n, e.n, ringCol, rough);
+      } else if (!r0 && r1) {
+        pushTri(mesh, b.p, d.p, e.p, b.n, d.n, e.n, ringCol, rough);
+      }
+    }
+  }
+}
+
 function appendTorus(
   mesh: RawMeshData,
   majorR: number,
@@ -450,10 +518,24 @@ function buildLocalAccessoryMesh(acc: CompiledAccessory): RawMeshData {
     }
     case 'horn': {
       if (acc.taper > 0.2) {
-        // Wide sweeping S-curve Longhorn horn with dark-tipped ivory gradient
+        // Wide sweeping S-curve Longhorn horn with dark-tipped ivory or stag antler gradient
         const steps = 14;
         const upSign = acc.mirrorSign === -1 ? 1 : -1;
-        const tipCol: Vec3 = [0.27, 0.19, 0.14];
+        const tipCol: Vec3 =
+          acc.antlerStyle === 'crystalStag'
+            ? [0.48, 0.88, 1.0]
+            : acc.antlerStyle === 'ironStag'
+              ? [0.92, 0.72, 0.32]
+              : [0.27, 0.19, 0.14];
+        const beamPtAt = (t: number): Vec3 => {
+          const downDip = Math.sin(t * Math.PI) * 1.35;
+          const upSweep = Math.pow(Math.max(0, t - 0.30) / 0.70, 2.05) * 6.0;
+          return [
+            upSign * (upSweep - downDip) * acc.taper,
+            t * 2.15,
+            Math.sin(t * Math.PI * 0.85) * 2.2 * acc.taper,
+          ];
+        };
         const profile: {
           y: number;
           r: number;
@@ -464,8 +546,7 @@ function buildLocalAccessoryMesh(acc: CompiledAccessory): RawMeshData {
         for (let i = 0; i <= steps; i++) {
           const t = i / steps;
           const rad = Math.pow(1 - t, 0.65) * 1.05;
-          const downDip = Math.sin(t * Math.PI) * 1.35;
-          const upSweep = Math.pow(Math.max(0, t - 0.30) / 0.70, 2.05) * 6.0;
+          const pt = beamPtAt(t);
           const tipMix = Math.max(0, Math.min(1, (t - 0.56) / 0.40));
           const ringCol: Vec3 = [
             c[0] * (1 - tipMix) + tipCol[0] * tipMix,
@@ -473,14 +554,47 @@ function buildLocalAccessoryMesh(acc: CompiledAccessory): RawMeshData {
             c[2] * (1 - tipMix) + tipCol[2] * tipMix,
           ];
           profile.push({
-            y: t * 2.15,
+            y: pt[1],
             r: i === steps ? 0 : Math.max(0.06, rad),
-            xOff: upSign * (upSweep - downDip) * acc.taper,
-            zOff: Math.sin(t * Math.PI * 0.85) * 2.2 * acc.taper,
+            xOff: pt[0],
+            zOff: pt[2],
             c: ringCol,
           });
         }
         appendLatheProfile(m, profile, c, r, 12);
+
+        if (acc.antlerStyle) {
+          // 3 symmetrical stag antler prongs sprouting cleanly from the main S-curve beam
+          const prongs: { t0: number; dx: number; dy: number; dz: number; baseR: number }[] = [
+            { t0: 0.24, dx: 2.35, dy: 0.55, dz: 1.95, baseR: 0.56 },
+            { t0: 0.46, dx: 4.15, dy: 0.65, dz: 0.45, baseR: 0.64 },
+            { t0: 0.68, dx: 2.95, dy: 1.05, dz: -1.15, baseR: 0.48 },
+          ];
+          for (const pr of prongs) {
+            const p0 = beamPtAt(pr.t0);
+            const tinePts: Vec3[] = [];
+            const tineRadii: number[] = [];
+            const tineCols: Vec3[] = [];
+            const tSteps = 8;
+            for (let k = 0; k <= tSteps; k++) {
+              const s = k / tSteps;
+              const bendUp = Math.pow(s, 1.55);
+              tinePts.push([
+                p0[0] + upSign * pr.dx * (0.45 * s + 0.55 * bendUp),
+                p0[1] + pr.dy * s,
+                p0[2] + pr.dz * Math.sin(s * Math.PI * 0.52),
+              ]);
+              tineRadii.push(k === tSteps ? 0 : Math.max(0.05, pr.baseR * Math.pow(1 - s, 0.72)));
+              const tm = Math.max(0, Math.min(1, (s - 0.35) / 0.55));
+              tineCols.push([
+                c[0] * (1 - tm) + tipCol[0] * tm,
+                c[1] * (1 - tm) + tipCol[1] * tm,
+                c[2] * (1 - tm) + tipCol[2] * tm,
+              ]);
+            }
+            appendTaperedBranch(m, tinePts, tineRadii, tineCols, r, 10);
+          }
+        }
       } else {
         const bend = acc.bend || 0.5;
         const profile = [{ y: 0.0, r: 0.0, xOff: 0, zOff: 0 }];

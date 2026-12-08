@@ -731,15 +731,29 @@ export function exportAnimalToGlb(
     sceneRootNodes.push(nodeIdx);
   }
 
-  // 5. Bake Looping Animation Clips: Idle, Walk, Eat, Happy, Refuse
+  // 5. Bake Game-Ready Animation Clips (11 clips: Idle, Walk, Run, Jump, Eat, Sleep, Happy, Refuse, Attack, Hit, Faint)
   const gltfAnimations: Record<string, unknown>[] = [];
+
+  type BakeAnimMode =
+    | 'idle'
+    | 'walk'
+    | 'run'
+    | 'jump'
+    | 'eat'
+    | 'sleep'
+    | 'happy'
+    | 'refuse'
+    | 'attack'
+    | 'hit'
+    | 'faint';
 
   const bakeClip = (
     clipName: string,
-    mode: 'idle' | 'walk' | 'eat' | 'happy' | 'refuse',
+    mode: BakeAnimMode,
     duration: number,
     numIntervals: number,
-    loopBlendSec: number
+    loopBlendSec: number,
+    loopSeamless = true
   ) => {
     const frameCount = numIntervals + 1;
     const times = new Float32Array(frameCount);
@@ -759,14 +773,26 @@ export function exportAnimalToGlb(
       const ev = evaluateAnimalAnimation(rig, {
         idleBlend: mode === 'idle' ? 1 : 0,
         walkBlend: mode === 'walk' ? 1 : 0,
+        runBlend: mode === 'run' ? 1 : 0,
+        jumpBlend: mode === 'jump' ? 1 : 0,
         eatBlend: mode === 'eat' ? 1 : 0,
+        sleepBlend: mode === 'sleep' ? 1 : 0,
         happyBlend: mode === 'happy' ? 1 : 0,
         refuseBlend: mode === 'refuse' ? 1 : 0,
+        attackBlend: mode === 'attack' ? 1 : 0,
+        hitBlend: mode === 'hit' ? 1 : 0,
+        faintBlend: mode === 'faint' ? 1 : 0,
         idleTime: t,
         walkTime: t,
+        runTime: t,
+        jumpTime: t,
         eatTime: t,
+        sleepTime: t,
         happyTime: t,
         refuseTime: t,
+        attackTime: t,
+        hitTime: t,
+        faintTime: t,
       });
 
       const globalJointMats: Float32Array[] = [];
@@ -801,9 +827,14 @@ export function exportAnimalToGlb(
       const t = f === frameCount - 1 ? duration : (f / numIntervals) * duration;
       times[f] = t;
 
-      const cur = f === 0 ? frame0 : f === frameCount - 1 ? frame0 : sampleFrame(t);
+      const cur =
+        f === 0
+          ? frame0
+          : f === frameCount - 1 && loopSeamless
+            ? frame0
+            : sampleFrame(t);
       const blendBack =
-        loopBlendSec > 0 && t > duration - loopBlendSec
+        loopSeamless && loopBlendSec > 0 && t > duration - loopBlendSec
           ? smoothstep(duration - loopBlendSec, duration, t)
           : 0;
 
@@ -869,11 +900,17 @@ export function exportAnimalToGlb(
     });
   };
 
-  bakeClip('Idle', 'idle', 6.0, 120, 0.45);
-  bakeClip('Walk', 'walk', (2 * Math.PI) / 5.2, 48, 0.0);
-  bakeClip('Eat', 'eat', 3.4, 85, 0.25);
-  bakeClip('Happy', 'happy', 1.8, 54, 0.0);
-  bakeClip('Refuse', 'refuse', 2.2, 66, 0.0);
+  bakeClip('Idle', 'idle', 6.0, 120, 0.45, true);
+  bakeClip('Walk', 'walk', (2 * Math.PI) / 5.2, 48, 0.0, true);
+  bakeClip('Run', 'run', (2 * Math.PI) / 9.2, 40, 0.0, true);
+  bakeClip('Jump', 'jump', 1.6, 56, 0.0, true);
+  bakeClip('Eat', 'eat', 3.4, 85, 0.25, true);
+  bakeClip('Sleep', 'sleep', 4.0, 80, 0.0, true);
+  bakeClip('Happy', 'happy', 1.8, 54, 0.0, true);
+  bakeClip('Refuse', 'refuse', 2.2, 66, 0.0, true);
+  bakeClip('Attack', 'attack', 1.4, 48, 0.0, true);
+  bakeClip('Hit', 'hit', 0.95, 36, 0.0, true);
+  bakeClip('Faint', 'faint', 2.4, 72, 0.0, false);
 
   // Align BIN chunk to 4 bytes
   const binPad = (4 - (bin.byteLength % 4)) % 4;
