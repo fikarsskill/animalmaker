@@ -4,6 +4,7 @@ import type {
   PresetCategoryGroup,
   PresetMetadata,
 } from '../types/animal';
+import { createDefaultFurFolders, createFurStrokeTemplate } from './furPresets';
 
 interface LoadedPresetEntry {
   meta: PresetMetadata;
@@ -203,7 +204,7 @@ export function appendChildById(
 }
 
 export function createNewNodeTemplate(
-  kind: 'merger' | 'cutter' | 'placerAccessory' | 'spot' | 'furTuft' | 'furCoat'
+  kind: 'merger' | 'cutter' | 'placerAccessory' | 'spot' | 'furTuft' | 'furCoat' | 'furStroke'
 ): AnimalNode {
   const uid = `node-${Date.now().toString(36)}-${Math.floor(Math.random() * 999)}`;
   switch (kind) {
@@ -325,7 +326,7 @@ export function createNewNodeTemplate(
     case 'furCoat':
       return {
         id: uid,
-        name: 'Mantel Bulu Lebat',
+        name: 'Mantel Bulu Goresan',
         role: 'fur',
         shape: 'furCoat',
         op: 'union',
@@ -340,7 +341,6 @@ export function createNewNodeTemplate(
         taper: 0,
         bend: 0,
         furParams: {
-          density: 320,
           length: 0.24,
           gravity: 0.76,
           bangsLength: 1.65,
@@ -350,7 +350,9 @@ export function createNewNodeTemplate(
           underbellyFur: true,
         },
         placer: { enabled: false, alignToNormal: false, normalOffset: 0, anchorNormal: [0, 1, 0] },
-        children: [],
+        children: createDefaultFurFolders({ baseColor: '#B85D2C' }),
       };
+    case 'furStroke':
+      return createFurStrokeTemplate('#B85D2C');
   }
 }

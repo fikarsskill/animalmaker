@@ -3,15 +3,10 @@ import {
   extractAnimalRigFromPrims,
   MAX_BONES,
 } from './animation';
-import { buildFurClumpPrototype, type FurInstanceBuffers } from './furBuilder';
+import type { FurMeshBuffers } from './furBuilder';
 import type { GeneratedMesh } from './marchingCubes';
 import { mat4Invert, mat4Multiply, transformPoint } from './math';
-import {
-  BONE_FUR_COLLAR_0,
-  BONE_NECK,
-  FUR_COLLAR_BONE_COUNT,
-  type CompiledScene,
-} from './sdf';
+import { type CompiledScene } from './sdf';
 import type { Vec3 } from '../types/animal';
 
 const BONE_NAMES = [
@@ -32,12 +27,6 @@ const BONE_NAMES = [
   'Happy_R',
   'Refuse_L',
   'Refuse_R',
-  'FurCollar_0',
-  'FurCollar_1',
-  'FurCollar_2',
-  'FurCollar_3',
-  'FurCollar_4',
-  'FurCollar_5',
 ];
 
 const BONE_PARENTS = [
@@ -58,12 +47,6 @@ const BONE_PARENTS = [
   2,  // 14: Happy_R -> Head
   2,  // 15: Refuse_L -> Head
   2,  // 16: Refuse_R -> Head
-  BONE_NECK, // 17: FurCollar_0 -> Neck
-  BONE_NECK, // 18: FurCollar_1 -> Neck
-  BONE_NECK, // 19: FurCollar_2 -> Neck
-  BONE_NECK, // 20: FurCollar_3 -> Neck
-  BONE_NECK, // 21: FurCollar_4 -> Neck
-  BONE_NECK, // 22: FurCollar_5 -> Neck
 ];
 
 function clamp01(v: number): number {
@@ -455,7 +438,7 @@ export function exportAnimalToGlb(
   sdfMesh: GeneratedMesh,
   accMesh: GeneratedMesh,
   animalName: string,
-  fur?: FurInstanceBuffers
+  fur?: FurMeshBuffers
 ): Uint8Array {
   const bin = createBinBuilder();
   const rig = extractAnimalRigFromPrims(compiled.sdfPrims, compiled);
@@ -668,103 +651,50 @@ export function exportAnimalToGlb(
     sceneRootNodes.push(accNodeIdx);
   }
 
-  // 4. Instanced Fur Coat Baked to Skinned Mesh (Highland & Yak)
-  if (fur && fur.instanceCount > 0) {
-    const proto = buildFurClumpPrototype();
-    const protoVerts = proto.positions.length / 3;
-    const protoIndices = proto.indices;
-    const totalVerts = fur.instanceCount * protoVerts;
-    const furPos = new Float32Array(totalVerts * 3);
-    const furNorm = new Float32Array(totalVerts * 3);
+  // 4. Procedural Brush-Stroke Fur Coat Baked to Skinned Mesh (Highland & Yak)
+  if (fur && fur.vertexCount > 0 && fur.indices.length > 0) {
+    const totalVerts = fur.vertexCount;
+    const furPos = new Float32Array(fur.positions);
+    const furNorm = new Float32Array(fur.normals);
     const furCol = new Float32Array(totalVerts * 3);
     const furJoints = new Uint8Array(totalVerts * 4);
     const furWeights = new Float32Array(totalVerts * 4);
-    const furIdx = new Uint32Array(fur.instanceCount * protoIndices.length);
+    const furIdx = new Uint32Array(fur.indices);
+    const tipLightness = fur.tipLightness;
 
-    for (let inst = 0; inst < fur.instanceCount; inst++) {
-      const mOff = inst * 16;
-      const cOff = inst * 3;
-      const tOff = inst * 4;
-      const mats = fur.modelMatrices;
-      const tipLightness = fur.meta[tOff + 1];
-      const droop = fur.meta[tOff + 3];
-      const baseR = fur.colors[cOff];
-      const baseG = fur.colors[cOff + 1];
-      const baseB = fur.colors[cOff + 2];
+    for (let v = 0; v < totalVerts; v++) {
+      const vo3 = v * 3;
+      const vo4 = v * 4;
+      const t = Math.max(0, Math.min(1, fur.meta[vo4]));
+      const acrossU = fur.meta[vo4 + 1];
+      const baseR = fur.colors[vo3];
+      const baseG = fur.colors[vo3 + 1];
+      const baseB = fur.colors[vo3 + 2];
 
-      const j0 = Math.max(0, Math.min(MAX_BONES - 1, Math.round(fur.boneIndices[tOff])));
-      const j1 = Math.max(0, Math.min(MAX_BONES - 1, Math.round(fur.boneIndices[tOff + 1])));
-      const j2 = Math.max(0, Math.min(MAX_BONES - 1, Math.round(fur.boneIndices[tOff + 2])));
-      const j3 = Math.max(0, Math.min(MAX_BONES - 1, Math.round(fur.boneIndices[tOff + 3])));
-      let w0 = Math.max(0, fur.boneWeights[tOff]);
-      let w1 = Math.max(0, fur.boneWeights[tOff + 1]);
-      let w2 = Math.max(0, fur.boneWeights[tOff + 2]);
-      let w3 = Math.max(0, fur.boneWeights[tOff + 3]);
+      const rootAo = 0.56 + 0.44 * smoothstep(0.0, 0.55, t);
+      const edgeCrease = 1.0 - 0.16 * smoothstep(0.68, 1.0, Math.abs(acrossU));
+      const tipMix = t * t * tipLightness;
+      const sR = clamp01(mix(baseR * rootAo * edgeCrease, Math.min(1, baseR * 1.42 + 0.14), tipMix));
+      const sG = clamp01(mix(baseG * rootAo * edgeCrease, Math.min(1, baseG * 1.36 + 0.11), tipMix));
+      const sB = clamp01(mix(baseB * rootAo * edgeCrease, Math.min(1, baseB * 1.28 + 0.08), tipMix));
+      furCol[vo3] = srgbToLinear(sR);
+      furCol[vo3 + 1] = srgbToLinear(sG);
+      furCol[vo3 + 2] = srgbToLinear(sB);
+
+      furJoints[vo4] = Math.max(0, Math.min(MAX_BONES - 1, Math.round(fur.boneIndices[vo4])));
+      furJoints[vo4 + 1] = Math.max(0, Math.min(MAX_BONES - 1, Math.round(fur.boneIndices[vo4 + 1])));
+      furJoints[vo4 + 2] = Math.max(0, Math.min(MAX_BONES - 1, Math.round(fur.boneIndices[vo4 + 2])));
+      furJoints[vo4 + 3] = Math.max(0, Math.min(MAX_BONES - 1, Math.round(fur.boneIndices[vo4 + 3])));
+
+      let w0 = Math.max(0, fur.boneWeights[vo4]);
+      let w1 = Math.max(0, fur.boneWeights[vo4 + 1]);
+      let w2 = Math.max(0, fur.boneWeights[vo4 + 2]);
+      let w3 = Math.max(0, fur.boneWeights[vo4 + 3]);
       const wSum = w0 + w1 + w2 + w3 || 1;
-      w0 /= wSum; w1 /= wSum; w2 /= wSum; w3 /= wSum;
-
-      const vBase = inst * protoVerts;
-      for (let v = 0; v < protoVerts; v++) {
-        const lx = proto.positions[v * 3];
-        const ly = proto.positions[v * 3 + 1];
-        const lz = proto.positions[v * 3 + 2];
-        const t = proto.uvT[v];
-
-        const wx =
-          mats[mOff] * lx + mats[mOff + 4] * ly + mats[mOff + 8] * lz + mats[mOff + 12];
-        const wy =
-          mats[mOff + 1] * lx +
-          mats[mOff + 5] * ly +
-          mats[mOff + 9] * lz +
-          mats[mOff + 13] -
-          t * t * droop;
-        const wz =
-          mats[mOff + 2] * lx +
-          mats[mOff + 6] * ly +
-          mats[mOff + 10] * lz +
-          mats[mOff + 14];
-
-        const nlx = proto.normals[v * 3];
-        const nly = proto.normals[v * 3 + 1];
-        const nlz = proto.normals[v * 3 + 2];
-        const wnx = mats[mOff] * nlx + mats[mOff + 4] * nly + mats[mOff + 8] * nlz;
-        const wny = mats[mOff + 1] * nlx + mats[mOff + 5] * nly + mats[mOff + 9] * nlz;
-        const wnz = mats[mOff + 2] * nlx + mats[mOff + 6] * nly + mats[mOff + 10] * nlz;
-        const nLen = Math.hypot(wnx, wny, wnz) || 1;
-
-        const vo3 = (vBase + v) * 3;
-        furPos[vo3] = wx;
-        furPos[vo3 + 1] = wy;
-        furPos[vo3 + 2] = wz;
-        furNorm[vo3] = wnx / nLen;
-        furNorm[vo3 + 1] = wny / nLen;
-        furNorm[vo3 + 2] = wnz / nLen;
-
-        // Match root-AO to sunlit tip gradient from fur shader
-        const rootAo = 0.58 + 0.42 * smoothstep(0.0, 0.55, t);
-        const tipMix = t * t * tipLightness;
-        const sR = clamp01(mix(baseR * rootAo, Math.min(1, baseR * 1.42 + 0.14), tipMix));
-        const sG = clamp01(mix(baseG * rootAo, Math.min(1, baseG * 1.36 + 0.11), tipMix));
-        const sB = clamp01(mix(baseB * rootAo, Math.min(1, baseB * 1.28 + 0.08), tipMix));
-        furCol[vo3] = srgbToLinear(sR);
-        furCol[vo3 + 1] = srgbToLinear(sG);
-        furCol[vo3 + 2] = srgbToLinear(sB);
-
-        const vo4 = (vBase + v) * 4;
-        furJoints[vo4] = j0;
-        furJoints[vo4 + 1] = j1;
-        furJoints[vo4 + 2] = j2;
-        furJoints[vo4 + 3] = j3;
-        furWeights[vo4] = w0;
-        furWeights[vo4 + 1] = w1;
-        furWeights[vo4 + 2] = w2;
-        furWeights[vo4 + 3] = w3;
-      }
-
-      const iBase = inst * protoIndices.length;
-      for (let k = 0; k < protoIndices.length; k++) {
-        furIdx[iBase + k] = vBase + protoIndices[k];
-      }
+      furWeights[vo4] = w0 / wSum;
+      furWeights[vo4 + 1] = w1 / wSum;
+      furWeights[vo4 + 2] = w2 / wSum;
+      furWeights[vo4 + 3] = w3 / wSum;
     }
 
     const posAcc = addVec3Accessor(bin, furPos, 34962, true);
@@ -913,7 +843,7 @@ export function exportAnimalToGlb(
     const samplers: Record<string, unknown>[] = [];
     const channels: Record<string, unknown>[] = [];
 
-    for (let b = 0; b < BONE_FUR_COLLAR_0; b++) {
+    for (let b = 0; b < MAX_BONES; b++) {
       const tAcc = addVec3Accessor(bin, boneTrans[b]);
       const tSampler = samplers.length;
       samplers.push({ input: timeAcc, output: tAcc, interpolation: 'LINEAR' });
@@ -944,59 +874,6 @@ export function exportAnimalToGlb(
   bakeClip('Eat', 'eat', 3.4, 85, 0.25);
   bakeClip('Happy', 'happy', 1.8, 54, 0.0);
   bakeClip('Refuse', 'refuse', 2.2, 66, 0.0);
-
-  // Layered CollarFold pose clip (targets ONLY FurCollar_0..5 so Roblox layers it over Idle/Walk/Happy/Refuse)
-  if (fur && fur.instanceCount > 0) {
-    const foldEv = evaluateAnimalAnimation(rig, {
-      idleBlend: 0,
-      walkBlend: 0,
-      eatBlend: 0,
-      happyBlend: 0,
-      refuseBlend: 0,
-      collarFoldBlend: 1,
-      idleTime: 0,
-      walkTime: 0,
-      eatTime: 0,
-    });
-    const mNeckSkin = foldEv.boneMatrices.subarray(BONE_NECK * 16, BONE_NECK * 16 + 16);
-    const invNeckGlobal = mat4Invert(mat4Multiply(mNeckSkin, plusPivotMats[BONE_NECK]));
-    const foldTimes = new Float32Array([0, 1.0]);
-    const foldTimeAcc = addScalarFloatAccessor(bin, foldTimes, true);
-    const foldSamplers: Record<string, unknown>[] = [];
-    const foldChannels: Record<string, unknown>[] = [];
-
-    for (let k = 0; k < FUR_COLLAR_BONE_COUNT; k++) {
-      const b = BONE_FUR_COLLAR_0 + k;
-      const mSkin = foldEv.boneMatrices.subarray(b * 16, b * 16 + 16);
-      const globalMat = mat4Multiply(mSkin, plusPivotMats[b]);
-      const localMat = mat4Multiply(invNeckGlobal, globalMat);
-      const q = mat4ToQuat(localMat);
-      const tData = new Float32Array([
-        localMat[12], localMat[13], localMat[14],
-        localMat[12], localMat[13], localMat[14],
-      ]);
-      const rData = new Float32Array([
-        q[0], q[1], q[2], q[3],
-        q[0], q[1], q[2], q[3],
-      ]);
-
-      const tAcc = addVec3Accessor(bin, tData);
-      const tSampler = foldSamplers.length;
-      foldSamplers.push({ input: foldTimeAcc, output: tAcc, interpolation: 'LINEAR' });
-      foldChannels.push({ sampler: tSampler, target: { node: b, path: 'translation' } });
-
-      const rAcc = addVec4FloatAccessor(bin, rData);
-      const rSampler = foldSamplers.length;
-      foldSamplers.push({ input: foldTimeAcc, output: rAcc, interpolation: 'LINEAR' });
-      foldChannels.push({ sampler: rSampler, target: { node: b, path: 'rotation' } });
-    }
-
-    gltfAnimations.push({
-      name: 'CollarFold',
-      samplers: foldSamplers,
-      channels: foldChannels,
-    });
-  }
 
   // Align BIN chunk to 4 bytes
   const binPad = (4 - (bin.byteLength % 4)) % 4;

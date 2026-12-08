@@ -1,4 +1,11 @@
-export type NodeRole = 'root' | 'folder' | 'sdf' | 'accessory' | 'pattern' | 'fur';
+export type NodeRole =
+  | 'root'
+  | 'folder'
+  | 'sdf'
+  | 'accessory'
+  | 'pattern'
+  | 'fur'
+  | 'furStroke';
 
 export type SdfOp = 'smoothUnion' | 'union' | 'smoothSubtract';
 
@@ -24,7 +31,7 @@ export type AccessoryShape =
 
 export type PatternShape = 'spot' | 'stripes';
 
-export type FurShape = 'furCoat';
+export type FurShape = 'furCoat' | 'furStroke';
 
 export type AnyShape = SdfShape | AccessoryShape | PatternShape | FurShape | 'group';
 
@@ -49,7 +56,7 @@ export interface PatternParams {
 }
 
 export interface FurParams {
-  density: number;
+  density?: number;
   length: number;
   gravity: number;
   bangsLength: number;
@@ -57,6 +64,34 @@ export interface FurParams {
   tipLightness: number;
   swayAmount: number;
   underbellyFur: boolean;
+}
+
+export type FurZone =
+  | 'bangs'
+  | 'crown'
+  | 'head'
+  | 'neck'
+  | 'body'
+  | 'skirt'
+  | 'hump'
+  | 'dewlap'
+  | 'legFront'
+  | 'legBack';
+
+export interface FurStrokeParams {
+  zone: FurZone;
+  rayDir: Vec3;
+  anchorOffset?: Vec3;
+  sweepDir: Vec3;
+  endSweepDir?: Vec3;
+  length: number;
+  width: number;
+  thickness: number;
+  curve: number;
+  layerLift: number;
+  forks: 2 | 3 | 4;
+  crestLift?: number;
+  underbellyOnly?: boolean;
 }
 
 export interface AnimalNode {
@@ -78,6 +113,7 @@ export interface AnimalNode {
   placer: PlacerConfig;
   patternParams?: PatternParams;
   furParams?: FurParams;
+  furStrokeParams?: FurStrokeParams;
   /** Optional offset applied to children when this node (e.g. Neck) is disabled */
   collapsedChildOffset?: Vec3;
   children: AnimalNode[];

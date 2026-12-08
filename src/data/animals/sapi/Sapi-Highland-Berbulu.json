@@ -15,16 +15,32 @@
     "blend": 0.1,
     "color": "#B85D2C",
     "roughness": 0.84,
-    "position": [0, 0, 0],
-    "rotation": [0, 0, 0],
-    "scale": [1, 1, 1],
+    "position": [
+      0,
+      0,
+      0
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ],
     "taper": 0,
     "bend": 0,
     "placer": {
       "enabled": false,
       "alignToNormal": false,
       "normalOffset": 0,
-      "anchorNormal": [0, 1, 0]
+      "anchorNormal": [
+        0,
+        1,
+        0
+      ]
     },
     "children": [
       {
@@ -38,16 +54,32 @@
         "blend": 0.16,
         "color": "#B85D2C",
         "roughness": 0.86,
-        "position": [0, -0.08, -0.1],
-        "rotation": [0, 0, 0],
-        "scale": [0.44, 0.39, 0.72],
+        "position": [
+          0,
+          -0.08,
+          -0.1
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.44,
+          0.39,
+          0.72
+        ],
         "taper": 0.42,
         "bend": 0,
         "placer": {
           "enabled": false,
           "alignToNormal": false,
           "normalOffset": 0,
-          "anchorNormal": [0, 1, 0]
+          "anchorNormal": [
+            0,
+            1,
+            0
+          ]
         },
         "children": [
           {
@@ -61,28 +93,2728 @@
             "blend": 0,
             "color": "#C46633",
             "roughness": 0.86,
-            "position": [0, 0, 0],
-            "rotation": [0, 0, 0],
-            "scale": [1, 1, 1],
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ],
             "taper": 0,
             "bend": 0,
             "furParams": {
-              "density": 410,
               "length": 0.24,
               "gravity": 0.76,
               "bangsLength": 1.65,
               "skirtLength": 1.55,
               "tipLightness": 0.28,
               "swayAmount": 0.35,
-              "underbellyFur": true
+              "underbellyFur": false
             },
             "placer": {
               "enabled": false,
               "alignToNormal": false,
               "normalOffset": 0,
-              "anchorNormal": [0, 1, 0]
+              "anchorNormal": [
+                0,
+                1,
+                0
+              ]
             },
-            "children": []
+            "children": [
+              {
+                "id": "fur-folder-jambul",
+                "name": "Jambul",
+                "role": "folder",
+                "shape": "group",
+                "op": "union",
+                "enabled": true,
+                "mirrorX": false,
+                "blend": 0,
+                "color": "#D47B42",
+                "roughness": 0.86,
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "taper": 0,
+                "bend": 0,
+                "placer": {
+                  "enabled": false,
+                  "alignToNormal": false,
+                  "normalOffset": 0,
+                  "anchorNormal": [
+                    0,
+                    1,
+                    0
+                  ]
+                },
+                "children": [
+                  {
+                    "id": "fur-jambul-1",
+                    "name": "Jambul 1 (Tengah Dahi)",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": false,
+                    "blend": 0,
+                    "color": "#D47B42",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "bangs",
+                      "rayDir": [
+                        0,
+                        0.82,
+                        0.42
+                      ],
+                      "sweepDir": [
+                        0,
+                        -0.35,
+                        0.94
+                      ],
+                      "endSweepDir": [
+                        0,
+                        -0.88,
+                        0.48
+                      ],
+                      "length": 1.22,
+                      "width": 1.18,
+                      "thickness": 1.05,
+                      "curve": 0.04,
+                      "layerLift": 0.016,
+                      "forks": 4,
+                      "crestLift": 0.16
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-jambul-2",
+                    "name": "Jambul 2 (Poni Samping)",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#D47B42",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "bangs",
+                      "rayDir": [
+                        0.46,
+                        0.72,
+                        0.46
+                      ],
+                      "sweepDir": [
+                        0.22,
+                        -0.42,
+                        0.88
+                      ],
+                      "endSweepDir": [
+                        0.2,
+                        -0.9,
+                        0.38
+                      ],
+                      "length": 1.08,
+                      "width": 1.12,
+                      "thickness": 1,
+                      "curve": 0.14,
+                      "layerLift": 0.011,
+                      "forks": 4,
+                      "crestLift": 0.14
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-jambul-3",
+                    "name": "Jambul 3 (Mahkota & Sela Tanduk)",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#D47B42",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "crown",
+                      "rayDir": [
+                        0.24,
+                        0.94,
+                        -0.06
+                      ],
+                      "sweepDir": [
+                        0.28,
+                        -0.18,
+                        -0.94
+                      ],
+                      "endSweepDir": [
+                        0.3,
+                        -0.8,
+                        -0.52
+                      ],
+                      "length": 1.32,
+                      "width": 1.15,
+                      "thickness": 1,
+                      "curve": 0.1,
+                      "layerLift": 0.008,
+                      "forks": 4,
+                      "crestLift": 0.08
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-jambul-4",
+                    "name": "Mahkota Tengah Atas",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": false,
+                    "blend": 0,
+                    "color": "#D47B42",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "crown",
+                      "rayDir": [
+                        0,
+                        0.96,
+                        0.06
+                      ],
+                      "sweepDir": [
+                        0,
+                        -0.22,
+                        -0.96
+                      ],
+                      "endSweepDir": [
+                        0,
+                        -0.78,
+                        -0.62
+                      ],
+                      "length": 1.28,
+                      "width": 1.15,
+                      "thickness": 1,
+                      "curve": -0.04,
+                      "layerLift": 0.012,
+                      "forks": 4,
+                      "crestLift": 0.1
+                    },
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "id": "fur-folder-kepala",
+                "name": "Kepala & Pipi",
+                "role": "folder",
+                "shape": "group",
+                "op": "union",
+                "enabled": true,
+                "mirrorX": false,
+                "blend": 0,
+                "color": "#C46633",
+                "roughness": 0.86,
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "taper": 0,
+                "bend": 0,
+                "placer": {
+                  "enabled": false,
+                  "alignToNormal": false,
+                  "normalOffset": 0,
+                  "anchorNormal": [
+                    0,
+                    1,
+                    0
+                  ]
+                },
+                "children": [
+                  {
+                    "id": "fur-kepala-pelipis",
+                    "name": "Pelipis & Atas Mata",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "head",
+                      "rayDir": [
+                        0.76,
+                        0.46,
+                        0.36
+                      ],
+                      "sweepDir": [
+                        0.24,
+                        -0.68,
+                        0.68
+                      ],
+                      "endSweepDir": [
+                        0.22,
+                        -0.94,
+                        -0.24
+                      ],
+                      "length": 1.02,
+                      "width": 0.96,
+                      "thickness": 0.92,
+                      "curve": 0.12,
+                      "layerLift": 0.007,
+                      "forks": 3,
+                      "crestLift": 0.04
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-kepala-pipi-depan",
+                    "name": "Pipi Depan",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "head",
+                      "rayDir": [
+                        0.9,
+                        0.04,
+                        0.24
+                      ],
+                      "sweepDir": [
+                        0.12,
+                        -0.82,
+                        -0.54
+                      ],
+                      "endSweepDir": [
+                        0.05,
+                        -0.95,
+                        -0.3
+                      ],
+                      "length": 1.05,
+                      "width": 1.05,
+                      "thickness": 0.92,
+                      "curve": -0.08,
+                      "layerLift": 0.006,
+                      "forks": 3
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-kepala-pipi-belakang",
+                    "name": "Pipi Belakang ke Leher",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "head",
+                      "rayDir": [
+                        0.84,
+                        0.16,
+                        -0.34
+                      ],
+                      "sweepDir": [
+                        0.18,
+                        -0.78,
+                        -0.58
+                      ],
+                      "endSweepDir": [
+                        -0.24,
+                        -0.9,
+                        0.36
+                      ],
+                      "length": 1.48,
+                      "width": 1.16,
+                      "thickness": 0.96,
+                      "curve": -0.14,
+                      "layerLift": 0.009,
+                      "forks": 4
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-kepala-belakang",
+                    "name": "Belakang Kepala (Tengkuk)",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "head",
+                      "rayDir": [
+                        0.46,
+                        0.32,
+                        -0.84
+                      ],
+                      "sweepDir": [
+                        0.26,
+                        -0.82,
+                        -0.48
+                      ],
+                      "endSweepDir": [
+                        0.18,
+                        -0.92,
+                        -0.32
+                      ],
+                      "length": 1.25,
+                      "width": 1.15,
+                      "thickness": 0.95,
+                      "curve": 0.08,
+                      "layerLift": 0.007,
+                      "forks": 3
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-kepala-dagu",
+                    "name": "Dagu Bawah",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": false,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "head",
+                      "rayDir": [
+                        0,
+                        -0.9,
+                        0.18
+                      ],
+                      "sweepDir": [
+                        0,
+                        -0.62,
+                        -0.78
+                      ],
+                      "endSweepDir": [
+                        0,
+                        -0.86,
+                        -0.5
+                      ],
+                      "length": 0.95,
+                      "width": 1.12,
+                      "thickness": 0.88,
+                      "curve": 0,
+                      "layerLift": 0.005,
+                      "forks": 3
+                    },
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "id": "fur-folder-leher",
+                "name": "Leher & Dada",
+                "role": "folder",
+                "shape": "group",
+                "op": "union",
+                "enabled": true,
+                "mirrorX": false,
+                "blend": 0,
+                "color": "#C46633",
+                "roughness": 0.86,
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "taper": 0,
+                "bend": 0,
+                "placer": {
+                  "enabled": false,
+                  "alignToNormal": false,
+                  "normalOffset": 0,
+                  "anchorNormal": [
+                    0,
+                    1,
+                    0
+                  ]
+                },
+                "children": [
+                  {
+                    "id": "fur-leher-atas",
+                    "name": "Leher Atas & Surai Tengkuk",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "neck",
+                      "anchorOffset": [
+                        0,
+                        0.24,
+                        -0.05
+                      ],
+                      "rayDir": [
+                        0.36,
+                        0.92,
+                        -0.14
+                      ],
+                      "sweepDir": [
+                        0.38,
+                        -0.45,
+                        -0.8
+                      ],
+                      "endSweepDir": [
+                        0.22,
+                        -0.88,
+                        -0.42
+                      ],
+                      "length": 1.42,
+                      "width": 1.18,
+                      "thickness": 1,
+                      "curve": 0.1,
+                      "layerLift": 0.011,
+                      "forks": 4,
+                      "crestLift": 0.08
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-leher-tengah-dada",
+                    "name": "Leher ke Dada Tengah (Lengkung 1)",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#C96E38",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "neck",
+                      "anchorOffset": [
+                        0,
+                        0.08,
+                        0.1
+                      ],
+                      "rayDir": [
+                        0.88,
+                        0.22,
+                        0.36
+                      ],
+                      "sweepDir": [
+                        -0.28,
+                        -0.86,
+                        0.42
+                      ],
+                      "endSweepDir": [
+                        -0.46,
+                        -0.84,
+                        0.26
+                      ],
+                      "length": 1.68,
+                      "width": 1.24,
+                      "thickness": 0.96,
+                      "curve": -0.18,
+                      "layerLift": 0.009,
+                      "forks": 4
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-leher-dada-bawah",
+                    "name": "Dada Depan ke Bawah (Lengkung 2)",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#C96E38",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "neck",
+                      "anchorOffset": [
+                        0,
+                        -0.16,
+                        0.16
+                      ],
+                      "rayDir": [
+                        0.74,
+                        -0.46,
+                        0.48
+                      ],
+                      "sweepDir": [
+                        -0.22,
+                        -0.92,
+                        0.28
+                      ],
+                      "endSweepDir": [
+                        0.02,
+                        -0.98,
+                        0.12
+                      ],
+                      "length": 1.75,
+                      "width": 1.26,
+                      "thickness": 0.96,
+                      "curve": -0.12,
+                      "layerLift": 0.006,
+                      "forks": 4
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-leher-bahu",
+                    "name": "Leher Belakang ke Bahu (Lengkung 3)",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "neck",
+                      "anchorOffset": [
+                        0,
+                        0.04,
+                        -0.14
+                      ],
+                      "rayDir": [
+                        0.92,
+                        0.28,
+                        -0.26
+                      ],
+                      "sweepDir": [
+                        0.16,
+                        -0.9,
+                        -0.36
+                      ],
+                      "endSweepDir": [
+                        0.1,
+                        -0.96,
+                        -0.16
+                      ],
+                      "length": 1.62,
+                      "width": 1.24,
+                      "thickness": 0.96,
+                      "curve": 0.14,
+                      "layerLift": 0.008,
+                      "forks": 4
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-dada-tengah",
+                    "name": "Dada Tengah",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": false,
+                    "blend": 0,
+                    "color": "#C96E38",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "neck",
+                      "anchorOffset": [
+                        0,
+                        -0.08,
+                        0.22
+                      ],
+                      "rayDir": [
+                        0,
+                        -0.48,
+                        0.88
+                      ],
+                      "sweepDir": [
+                        0,
+                        -0.92,
+                        0.36
+                      ],
+                      "endSweepDir": [
+                        0,
+                        -0.98,
+                        -0.14
+                      ],
+                      "length": 1.56,
+                      "width": 1.22,
+                      "thickness": 0.98,
+                      "curve": 0,
+                      "layerLift": 0.01,
+                      "forks": 4
+                    },
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "id": "fur-folder-badan",
+                "name": "Badan",
+                "role": "folder",
+                "shape": "group",
+                "op": "union",
+                "enabled": true,
+                "mirrorX": false,
+                "blend": 0,
+                "color": "#C46633",
+                "roughness": 0.86,
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "taper": 0,
+                "bend": 0,
+                "placer": {
+                  "enabled": false,
+                  "alignToNormal": false,
+                  "normalOffset": 0,
+                  "anchorNormal": [
+                    0,
+                    1,
+                    0
+                  ]
+                },
+                "children": [
+                  {
+                    "id": "fur-punggung-tengah-depan",
+                    "name": "Punggung Tengah Depan",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": false,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "body",
+                      "anchorOffset": [
+                        0,
+                        0.12,
+                        0.42
+                      ],
+                      "rayDir": [
+                        0,
+                        0.98,
+                        0.1
+                      ],
+                      "sweepDir": [
+                        0,
+                        -0.18,
+                        -0.98
+                      ],
+                      "endSweepDir": [
+                        0,
+                        -0.35,
+                        -0.94
+                      ],
+                      "length": 1.58,
+                      "width": 1.24,
+                      "thickness": 1,
+                      "curve": 0.04,
+                      "layerLift": 0.012,
+                      "forks": 4,
+                      "crestLift": 0.08
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-punggung-tengah-belakang",
+                    "name": "Punggung Tengah Belakang",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": false,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "body",
+                      "anchorOffset": [
+                        0,
+                        0.1,
+                        -0.15
+                      ],
+                      "rayDir": [
+                        0,
+                        0.98,
+                        -0.12
+                      ],
+                      "sweepDir": [
+                        0,
+                        -0.22,
+                        -0.97
+                      ],
+                      "endSweepDir": [
+                        0,
+                        -0.68,
+                        -0.72
+                      ],
+                      "length": 1.62,
+                      "width": 1.26,
+                      "thickness": 1,
+                      "curve": -0.04,
+                      "layerLift": 0.011,
+                      "forks": 4,
+                      "crestLift": 0.08
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-punggung-atas-depan",
+                    "name": "Punggung Atas Depan",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "body",
+                      "anchorOffset": [
+                        0,
+                        0.08,
+                        0.52
+                      ],
+                      "rayDir": [
+                        0.68,
+                        0.72,
+                        0.06
+                      ],
+                      "sweepDir": [
+                        0.22,
+                        -0.68,
+                        -0.7
+                      ],
+                      "endSweepDir": [
+                        0.16,
+                        -0.9,
+                        -0.4
+                      ],
+                      "length": 1.52,
+                      "width": 1.22,
+                      "thickness": 0.96,
+                      "curve": 0.1,
+                      "layerLift": 0.01,
+                      "forks": 4
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-punggung-atas-tengah",
+                    "name": "Punggung Atas Tengah",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "body",
+                      "anchorOffset": [
+                        0,
+                        0.06,
+                        0.02
+                      ],
+                      "rayDir": [
+                        0.7,
+                        0.71,
+                        -0.05
+                      ],
+                      "sweepDir": [
+                        0.22,
+                        -0.72,
+                        -0.65
+                      ],
+                      "endSweepDir": [
+                        0.15,
+                        -0.92,
+                        -0.36
+                      ],
+                      "length": 1.58,
+                      "width": 1.25,
+                      "thickness": 0.96,
+                      "curve": 0.1,
+                      "layerLift": 0.01,
+                      "forks": 4
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-punggung-atas-belakang",
+                    "name": "Punggung Atas Belakang",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "body",
+                      "anchorOffset": [
+                        0,
+                        0.04,
+                        -0.48
+                      ],
+                      "rayDir": [
+                        0.68,
+                        0.72,
+                        -0.12
+                      ],
+                      "sweepDir": [
+                        0.2,
+                        -0.74,
+                        -0.64
+                      ],
+                      "endSweepDir": [
+                        0.14,
+                        -0.92,
+                        -0.35
+                      ],
+                      "length": 1.52,
+                      "width": 1.24,
+                      "thickness": 0.96,
+                      "curve": 0.08,
+                      "layerLift": 0.009,
+                      "forks": 4
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-rusuk-depan",
+                    "name": "Bahu & Rusuk Depan",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "body",
+                      "anchorOffset": [
+                        0,
+                        0,
+                        0.52
+                      ],
+                      "rayDir": [
+                        0.98,
+                        0.14,
+                        0.08
+                      ],
+                      "sweepDir": [
+                        0.14,
+                        -0.88,
+                        -0.44
+                      ],
+                      "endSweepDir": [
+                        0.06,
+                        -0.96,
+                        -0.24
+                      ],
+                      "length": 1.58,
+                      "width": 1.26,
+                      "thickness": 0.95,
+                      "curve": 0.1,
+                      "layerLift": 0.008,
+                      "forks": 4
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-rusuk-tengah",
+                    "name": "Rusuk Tengah",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "body",
+                      "anchorOffset": [
+                        0,
+                        0,
+                        0.04
+                      ],
+                      "rayDir": [
+                        0.99,
+                        0.1,
+                        -0.04
+                      ],
+                      "sweepDir": [
+                        0.14,
+                        -0.9,
+                        -0.4
+                      ],
+                      "endSweepDir": [
+                        0.06,
+                        -0.97,
+                        -0.22
+                      ],
+                      "length": 1.62,
+                      "width": 1.28,
+                      "thickness": 0.95,
+                      "curve": 0.1,
+                      "layerLift": 0.008,
+                      "forks": 4
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-pinggul-belakang",
+                    "name": "Pinggul & Paha Atas",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "body",
+                      "anchorOffset": [
+                        0,
+                        0,
+                        -0.46
+                      ],
+                      "rayDir": [
+                        0.98,
+                        0.12,
+                        -0.1
+                      ],
+                      "sweepDir": [
+                        0.14,
+                        -0.9,
+                        -0.4
+                      ],
+                      "endSweepDir": [
+                        0.05,
+                        -0.97,
+                        -0.2
+                      ],
+                      "length": 1.58,
+                      "width": 1.26,
+                      "thickness": 0.95,
+                      "curve": 0.08,
+                      "layerLift": 0.008,
+                      "forks": 4
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-bokong-samping",
+                    "name": "Bokong Belakang (Samping)",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "body",
+                      "anchorOffset": [
+                        0,
+                        0.04,
+                        -0.72
+                      ],
+                      "rayDir": [
+                        0.58,
+                        0.24,
+                        -0.78
+                      ],
+                      "sweepDir": [
+                        0.22,
+                        -0.88,
+                        -0.42
+                      ],
+                      "endSweepDir": [
+                        0.1,
+                        -0.96,
+                        -0.22
+                      ],
+                      "length": 1.48,
+                      "width": 1.18,
+                      "thickness": 0.94,
+                      "curve": 0.06,
+                      "layerLift": 0.007,
+                      "forks": 4
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-bokong-tengah",
+                    "name": "Bokong Tengah",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": false,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "body",
+                      "anchorOffset": [
+                        0,
+                        0.04,
+                        -0.78
+                      ],
+                      "rayDir": [
+                        0,
+                        0.28,
+                        -0.96
+                      ],
+                      "sweepDir": [
+                        0,
+                        -0.9,
+                        -0.42
+                      ],
+                      "endSweepDir": [
+                        0,
+                        -0.97,
+                        -0.2
+                      ],
+                      "length": 1.44,
+                      "width": 1.16,
+                      "thickness": 0.94,
+                      "curve": 0,
+                      "layerLift": 0.008,
+                      "forks": 3
+                    },
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "id": "fur-folder-rok",
+                "name": "Rok & Perut",
+                "role": "folder",
+                "shape": "group",
+                "op": "union",
+                "enabled": true,
+                "mirrorX": false,
+                "blend": 0,
+                "color": "#C46633",
+                "roughness": 0.86,
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "taper": 0,
+                "bend": 0,
+                "placer": {
+                  "enabled": false,
+                  "alignToNormal": false,
+                  "normalOffset": 0,
+                  "anchorNormal": [
+                    0,
+                    1,
+                    0
+                  ]
+                },
+                "children": [
+                  {
+                    "id": "fur-rok-depan",
+                    "name": "Rok Bahu Depan",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "skirt",
+                      "anchorOffset": [
+                        0,
+                        0,
+                        0.48
+                      ],
+                      "rayDir": [
+                        0.84,
+                        -0.54,
+                        0.04
+                      ],
+                      "sweepDir": [
+                        0.1,
+                        -0.94,
+                        -0.32
+                      ],
+                      "endSweepDir": [
+                        0,
+                        -0.99,
+                        -0.12
+                      ],
+                      "length": 1.38,
+                      "width": 1.24,
+                      "thickness": 0.92,
+                      "curve": 0.08,
+                      "layerLift": 0.005,
+                      "forks": 4
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-rok-tengah",
+                    "name": "Rok Perut Tengah",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "skirt",
+                      "anchorOffset": [
+                        0,
+                        0,
+                        0
+                      ],
+                      "rayDir": [
+                        0.82,
+                        -0.56,
+                        -0.04
+                      ],
+                      "sweepDir": [
+                        0.08,
+                        -0.95,
+                        -0.28
+                      ],
+                      "endSweepDir": [
+                        0,
+                        -0.99,
+                        -0.1
+                      ],
+                      "length": 1.45,
+                      "width": 1.28,
+                      "thickness": 0.92,
+                      "curve": 0.08,
+                      "layerLift": 0.005,
+                      "forks": 4
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-rok-belakang",
+                    "name": "Rok Paha Belakang",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "skirt",
+                      "anchorOffset": [
+                        0,
+                        0,
+                        -0.46
+                      ],
+                      "rayDir": [
+                        0.82,
+                        -0.56,
+                        -0.08
+                      ],
+                      "sweepDir": [
+                        0.08,
+                        -0.95,
+                        -0.28
+                      ],
+                      "endSweepDir": [
+                        0,
+                        -0.99,
+                        -0.1
+                      ],
+                      "length": 1.38,
+                      "width": 1.24,
+                      "thickness": 0.92,
+                      "curve": 0.06,
+                      "layerLift": 0.005,
+                      "forks": 4
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-perut-depan",
+                    "name": "Bulu Perut Bawah Depan",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": false,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "skirt",
+                      "anchorOffset": [
+                        0,
+                        0,
+                        0.36
+                      ],
+                      "rayDir": [
+                        0,
+                        -0.98,
+                        0.14
+                      ],
+                      "sweepDir": [
+                        0,
+                        -0.78,
+                        -0.62
+                      ],
+                      "endSweepDir": [
+                        0,
+                        -0.94,
+                        -0.34
+                      ],
+                      "length": 1.1,
+                      "width": 1.26,
+                      "thickness": 0.86,
+                      "curve": 0,
+                      "layerLift": 0.004,
+                      "forks": 3,
+                      "underbellyOnly": true
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-perut-tengah",
+                    "name": "Bulu Perut Bawah Tengah",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": false,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "skirt",
+                      "anchorOffset": [
+                        0,
+                        0,
+                        -0.14
+                      ],
+                      "rayDir": [
+                        0,
+                        -0.98,
+                        -0.1
+                      ],
+                      "sweepDir": [
+                        0,
+                        -0.78,
+                        -0.62
+                      ],
+                      "endSweepDir": [
+                        0,
+                        -0.94,
+                        -0.34
+                      ],
+                      "length": 1.12,
+                      "width": 1.28,
+                      "thickness": 0.86,
+                      "curve": 0,
+                      "layerLift": 0.004,
+                      "forks": 3,
+                      "underbellyOnly": true
+                    },
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "id": "fur-folder-kaki",
+                "name": "Kaki",
+                "role": "folder",
+                "shape": "group",
+                "op": "union",
+                "enabled": true,
+                "mirrorX": false,
+                "blend": 0,
+                "color": "#C46633",
+                "roughness": 0.86,
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "taper": 0,
+                "bend": 0,
+                "placer": {
+                  "enabled": false,
+                  "alignToNormal": false,
+                  "normalOffset": 0,
+                  "anchorNormal": [
+                    0,
+                    1,
+                    0
+                  ]
+                },
+                "children": [
+                  {
+                    "id": "fur-kaki-depan-luar",
+                    "name": "Kaki Depan Luar",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "legFront",
+                      "rayDir": [
+                        0.96,
+                        0.1,
+                        0.22
+                      ],
+                      "sweepDir": [
+                        0.08,
+                        -0.98,
+                        -0.14
+                      ],
+                      "length": 0.95,
+                      "width": 1.08,
+                      "thickness": 0.9,
+                      "curve": 0.05,
+                      "layerLift": 0.005,
+                      "forks": 3
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-kaki-depan-depan",
+                    "name": "Kaki Depan Depan",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "legFront",
+                      "rayDir": [
+                        0.18,
+                        0.1,
+                        0.98
+                      ],
+                      "sweepDir": [
+                        0.04,
+                        -0.98,
+                        -0.12
+                      ],
+                      "length": 0.95,
+                      "width": 1.08,
+                      "thickness": 0.9,
+                      "curve": -0.04,
+                      "layerLift": 0.005,
+                      "forks": 3
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-kaki-depan-dalam",
+                    "name": "Kaki Depan Dalam",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "legFront",
+                      "rayDir": [
+                        -0.96,
+                        0.1,
+                        0.12
+                      ],
+                      "sweepDir": [
+                        -0.08,
+                        -0.98,
+                        -0.12
+                      ],
+                      "length": 0.92,
+                      "width": 1.05,
+                      "thickness": 0.88,
+                      "curve": 0.04,
+                      "layerLift": 0.004,
+                      "forks": 3
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-kaki-depan-belakang",
+                    "name": "Kaki Depan Belakang",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "legFront",
+                      "rayDir": [
+                        0.12,
+                        0.1,
+                        -0.98
+                      ],
+                      "sweepDir": [
+                        0.04,
+                        -0.98,
+                        -0.18
+                      ],
+                      "length": 0.95,
+                      "width": 1.08,
+                      "thickness": 0.9,
+                      "curve": 0.04,
+                      "layerLift": 0.005,
+                      "forks": 3
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-kaki-belakang-luar",
+                    "name": "Kaki Belakang Luar",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "legBack",
+                      "rayDir": [
+                        0.96,
+                        0.1,
+                        0.18
+                      ],
+                      "sweepDir": [
+                        0.08,
+                        -0.98,
+                        -0.14
+                      ],
+                      "length": 0.95,
+                      "width": 1.08,
+                      "thickness": 0.9,
+                      "curve": 0.05,
+                      "layerLift": 0.005,
+                      "forks": 3
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-kaki-belakang-depan",
+                    "name": "Kaki Belakang Depan",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "legBack",
+                      "rayDir": [
+                        0.18,
+                        0.1,
+                        0.98
+                      ],
+                      "sweepDir": [
+                        0.04,
+                        -0.98,
+                        -0.12
+                      ],
+                      "length": 0.95,
+                      "width": 1.08,
+                      "thickness": 0.9,
+                      "curve": -0.04,
+                      "layerLift": 0.005,
+                      "forks": 3
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-kaki-belakang-dalam",
+                    "name": "Kaki Belakang Dalam",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "legBack",
+                      "rayDir": [
+                        -0.96,
+                        0.1,
+                        0.1
+                      ],
+                      "sweepDir": [
+                        -0.08,
+                        -0.98,
+                        -0.12
+                      ],
+                      "length": 0.92,
+                      "width": 1.05,
+                      "thickness": 0.88,
+                      "curve": 0.04,
+                      "layerLift": 0.004,
+                      "forks": 3
+                    },
+                    "children": []
+                  },
+                  {
+                    "id": "fur-kaki-belakang-belakang",
+                    "name": "Kaki Belakang Belakang",
+                    "role": "furStroke",
+                    "shape": "furStroke",
+                    "op": "union",
+                    "enabled": true,
+                    "mirrorX": true,
+                    "blend": 0,
+                    "color": "#C46633",
+                    "roughness": 0.86,
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ],
+                    "taper": 0,
+                    "bend": 0,
+                    "placer": {
+                      "enabled": false,
+                      "alignToNormal": false,
+                      "normalOffset": 0,
+                      "anchorNormal": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "furStrokeParams": {
+                      "zone": "legBack",
+                      "rayDir": [
+                        0.12,
+                        0.1,
+                        -0.98
+                      ],
+                      "sweepDir": [
+                        0.04,
+                        -0.98,
+                        -0.18
+                      ],
+                      "length": 0.95,
+                      "width": 1.08,
+                      "thickness": 0.9,
+                      "curve": 0.04,
+                      "layerLift": 0.005,
+                      "forks": 3
+                    },
+                    "children": []
+                  }
+                ]
+              }
+            ]
           },
           {
             "id": "legs-folder",
@@ -95,16 +2827,32 @@
             "blend": 0,
             "color": "#B85D2C",
             "roughness": 0.86,
-            "position": [0, 0, 0],
-            "rotation": [0, 0, 0],
-            "scale": [1, 1, 1],
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ],
             "taper": 0,
             "bend": 0,
             "placer": {
               "enabled": false,
               "alignToNormal": false,
               "normalOffset": 0,
-              "anchorNormal": [0, 1, 0]
+              "anchorNormal": [
+                0,
+                1,
+                0
+              ]
             },
             "children": [
               {
@@ -118,16 +2866,32 @@
                 "blend": 0.14,
                 "color": "#B85D2C",
                 "roughness": 0.86,
-                "position": [0.22, -0.44, 0.34],
-                "rotation": [0, 0, 0],
-                "scale": [0.135, 0.18, 0.135],
+                "position": [
+                  0.22,
+                  -0.44,
+                  0.34
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.135,
+                  0.18,
+                  0.135
+                ],
                 "taper": -0.35,
                 "bend": 0,
                 "placer": {
                   "enabled": true,
                   "alignToNormal": false,
                   "normalOffset": 0,
-                  "anchorNormal": [0.4, -0.9, 0.3]
+                  "anchorNormal": [
+                    0.4,
+                    -0.9,
+                    0.3
+                  ]
                 },
                 "children": [
                   {
@@ -141,16 +2905,32 @@
                     "blend": 0,
                     "color": "#4B3528",
                     "roughness": 0.48,
-                    "position": [0, -0.28, 0],
-                    "rotation": [0, 0, 0],
-                    "scale": [0.115, 0.1, 0.125],
+                    "position": [
+                      0,
+                      -0.28,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      0.115,
+                      0.1,
+                      0.125
+                    ],
                     "taper": 0,
                     "bend": 0,
                     "placer": {
                       "enabled": false,
                       "alignToNormal": false,
                       "normalOffset": 0,
-                      "anchorNormal": [0, -1, 0]
+                      "anchorNormal": [
+                        0,
+                        -1,
+                        0
+                      ]
                     },
                     "children": []
                   }
@@ -167,16 +2947,32 @@
                 "blend": 0.15,
                 "color": "#B85D2C",
                 "roughness": 0.86,
-                "position": [0.23, -0.44, -0.36],
-                "rotation": [0, 0, 0],
-                "scale": [0.145, 0.18, 0.145],
+                "position": [
+                  0.23,
+                  -0.44,
+                  -0.36
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.145,
+                  0.18,
+                  0.145
+                ],
                 "taper": -0.38,
                 "bend": 0,
                 "placer": {
                   "enabled": true,
                   "alignToNormal": false,
                   "normalOffset": 0,
-                  "anchorNormal": [0.4, -0.9, -0.3]
+                  "anchorNormal": [
+                    0.4,
+                    -0.9,
+                    -0.3
+                  ]
                 },
                 "children": [
                   {
@@ -190,16 +2986,32 @@
                     "blend": 0,
                     "color": "#4B3528",
                     "roughness": 0.48,
-                    "position": [0, -0.28, 0],
-                    "rotation": [0, 0, 0],
-                    "scale": [0.12, 0.1, 0.13],
+                    "position": [
+                      0,
+                      -0.28,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      0.12,
+                      0.1,
+                      0.13
+                    ],
                     "taper": 0,
                     "bend": 0,
                     "placer": {
                       "enabled": false,
                       "alignToNormal": false,
                       "normalOffset": 0,
-                      "anchorNormal": [0, -1, 0]
+                      "anchorNormal": [
+                        0,
+                        -1,
+                        0
+                      ]
                     },
                     "children": []
                   }
@@ -218,16 +3030,32 @@
             "blend": 0,
             "color": "#6F3518",
             "roughness": 0.78,
-            "position": [0, 0.16, -0.68],
-            "rotation": [0, 0, 0],
-            "scale": [0.21, 0.36, 0.21],
+            "position": [
+              0,
+              0.16,
+              -0.68
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.21,
+              0.36,
+              0.21
+            ],
             "taper": 0,
             "bend": 0.3,
             "placer": {
               "enabled": true,
               "alignToNormal": false,
               "normalOffset": 0,
-              "anchorNormal": [0, 0.3, -1]
+              "anchorNormal": [
+                0,
+                0.3,
+                -1
+              ]
             },
             "children": []
           },
@@ -242,17 +3070,37 @@
             "blend": 0.14,
             "color": "#B85D2C",
             "roughness": 0.86,
-            "position": [0, 0.3, 0.45],
-            "rotation": [24, 0, 0],
-            "scale": [0.27, 0.16, 0.27],
+            "position": [
+              0,
+              0.3,
+              0.45
+            ],
+            "rotation": [
+              24,
+              0,
+              0
+            ],
+            "scale": [
+              0.27,
+              0.16,
+              0.27
+            ],
             "taper": 0.12,
             "bend": 0,
-            "collapsedChildOffset": [0, 0.24, 0.42],
+            "collapsedChildOffset": [
+              0,
+              0.24,
+              0.42
+            ],
             "placer": {
               "enabled": false,
               "alignToNormal": false,
               "normalOffset": 0,
-              "anchorNormal": [0, 1, 0]
+              "anchorNormal": [
+                0,
+                1,
+                0
+              ]
             },
             "children": [
               {
@@ -266,16 +3114,32 @@
                 "blend": 0,
                 "color": "#F5C736",
                 "roughness": 0.24,
-                "position": [0, 0.01, 0.08],
-                "rotation": [2, 0, 0],
-                "scale": [0.3, 0.3, 0.3],
+                "position": [
+                  0,
+                  0.01,
+                  0.08
+                ],
+                "rotation": [
+                  2,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.3,
+                  0.3,
+                  0.3
+                ],
                 "taper": 0,
                 "bend": 0,
                 "placer": {
                   "enabled": true,
                   "alignToNormal": false,
                   "normalOffset": 0,
-                  "anchorNormal": [0, 0, 1],
+                  "anchorNormal": [
+                    0,
+                    0,
+                    1
+                  ],
                   "targetMode": "all",
                   "flushToSurface": true
                 },
@@ -292,16 +3156,32 @@
                 "blend": 0,
                 "color": "#D9544D",
                 "roughness": 0.62,
-                "position": [0, 0.01, 0.08],
-                "rotation": [2, 0, 0],
-                "scale": [0.3, 0.3, 0.3],
+                "position": [
+                  0,
+                  0.01,
+                  0.08
+                ],
+                "rotation": [
+                  2,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.3,
+                  0.3,
+                  0.3
+                ],
                 "taper": 0,
                 "bend": 0,
                 "placer": {
                   "enabled": true,
                   "alignToNormal": false,
                   "normalOffset": 0,
-                  "anchorNormal": [0, 0, 1],
+                  "anchorNormal": [
+                    0,
+                    0,
+                    1
+                  ],
                   "targetMode": "all",
                   "flushToSurface": true
                 },
@@ -318,16 +3198,32 @@
                 "blend": 0.1,
                 "color": "#B85D2C",
                 "roughness": 0.86,
-                "position": [0, 0.39, 0.14],
-                "rotation": [-14, 0, 0],
-                "scale": [0.48, 0.45, 0.46],
+                "position": [
+                  0,
+                  0.39,
+                  0.14
+                ],
+                "rotation": [
+                  -14,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.48,
+                  0.45,
+                  0.46
+                ],
                 "taper": 0.36,
                 "bend": 0,
                 "placer": {
                   "enabled": false,
                   "alignToNormal": false,
                   "normalOffset": 0,
-                  "anchorNormal": [0, 1, 0]
+                  "anchorNormal": [
+                    0,
+                    1,
+                    0
+                  ]
                 },
                 "children": [
                   {
@@ -341,16 +3237,32 @@
                     "blend": 0.08,
                     "color": "#EFC8B2",
                     "roughness": 0.72,
-                    "position": [0, -0.13, 0.39],
-                    "rotation": [4, 0, 0],
-                    "scale": [0.37, 0.25, 0.25],
+                    "position": [
+                      0,
+                      -0.13,
+                      0.39
+                    ],
+                    "rotation": [
+                      4,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      0.37,
+                      0.25,
+                      0.25
+                    ],
                     "taper": 0,
                     "bend": 0,
                     "placer": {
                       "enabled": true,
                       "alignToNormal": false,
                       "normalOffset": 0,
-                      "anchorNormal": [0, -0.2, 1]
+                      "anchorNormal": [
+                        0,
+                        -0.2,
+                        1
+                      ]
                     },
                     "children": [
                       {
@@ -364,16 +3276,32 @@
                         "blend": 0.035,
                         "color": "#D48A70",
                         "roughness": 0.82,
-                        "position": [0.16, 0.1, 0.21],
-                        "rotation": [0, 0, 0],
-                        "scale": [0.045, 0.045, 0.055],
+                        "position": [
+                          0.16,
+                          0.1,
+                          0.21
+                        ],
+                        "rotation": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "scale": [
+                          0.045,
+                          0.045,
+                          0.055
+                        ],
                         "taper": 0,
                         "bend": 0,
                         "placer": {
                           "enabled": true,
                           "alignToNormal": false,
                           "normalOffset": 0,
-                          "anchorNormal": [0.3, 0.2, 0.9]
+                          "anchorNormal": [
+                            0.3,
+                            0.2,
+                            0.9
+                          ]
                         },
                         "children": []
                       },
@@ -388,16 +3316,32 @@
                         "blend": 0,
                         "color": "#9A5440",
                         "roughness": 0.68,
-                        "position": [0, -0.06, 0.24],
-                        "rotation": [8, 0, 0],
-                        "scale": [0.22, 0.11, 0.14],
+                        "position": [
+                          0,
+                          -0.06,
+                          0.24
+                        ],
+                        "rotation": [
+                          8,
+                          0,
+                          0
+                        ],
+                        "scale": [
+                          0.22,
+                          0.11,
+                          0.14
+                        ],
                         "taper": 0,
                         "bend": 0.22,
                         "placer": {
                           "enabled": true,
                           "alignToNormal": false,
                           "normalOffset": 0,
-                          "anchorNormal": [0, -0.3, 0.9],
+                          "anchorNormal": [
+                            0,
+                            -0.3,
+                            0.9
+                          ],
                           "targetMode": "parentAndSiblings",
                           "flushToSurface": true
                         },
@@ -416,16 +3360,32 @@
                     "blend": 0,
                     "color": "#19191B",
                     "roughness": 0.05,
-                    "position": [0.405, 0.03, 0.237],
-                    "rotation": [0, 0, 0],
-                    "scale": [0.068, 0.06, 0.068],
+                    "position": [
+                      0.405,
+                      0.03,
+                      0.237
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      0.068,
+                      0.06,
+                      0.068
+                    ],
                     "taper": 0,
                     "bend": 0,
                     "placer": {
                       "enabled": true,
                       "alignToNormal": true,
                       "normalOffset": 0,
-                      "anchorNormal": [0.84, 0.07, 0.53],
+                      "anchorNormal": [
+                        0.84,
+                        0.07,
+                        0.53
+                      ],
                       "targetMode": "parentAndSiblings",
                       "flushToSurface": true
                     },
@@ -442,16 +3402,32 @@
                     "blend": 0,
                     "color": "#B85D2C",
                     "roughness": 0.78,
-                    "position": [0.405, 0.18, -0.02],
-                    "rotation": [8, 0, -24],
-                    "scale": [0.115, 0.18, 0.115],
+                    "position": [
+                      0.405,
+                      0.18,
+                      -0.02
+                    ],
+                    "rotation": [
+                      8,
+                      0,
+                      -24
+                    ],
+                    "scale": [
+                      0.115,
+                      0.18,
+                      0.115
+                    ],
                     "taper": 0,
                     "bend": 0.2,
                     "placer": {
                       "enabled": true,
                       "alignToNormal": true,
                       "normalOffset": 0,
-                      "anchorNormal": [0.89, 0.45, -0.04],
+                      "anchorNormal": [
+                        0.89,
+                        0.45,
+                        -0.04
+                      ],
                       "targetMode": "parentAndSiblings",
                       "flushToSurface": true
                     },
@@ -468,16 +3444,32 @@
                     "blend": 0,
                     "color": "#DFCBB0",
                     "roughness": 0.42,
-                    "position": [0.24, 0.35, -0.02],
-                    "rotation": [6, 0, -26],
-                    "scale": [0.05, 0.145, 0.05],
+                    "position": [
+                      0.24,
+                      0.35,
+                      -0.02
+                    ],
+                    "rotation": [
+                      6,
+                      0,
+                      -26
+                    ],
+                    "scale": [
+                      0.05,
+                      0.145,
+                      0.05
+                    ],
                     "taper": 0,
                     "bend": -0.45,
                     "placer": {
                       "enabled": true,
                       "alignToNormal": true,
                       "normalOffset": 0,
-                      "anchorNormal": [0.56, 0.82, -0.04],
+                      "anchorNormal": [
+                        0.56,
+                        0.82,
+                        -0.04
+                      ],
                       "targetMode": "parentAndSiblings",
                       "flushToSurface": true
                     },

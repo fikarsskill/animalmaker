@@ -13,6 +13,7 @@ import {
 import type {
   AnimalNode,
   FurParams,
+  FurStrokeParams,
   PlacerTargetMode,
   SdfOp,
   SdfShape,
@@ -36,13 +37,6 @@ export const BONE_HAPPY_L = 13;
 export const BONE_HAPPY_R = 14;
 export const BONE_REFUSE_L = 15;
 export const BONE_REFUSE_R = 16;
-export const FUR_COLLAR_BONE_COUNT = 6;
-export const BONE_FUR_COLLAR_0 = 17;
-export const BONE_FUR_COLLAR_1 = 18;
-export const BONE_FUR_COLLAR_2 = 19;
-export const BONE_FUR_COLLAR_3 = 20;
-export const BONE_FUR_COLLAR_4 = 21;
-export const BONE_FUR_COLLAR_5 = 22;
 
 export interface CompiledSdfPrim {
   id: string;
@@ -92,11 +86,21 @@ export interface CompiledStripes {
   invBodyMatrix: Float32Array;
 }
 
+export interface CompiledFurStroke {
+  id: string;
+  name: string;
+  color: Vec3;
+  roughness: number;
+  params: FurStrokeParams;
+  sideSign: 1 | -1;
+}
+
 export interface CompiledFurCoat {
   enabled: boolean;
   color: Vec3;
   roughness: number;
   params: FurParams;
+  strokes: CompiledFurStroke[];
   invHeadMatrix: Float32Array;
   invBodyMatrix: Float32Array;
   headWorldPos: Vec3 | null;
@@ -187,6 +191,7 @@ export function compileAnimalScene(root: AnimalNode): CompiledScene {
       swayAmount: 0.35,
       underbellyFur: true,
     },
+    strokes: [],
     invHeadMatrix: mat4Identity(),
     invBodyMatrix: mat4Identity(),
     headWorldPos: null,
@@ -274,9 +279,9 @@ export function compileAnimalScene(root: AnimalNode): CompiledScene {
     }
 
     const sides: (1 | -1)[] = node.mirrorX ? [1, -1] : [1];
-    // Children inherit transform (for Neck disabled, children still render!)
+    // Children inherit transform (for Neck disabled with collapsedChildOffset, head still renders; folders respect node.enabled)
     const childrenActive =
-      node.role === 'folder' || node.id === 'neck' ? parentEnabled : isActive;
+      node.id === 'neck' ? parentEnabled : isActive;
 
     for (const side of sides) {
       const sideLocal =
@@ -355,6 +360,29 @@ export function compileAnimalScene(root: AnimalNode): CompiledScene {
               underbellyFur: fp?.underbellyFur ?? true,
             },
           };
+        } else if (node.role === 'furStroke') {
+          const sp = node.furStrokeParams;
+          if (sp) {
+            furCoat.strokes.push({
+              id: node.id,
+              name: node.name,
+              color: hexToRgb(node.color),
+              roughness: node.roughness,
+              sideSign: side,
+              params: {
+                ...sp,
+                rayDir: [sp.rayDir[0] * side, sp.rayDir[1], sp.rayDir[2]],
+                anchorOffset: sp.anchorOffset
+                  ? [sp.anchorOffset[0] * side, sp.anchorOffset[1], sp.anchorOffset[2]]
+                  : undefined,
+                sweepDir: [sp.sweepDir[0] * side, sp.sweepDir[1], sp.sweepDir[2]],
+                endSweepDir: sp.endSweepDir
+                  ? [sp.endSweepDir[0] * side, sp.endSweepDir[1], sp.endSweepDir[2]]
+                  : undefined,
+                curve: sp.curve * side,
+              },
+            });
+          }
         } else if (node.role === 'pattern') {
           if (node.shape === 'spot') {
             const spotWorld = mat4Multiply(

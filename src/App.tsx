@@ -47,7 +47,6 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string>(initialPreset.meta.defaultSelectedId);
   const [shading, setShading] = useState<ShadingMode>('clay');
   const [animMode, setAnimMode] = useState<AnimationMode>('idle');
-  const [collarFold, setCollarFold] = useState<boolean>(true);
   const [resolution, setResolution] = useState<number>(36);
   const [adaptiveChildren, setAdaptiveChildren] = useState<boolean>(true);
 
@@ -132,7 +131,28 @@ export default function App() {
 
   const handleUpdateSelected = (updater: (n: AnimalNode) => AnimalNode) => {
     setRoot((prev) =>
-      updateNodeWithAdaptiveChildren(prev, selectedId, updater, adaptiveChildren)
+      updateNodeWithAdaptiveChildren(
+        prev,
+        selectedId,
+        (n) => {
+          const next = updater(n);
+          if (n.role === 'fur' && next.color !== n.color) {
+            const syncColor = (children: AnimalNode[]): AnimalNode[] =>
+              children.map((ch) => ({
+                ...ch,
+                color:
+                  ch.role === 'furStroke' &&
+                  ch.color.toUpperCase() === n.color.toUpperCase()
+                    ? next.color
+                    : ch.color,
+                children: syncColor(ch.children),
+              }));
+            return { ...next, children: syncColor(next.children) };
+          }
+          return next;
+        },
+        adaptiveChildren
+      )
     );
   };
 
@@ -143,7 +163,7 @@ export default function App() {
   };
 
   const handleAddNode = (
-    kind: 'merger' | 'cutter' | 'placerAccessory' | 'spot' | 'furTuft' | 'furCoat',
+    kind: 'merger' | 'cutter' | 'placerAccessory' | 'spot' | 'furTuft' | 'furCoat' | 'furStroke',
     targetId: string
   ) => {
     const newNode = createNewNodeTemplate(kind);
@@ -156,11 +176,22 @@ export default function App() {
         : 'body';
     } else if (kind === 'furCoat') {
       containerId = findNodeById(root, 'body') ? 'body' : 'root';
+    } else if (kind === 'furStroke') {
+      if (target && (target.role === 'fur' || target.role === 'folder')) {
+        containerId = target.id;
+      } else if (target && target.role === 'furStroke') {
+        containerId = compiled.parentIds.get(targetId) || 'fur-coat';
+      } else if (findNodeById(root, 'fur-coat')) {
+        containerId = 'fur-coat';
+      } else {
+        containerId = findNodeById(root, 'body') ? 'body' : 'root';
+      }
     } else if (
       !target ||
       target.role === 'accessory' ||
       target.role === 'pattern' ||
       target.role === 'fur' ||
+      target.role === 'furStroke' ||
       target.op === 'smoothSubtract'
     ) {
       containerId =
@@ -353,7 +384,7 @@ export default function App() {
             type="button"
             onClick={handleExportGlb}
             className="px-4 py-1.5 text-xs font-semibold rounded-md bg-[#E58B49] text-[#141518] hover:bg-[#EDA067] transition-colors whitespace-nowrap shrink-0"
-            title="Export glTF Binary (.GLB) dengan Rig & Animasi Idle, Walk, Eat, Happy, Refuse, CollarFold"
+            title="Export glTF Binary (.GLB) dengan Rig & Animasi Idle, Walk, Eat, Happy, Refuse"
           >
             Export GLB + Animasi
           </button>
@@ -378,12 +409,9 @@ export default function App() {
           selectedNode={selectedNode}
           shading={shading}
           animMode={animMode}
-          collarFold={collarFold}
-          hasFurCoat={compiled.furCoat.enabled}
           resolution={resolution}
           onChangeShading={setShading}
           onChangeAnimMode={setAnimMode}
-          onToggleCollarFold={() => setCollarFold((v) => !v)}
           onChangeResolution={setResolution}
           onPlacerMove={handlePlacerMove}
         />

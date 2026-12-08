@@ -23,8 +23,7 @@ import {
 } from './sdf';
 import {
   appendBakedFurObjLines,
-  buildFurClumpPrototype,
-  type FurInstanceBuffers,
+  type FurMeshBuffers,
 } from './furBuilder';
 import type { GeneratedMesh } from './marchingCubes';
 import type { Vec3 } from '../types/animal';
@@ -35,6 +34,7 @@ interface RawMeshData {
   colors: number[];
   roughness: number[];
   centers?: number[];
+  pendantStart?: number;
   /** Vertex-index pairs in `positions/3` for clean quad-only wireframe lines */
   wirePairs: number[];
   /** 4 indices per face (4th is -1 for triangle caps) for clean quad OBJ export */
@@ -556,6 +556,7 @@ function buildLocalAccessoryMesh(acc: CompiledAccessory): RawMeshData {
       ];
       appendLatheProfile(m, bellProfile, c, Math.min(r, 0.22), 12);
       appendSphere(m, 0, -0.66, 1.12, 0.11, 0.11, 0.11, [0.55, 0.38, 0.12], 0.3, 4, 6);
+      m.pendantStart = beforeBell;
       const afterBell = m.positions.length / 3;
       for (let k = beforeBell; k < afterBell; k++) {
         m.centers.push(0, 0, 1.0);
@@ -1324,15 +1325,100 @@ export function buildAccessoriesMesh(
           )
         : null;
 
+    let bellPendantBasis: {
+      attachSurf: Vec3;
+      rightW: Vec3;
+      upW: Vec3;
+      fwdW: Vec3;
+      sx: number;
+      sy: number;
+      sz: number;
+    } | null = null;
+    if (shouldConform && acc.shape === 'bell' && raw.pendantStart !== undefined) {
+      const xAxisW = transformDir(wm, [1, 0, 0]);
+      const zAxisW = transformDir(wm, [0, 0, 1]);
+      const sx = Math.hypot(xAxisW[0], xAxisW[1], xAxisW[2]) || accSyW;
+      const sz = Math.hypot(zAxisW[0], zAxisW[1], zAxisW[2]) || accSyW;
+      const rightW = normalize3(xAxisW);
+      const strapUpW = normalize3(yAxisW);
+      const attachCw = transformPoint(wm, [0, 0, 1.0]);
+      const radDir = normalize3([
+        attachCw[0] - axisCenterW[0],
+        attachCw[1] - axisCenterW[1],
+        attachCw[2] - axisCenterW[2],
+      ]);
+      let rCur = Math.hypot(
+        attachCw[0] - axisCenterW[0],
+        attachCw[1] - axisCenterW[1],
+        attachCw[2] - axisCenterW[2]
+      );
+      const desiredOffset = acc.normalOffset + 0.035;
+      for (let iter = 0; iter < 10; iter++) {
+        const px = axisCenterW[0] + radDir[0] * rCur;
+        const py = axisCenterW[1] + radDir[1] * rCur;
+        const pz = axisCenterW[2] + radDir[2] * rCur;
+        const d = evaluateSdfDistance(targetPrims, px, py, pz) - desiredOffset;
+        if (Math.abs(d) < 0.0004) break;
+        rCur = Math.max(0.18, Math.min(0.65, rCur - d));
+      }
+      const attachSurf: Vec3 = [
+        axisCenterW[0] + radDir[0] * rCur,
+        axisCenterW[1] + radDir[1] * rCur,
+        axisCenterW[2] + radDir[2] * rCur,
+      ];
+      // Hang the bell downward with gravity (cap pitch tilt at 15 deg so steep neck collars don't push bell into chest)
+      const worldUpProj = normalize3([
+        -rightW[0] * rightW[1],
+        1 - rightW[1] * rightW[1],
+        -rightW[2] * rightW[1],
+      ]);
+      const fwdInPlane = normalize3(cross3(rightW, worldUpProj));
+      const rawTilt = Math.acos(Math.max(-1, Math.min(1, dot3(strapUpW, worldUpProj))));
+      const tiltSign = dot3(strapUpW, fwdInPlane) >= 0 ? 1 : -1;
+      const cappedTilt = Math.min(rawTilt, (15 * Math.PI) / 180) * tiltSign;
+      const ct = Math.cos(cappedTilt);
+      const st = Math.sin(cappedTilt);
+      const upW = normalize3([
+        worldUpProj[0] * ct + fwdInPlane[0] * st,
+        worldUpProj[1] * ct + fwdInPlane[1] * st,
+        worldUpProj[2] * ct + fwdInPlane[2] * st,
+      ]);
+      const fwdW = normalize3(cross3(rightW, upW));
+      bellPendantBasis = { attachSurf, rightW, upW, fwdW, sx, sy: accSyW, sz };
+    }
+
     for (let i = 0; i < raw.positions.length; i += 3) {
       const lx = raw.positions[i];
       const ly = raw.positions[i + 1];
       const lz = raw.positions[i + 2];
 
       let wp = transformPoint(wm, [lx, ly, lz]);
+      let overrideNormal: Vec3 | null = null;
 
       if (shouldConform) {
-        if ((acc.shape === 'bell' || acc.shape === 'ribbon') && raw.centers) {
+        if (
+          bellPendantBasis &&
+          raw.pendantStart !== undefined &&
+          i >= raw.pendantStart * 3
+        ) {
+          const b = bellPendantBasis;
+          const ox = lx * b.sx;
+          const oy = ly * b.sy;
+          const oz = (lz - 1.0) * b.sz;
+          wp = [
+            b.attachSurf[0] + b.rightW[0] * ox + b.upW[0] * oy + b.fwdW[0] * oz,
+            b.attachSurf[1] + b.rightW[1] * ox + b.upW[1] * oy + b.fwdW[1] * oz,
+            b.attachSurf[2] + b.rightW[2] * ox + b.upW[2] * oy + b.fwdW[2] * oz,
+          ];
+          const nx = raw.normals[i];
+          const ny = raw.normals[i + 1];
+          const nz = raw.normals[i + 2];
+          overrideNormal = normalize3([
+            b.rightW[0] * nx + b.upW[0] * ny + b.fwdW[0] * nz,
+            b.rightW[1] * nx + b.upW[1] * ny + b.fwdW[1] * nz,
+            b.rightW[2] * nx + b.upW[2] * ny + b.fwdW[2] * nz,
+          ]);
+        } else if ((acc.shape === 'bell' || acc.shape === 'ribbon') && raw.centers) {
           // Radial 360 collar wrap in the strap plane so strap rides cleanly outside neck/chest bulges
           const cw = transformPoint(wm, [
             raw.centers[i],
@@ -1452,13 +1538,15 @@ export function buildAccessoriesMesh(
         }
       }
 
-      const wn = normalize3(
-        transformDir(wm, [
-          raw.normals[i],
-          raw.normals[i + 1],
-          raw.normals[i + 2],
-        ])
-      );
+      const wn =
+        overrideNormal ??
+        normalize3(
+          transformDir(wm, [
+            raw.normals[i],
+            raw.normals[i + 1],
+            raw.normals[i + 2],
+          ])
+        );
       outPos.push(wp[0], wp[1], wp[2]);
       outNorm.push(wn[0], wn[1], wn[2]);
       outCol.push(raw.colors[i], raw.colors[i + 1], raw.colors[i + 2]);
@@ -1709,7 +1797,7 @@ export function exportMeshesToObj(
   sdfMesh: GeneratedMesh,
   accMesh: GeneratedMesh,
   animalName: string,
-  fur?: FurInstanceBuffers
+  fur?: FurMeshBuffers
 ): string {
   const lines: string[] = [
     `# WhimsySculpt WebGL2 Quad-Topology Export - ${animalName}`,
@@ -1767,8 +1855,8 @@ export function exportMeshesToObj(
 
   appendQuadGroup(sdfMesh, 'Organic_SDF_Quad_Body');
   appendQuadGroup(accMesh, 'Placer_Quad_Accessories');
-  if (fur && fur.instanceCount > 0) {
-    vOffset = appendBakedFurObjLines(buildFurClumpPrototype(), fur, vOffset, lines);
+  if (fur && fur.vertexCount > 0) {
+    vOffset = appendBakedFurObjLines(fur, vOffset, lines);
   }
 
   return lines.join('\n');

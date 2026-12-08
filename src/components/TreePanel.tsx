@@ -23,7 +23,7 @@ interface TreePanelProps {
   onSelect: (id: string) => void;
   onToggleEnabled: (id: string) => void;
   onAddNode: (
-    kind: 'merger' | 'cutter' | 'placerAccessory' | 'spot' | 'furTuft' | 'furCoat',
+    kind: 'merger' | 'cutter' | 'placerAccessory' | 'spot' | 'furTuft' | 'furCoat' | 'furStroke',
     targetParentId: string
   ) => void;
 }
@@ -33,6 +33,7 @@ function getRoleIcon(node: AnimalNode) {
   if (node.role === 'folder') return <Folder className="w-3.5 h-3.5 text-neutral-400" />;
   if (node.role === 'pattern') return <Paintbrush className="w-3.5 h-3.5 text-amber-300/80" />;
   if (node.role === 'fur') return <Wind className="w-3.5 h-3.5 text-orange-300" />;
+  if (node.role === 'furStroke') return <Wind className="w-3.5 h-3.5 text-amber-300/90" />;
   if (node.role === 'accessory') {
     return node.shape === 'furTuft' ? (
       <Sparkles className="w-3.5 h-3.5 text-amber-200/80" />
@@ -53,6 +54,7 @@ function getRoleLabel(node: AnimalNode): string {
   if (node.role === 'root') return 'Root';
   if (node.role === 'folder') return 'Folder';
   if (node.role === 'fur') return 'Bulu';
+  if (node.role === 'furStroke') return 'Goresan';
   if (node.role === 'pattern') return node.shape === 'stripes' ? 'Belang' : 'Totol';
   if (node.role === 'accessory') return node.placer.enabled ? 'Placer' : 'Mesh';
   if (node.op === 'smoothSubtract') return 'Cutter';
@@ -256,7 +258,18 @@ export const TreePanel: React.FC<TreePanelProps> = ({
               className="w-full text-left px-2.5 py-1.5 text-xs text-neutral-200 hover:bg-white/8 rounded flex items-center gap-2"
             >
               <Wind className="w-3.5 h-3.5 text-orange-300" />
-              <span>Mantel Bulu Lebat (Instanced)</span>
+              <span>Mantel Bulu (Goresan Kuas)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onAddNode('furStroke', selectedId);
+                setAddMenuOpen(false);
+              }}
+              className="w-full text-left px-2.5 py-1.5 text-xs text-neutral-200 hover:bg-white/8 rounded flex items-center gap-2"
+            >
+              <Wind className="w-3.5 h-3.5 text-amber-300" />
+              <span>Goresan Bulu Baru</span>
             </button>
           </div>
         )}

@@ -1,3 +1,4 @@
+import { createDefaultFurFolders } from '../data/furPresets';
 import {
   computePointSkinWeights,
   extractAnimalRigFromPrims,
@@ -10,147 +11,51 @@ import {
 } from './math';
 import type { GeneratedMesh } from './marchingCubes';
 import {
-  BONE_FUR_COLLAR_0,
   evaluateSdfDistance,
-  FUR_COLLAR_BONE_COUNT,
+  evaluateSdfNormal,
+  raymarchSdfSurface,
+  type CompiledFurStroke,
   type CompiledScene,
+  type CompiledSdfPrim,
 } from './sdf';
-import type { Vec3 } from '../types/animal';
+import type { AnimalNode, Vec3 } from '../types/animal';
 
-const FUR_COVER = 1.15;
+// ===== SETELAN YANG BOLEH DIUBAH =====
+/** true = gumpalan lebih halus (tris kira-kira 1,5x). */
+const HALUS = false;
+/** Warna bulu dada (0..1). */
+const BIB_COLOR: Vec3 = [0.93, 0.91, 0.87];
 
-export interface FurPrototypeGeometry {
+export interface FurMeshBuffers {
+  /** Jumlah goresan bulu */
+  instanceCount: number;
   positions: Float32Array;
   normals: Float32Array;
-  uvT: Float32Array;
-  indices: Uint16Array;
-  wireIndices: Uint16Array;
-  quadCountPerInstance: number;
-  triCountPerInstance: number;
-}
-
-export interface FurInstanceBuffers {
-  instanceCount: number;
-  /** Packed 16 floats per instance (mat4 column-major) */
-  modelMatrices: Float32Array;
-  /** Packed 3 floats per instance (RGB linear-ready sRGB 0..1) */
   colors: Float32Array;
-  /** Packed 4 floats per instance: roughness, tipLightness, swayPhase, droopAmount */
+  /** Packed 4 floats per vertex: uvT (0..1), acrossU (-1..1), roughness, swayPhase */
   meta: Float32Array;
-  /** Packed 4 floats per instance: bone indices */
   boneIndices: Float32Array;
-  /** Packed 4 floats per instance: bone weights */
   boneWeights: Float32Array;
+  indices: Uint32Array;
+  wireIndices: Uint32Array;
+  /** Quads & triangles for clean OBJ export (4th index 0xFFFFFFFF = triangle) */
+  objFaces: Uint32Array;
+  /** Part per area bulu, dipakai export OBJ (offset dalam jumlah face) */
+  groups?: { name: string; faceStart: number }[];
+  tipLightness: number;
+  vertexCount: number;
   totalQuads: number;
   totalTris: number;
 }
 
-function mulberry32(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+/** Backwards-compatible type alias */
+export type FurInstanceBuffers = FurMeshBuffers;
 
-/**
- * 4-segment watertight 4-sided fur tuft prototype (16 quads = 32 tris per tuft):
- * - Sealed root tip (-0.14) and tapered root collar (-0.05) tucked inward (-Z) so roots stay buried in skin
- * - Swells softly at mid-lower segment, curves gently toward coat, tapers to crisp point
- * - Stores uUvT (0 at root -> 1 at tip) for root-dark AO gradient and vertex wind sway
- */
-export function buildFurClumpPrototype(): FurPrototypeGeometry {
-  const segs = 4;
-  const rings = [
-    { y: -0.14, rx: 0.015, rz: 0.015, zOff: -0.24, t: 0.0 },
-    { y: -0.05, rx: 0.82,  rz: 0.42,  zOff: -0.22, t: 0.0 },
-    { y: 0.16,  rx: 1.18,  rz: 0.64,  zOff: -0.04, t: 0.18 },
-    { y: 0.60,  rx: 0.62,  rz: 0.44,  zOff: 0.06,  t: 0.64 },
-    { y: 1.00,  rx: 0.03,  rz: 0.03,  zOff: -0.10, t: 1.0 },
-  ];
-
-  const ringPts: { p: Vec3; n: Vec3; t: number }[][] = [];
-  for (let i = 0; i < rings.length; i++) {
-    const cur = rings[i];
-    const prev = rings[Math.max(0, i - 1)];
-    const next = rings[Math.min(rings.length - 1, i + 1)];
-    const dy = next.y - prev.y || 0.1;
-    const dz = next.zOff - prev.zOff;
-    const dr = (next.rx - prev.rx) * 0.5;
-    const tang = normalize3([0, dy, dz]);
-    const row: { p: Vec3; n: Vec3; t: number }[] = [];
-
-    for (let j = 0; j < segs; j++) {
-      const th = (j / segs) * Math.PI * 2;
-      const ct = Math.cos(th);
-      const st = Math.sin(th);
-      const px = ct * cur.rx;
-      const py = cur.y;
-      const pz = cur.zOff + st * cur.rz;
-      const nx = (ct / Math.max(0.05, cur.rx)) * dy;
-      const nz = (st / Math.max(0.05, cur.rz)) * dy;
-      const n = normalize3([nx - tang[0] * dr, -tang[1] * dr * 0.5, nz - tang[2] * dr]);
-      row.push({ p: [px, py, pz], n, t: cur.t });
-    }
-    ringPts.push(row);
-  }
-
-  const pos: number[] = [];
-  const norm: number[] = [];
-  const uvT: number[] = [];
-  const indices: number[] = [];
-  const wireIndices: number[] = [];
-
-  for (let i = 0; i < rings.length; i++) {
-    for (let j = 0; j < segs; j++) {
-      const v = ringPts[i][j];
-      pos.push(v.p[0], v.p[1], v.p[2]);
-      norm.push(v.n[0], v.n[1], v.n[2]);
-      uvT.push(v.t);
-    }
-  }
-
-  for (let i = 0; i < rings.length - 1; i++) {
-    for (let j = 0; j < segs; j++) {
-      const jn = (j + 1) % segs;
-      const a = i * segs + j;
-      const b = (i + 1) * segs + j;
-      const d = (i + 1) * segs + jn;
-      const e = i * segs + jn;
-      // Outward CCW winding
-      indices.push(a, b, d, a, d, e);
-      // Quad-only wireframe edges
-      wireIndices.push(a, b, b, d, a, e);
-    }
-  }
-
-  return {
-    positions: new Float32Array(pos),
-    normals: new Float32Array(norm),
-    uvT: new Float32Array(uvT),
-    indices: new Uint16Array(indices),
-    wireIndices: new Uint16Array(wireIndices),
-    quadCountPerInstance: (rings.length - 1) * segs, // 16 quads
-    triCountPerInstance: (rings.length - 1) * segs * 2, // 32 tris
-  };
-}
-
-interface RawTuftInstance {
-  pos: Vec3;
-  normal: Vec3;
-  dirY: Vec3;
-  dirZ: Vec3;
-  dirX: Vec3;
-  length: number;
-  thickness: number;
-  rollAngle: number;
-  color: Vec3;
-  droopAmount: number;
-  swayPhase: number;
-}
+const ad = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const sb = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const sc = (a: Vec3, s: number): Vec3 => [a[0] * s, a[1] * s, a[2] * s];
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+const dist3 = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
@@ -161,948 +66,796 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
+function flattenFallbackStrokes(
+  nodes: AnimalNode[],
+  coatColor: Vec3,
+  coatRoughness: number,
+  out: CompiledFurStroke[]
+) {
+  for (const n of nodes) {
+    if (!n.enabled) continue;
+    if (n.role === 'furStroke' && n.furStrokeParams) {
+      const sp = n.furStrokeParams;
+      const sides: (1 | -1)[] = n.mirrorX ? [1, -1] : [1];
+      for (const side of sides) {
+        out.push({
+          id: n.id,
+          name: n.name,
+          color: coatColor,
+          roughness: coatRoughness,
+          sideSign: side,
+          params: {
+            ...sp,
+            rayDir: [sp.rayDir[0] * side, sp.rayDir[1], sp.rayDir[2]],
+            anchorOffset: sp.anchorOffset
+              ? [sp.anchorOffset[0] * side, sp.anchorOffset[1], sp.anchorOffset[2]]
+              : undefined,
+            sweepDir: [sp.sweepDir[0] * side, sp.sweepDir[1], sp.sweepDir[2]],
+            endSweepDir: sp.endSweepDir
+              ? [sp.endSweepDir[0] * side, sp.endSweepDir[1], sp.endSweepDir[2]]
+              : undefined,
+            curve: sp.curve * side,
+          },
+        });
+      }
+    }
+    if (n.children.length > 0) {
+      flattenFallbackStrokes(n.children, coatColor, coatRoughness, out);
+    }
+  }
+}
+
+// ===== bentuk gumpalan =====
+const NS = 13; // titik jalur
+type Sec = readonly (readonly [number, number])[]; // [lebar, tebal]
+const S4: Sec = [[1, 0], [0, 0.85], [-1, 0], [0, -0.45]];
+const S6: Sec = [[1, 0], [0.55, 0.9], [0, 0.6], [-0.55, 0.9], [-1, 0], [0, -0.45]];
+const S8: Sec = [[1, 0], [0.72, 0.72], [0.34, 0.7], [0, 1], [-0.34, 0.7], [-0.72, 0.72], [-1, 0], [0, -0.45]];
+const T4 = [0, 0.3, 0.65, 1];
+const T5 = [0, 0.2, 0.45, 0.72, 1];
+const T6 = [0, 0.16, 0.34, 0.55, 0.77, 1];
+const T7 = [0, 0.14, 0.3, 0.5, 0.68, 0.85, 1];
+/** tingkat detail: 0 utama, 1 kaki, 2 sisi dalam kaki, 3 jambul */
+const LEVELS: { sec: Sec; t: number[] }[] = HALUS
+  ? [{ sec: S8, t: T7 }, { sec: S6, t: T6 }, { sec: S6, t: T5 }, { sec: S8, t: T7 }]
+  : [{ sec: S6, t: T6 }, { sec: S6, t: T5 }, { sec: S4, t: T4 }, { sec: S8, t: T7 }];
+
+const GROUP_NAMES = [
+  'Bulu_Jambul', 'Bulu_Kepala', 'Bulu_Dada', 'Bulu_Badan_Atas', 'Bulu_Rok_Samping',
+  'Bulu_Kaki_Depan_Kiri', 'Bulu_Kaki_Depan_Kanan', 'Bulu_Kaki_Belakang_Kiri', 'Bulu_Kaki_Belakang_Kanan',
+];
+
+interface LockPlan {
+  path: Vec3[];
+  nrms: Vec3[];
+  w: number;
+  h: number;
+  wave: number;
+  phase: number;
+  color: Vec3;
+  level: number;
+  group: number;
+  hang: boolean;
+  /** semua vertex ikut tulang di titik ini (rok tidak melar saat jalan) */
+  anchor?: Vec3;
+  /** permukaan tempat menempel, dan sampai t berapa (1 = seluruhnya) */
+  surf: CompiledSdfPrim[];
+  hug: number;
+}
+
 export function generateFurInstances(
   sdfMesh: GeneratedMesh,
   compiled: CompiledScene
-): FurInstanceBuffers {
+): FurMeshBuffers {
   const fur = compiled.furCoat;
-  if (!fur.enabled || sdfMesh.vertexCount < 3) {
-    return {
-      instanceCount: 0,
-      modelMatrices: new Float32Array(0),
-      colors: new Float32Array(0),
-      meta: new Float32Array(0),
-      boneIndices: new Float32Array(0),
-      boneWeights: new Float32Array(0),
-      totalQuads: 0,
-      totalTris: 0,
-    };
+  const emptyResult: FurMeshBuffers = {
+    instanceCount: 0,
+    positions: new Float32Array(0),
+    normals: new Float32Array(0),
+    colors: new Float32Array(0),
+    meta: new Float32Array(0),
+    boneIndices: new Float32Array(0),
+    boneWeights: new Float32Array(0),
+    indices: new Uint32Array(0),
+    wireIndices: new Uint32Array(0),
+    objFaces: new Uint32Array(0),
+    tipLightness: fur.params.tipLightness,
+    vertexCount: 0,
+    totalQuads: 0,
+    totalTris: 0,
+  };
+
+  if (!fur.enabled || sdfMesh.vertexCount < 3 || compiled.sdfPrims.length === 0) {
+    return emptyResult;
   }
 
   const params = fur.params;
-  const rand = mulberry32(1337);
-  const triCount = Math.floor(sdfMesh.vertexCount / 3);
-  const pos = sdfMesh.positions;
-  const norm = sdfMesh.normals;
+  const prims = compiled.sdfPrims;
+  const rig = extractAnimalRigFromPrims(prims, compiled);
 
-  // Compute triangle areas, max edge lengths, and overall vertical bounds of SDF surface
-  const triArea = new Float64Array(triCount);
-  const triMaxEdge = new Float32Array(triCount);
-  let totalArea = 0;
-  let minY = Infinity;
-  let maxY = -Infinity;
+  const bodyPrim = prims.find((p) => p.id === 'body') ?? prims[0];
+  const legPrims = prims.filter((p) => p.id === 'legs-front' || p.id === 'legs-back');
+  const noHeadPrims = prims.filter((p) => p.id !== 'head' && p.id !== 'snout' && p.id !== 'nostrils');
+  const solidPrims = prims.filter((p) => p.op !== 'smoothSubtract');
+  const bc = bodyPrim.worldPos;
+  const bs = bodyPrim.scale;
+  /** skala terhadap ukuran sapi Highland dewasa */
+  const K = Math.max(0.35, Math.abs(bs[2]) / 0.72);
+  const headC: Vec3 = fur.headWorldPos ?? [0, bc[1] + bs[1] * 2, bc[2] + bs[2]];
+  const hs = fur.headScale;
 
-  for (let t = 0; t < triCount; t++) {
-    const i0 = t * 9;
-    const ax = pos[i0], ay = pos[i0 + 1], az = pos[i0 + 2];
-    const bx = pos[i0 + 3], by = pos[i0 + 4], bz = pos[i0 + 5];
-    const cx = pos[i0 + 6], cy = pos[i0 + 7], cz = pos[i0 + 8];
-    if (ay < minY) minY = ay;
-    if (by < minY) minY = by;
-    if (cy < minY) minY = cy;
-    if (ay > maxY) maxY = ay;
-    if (by > maxY) maxY = by;
-    if (cy > maxY) maxY = cy;
-
-    const abx = bx - ax, aby = by - ay, abz = bz - az;
-    const acx = cx - ax, acy = cy - ay, acz = cz - az;
-    const bcx = cx - bx, bcy = cy - by, bcz = cz - bz;
-    const cxp = aby * acz - abz * acy;
-    const cyp = abz * acx - abx * acz;
-    const czp = abx * acy - aby * acx;
-    const area = 0.5 * Math.hypot(cxp, cyp, czp);
-    triArea[t] = area;
-    triMaxEdge[t] = Math.max(
-      Math.hypot(abx, aby, abz),
-      Math.hypot(bcx, bcy, bcz),
-      Math.hypot(acx, acy, acz)
-    );
-    totalArea += area;
+  // Zona mengikuti folder bulu di TreePanel: dimatikan di sana = hilang di sini
+  let strokes: CompiledFurStroke[] = fur.strokes;
+  if (strokes.length === 0) {
+    const fallbackNodes = createDefaultFurFolders({
+      baseColor: '#C46633',
+      includeHump: prims.some((p) => p.id === 'zebu-hump'),
+      includeDewlap: prims.some((p) => p.id === 'dewlap'),
+    });
+    const out: CompiledFurStroke[] = [];
+    flattenFallbackStrokes(fallbackNodes, fur.color, fur.roughness, out);
+    strokes = out;
   }
-
-  if (totalArea <= 1e-6) {
-    return {
-      instanceCount: 0,
-      modelMatrices: new Float32Array(0),
-      colors: new Float32Array(0),
-      meta: new Float32Array(0),
-      boneIndices: new Float32Array(0),
-      boneWeights: new Float32Array(0),
-      totalQuads: 0,
-      totalTris: 0,
-    };
-  }
-
-  const targetCount = Math.max(80, Math.min(700, Math.round(params.density)));
-  const instances: RawTuftInstance[] = [];
-  const legPrims = compiled.sdfPrims.filter((p) => p.id.startsWith('legs-'));
-
-  interface FurCandidate {
-    pt: Vec3;
-    nrm: Vec3;
-    isOnHead: boolean;
-    isBangsZone: boolean;
-    headLocal: Vec3;
-    bodyLocal: Vec3;
-    lenMult: number;
-    thickMult: number;
-    customBias: Vec3 | null;
-    prioritySq: number;
-  }
-
-  const classifyCandidate = (pt: Vec3, nrm: Vec3): FurCandidate | null => {
-    // 1. Exclude hoof / sole zone at the bottom of legs
-    if (pt[1] < minY + 0.088) return null;
-
-    // 2. Exclude muzzle (snout) so nostrils & smile remain completely crisp
-    if (fur.snoutWorldPos) {
-      const sx = (pt[0] - fur.snoutWorldPos[0]) / Math.max(0.08, fur.snoutScale[0] * 1.12);
-      const sy = (pt[1] - fur.snoutWorldPos[1]) / Math.max(0.08, fur.snoutScale[1] * 1.15);
-      const sz = (pt[2] - fur.snoutWorldPos[2]) / Math.max(0.08, fur.snoutScale[2] * 1.25);
-      if (sx * sx + sy * sy + sz * sz < 1.0) return null;
+  const zoneColor = new Map<string, Vec3>();
+  for (const s of strokes) if (!zoneColor.has(s.params.zone)) zoneColor.set(s.params.zone, s.color);
+  const has = (...z: string[]) => z.some((name) => zoneColor.has(name));
+  const colorOf = (...z: string[]): Vec3 => {
+    for (const name of z) {
+      const c = zoneColor.get(name);
+      if (c) return c;
     }
-
-    const headLocal = transformPoint(fur.invHeadMatrix, pt);
-    const bodyLocal = transformPoint(fur.invBodyMatrix, pt);
-    const headR = Math.hypot(
-      headLocal[0] / Math.max(0.1, fur.headScale[0]),
-      headLocal[1] / Math.max(0.1, fur.headScale[1]),
-      headLocal[2] / Math.max(0.1, fur.headScale[2])
-    );
-    const isOnHead = fur.headWorldPos !== null && headR < 1.22;
-
-    // Highland forehead bangs region (brow above eyes sweeping forward-down)
-    const isBangsZone =
-      isOnHead &&
-      headLocal[1] > 0.08 &&
-      headLocal[2] > -0.08 &&
-      Math.abs(headLocal[0]) < fur.headScale[0] * 0.86;
-
-    // 3. Exclude immediate eye socket area (bangs above still drape over brow!)
-    if (!isBangsZone) {
-      for (const eyeP of fur.eyeWorldPositions) {
-        const dEye = Math.hypot(pt[0] - eyeP[0], pt[1] - eyeP[1], pt[2] - eyeP[2]);
-        if (dEye < 0.082) return null;
-      }
-    }
-
-    // 3b. Optional underbelly exclusion (when Bulu Perut Bawah is OFF): only torso underside (never head/chin or any part of legs)
-    if (!params.underbellyFur && !isOnHead && nrm[1] < -0.45) {
-      let isOnLeg = false;
-      for (let li = 0; li < legPrims.length; li++) {
-        const lp = legPrims[li];
-        const dx = pt[0] - lp.worldPos[0];
-        const dz = pt[2] - lp.worldPos[2];
-        const rx = lp.scale[0] * 1.48;
-        if (dx * dx + dz * dz < rx * rx && pt[1] < lp.worldPos[1] + lp.scale[1] * 0.65) {
-          isOnLeg = true;
-          break;
-        }
-      }
-      if (!isOnLeg) return null;
-    }
-
-    // 4. Region-specific length & thickness multipliers (uniform priority = 1 across all valid areas)
-    let lenMult = 0.96;
-    let thickMult = 1.0;
-    let customBias: Vec3 | null = null;
-    const isTopHead =
-      isOnHead &&
-      headLocal[1] > 0.06 &&
-      Math.abs(headLocal[0]) < fur.headScale[0] * 0.88;
-
-    if (isTopHead) {
-      const centerWeight = 1.0 - smoothstep(0.0, fur.headScale[0] * 0.86, Math.abs(headLocal[0]));
-      const fwdZoneMix = smoothstep(-0.22, 0.06, headLocal[2]);
-      const bangsTargetLen = params.bangsLength * (0.78 + 0.38 * centerWeight);
-      lenMult = 0.98 + (bangsTargetLen - 0.98) * fwdZoneMix;
-      thickMult = 1.32 - 0.06 * fwdZoneMix;
-      customBias = normalize3([headLocal[0] * 0.35, -0.58, 0.82]);
-    } else if (isOnHead) {
-      if (headLocal[1] < 0.04 && headLocal[2] > 0.08) {
-        // Short soft cheek fur near face
-        lenMult = 0.56;
-        thickMult = 1.04;
-      } else {
-        // Back & sides of head
-        lenMult = 0.98;
-        thickMult = 1.28;
-      }
-    } else {
-      // Body, neck, belly & flanks
-      const skirtBlend = 1.0 - smoothstep(-0.34, 0.04, bodyLocal[1]);
-      const chestBlend = smoothstep(0.18, 0.48, bodyLocal[2]) * (1.0 - smoothstep(0.05, 0.35, bodyLocal[1]));
-      const dorsalBlend = smoothstep(0.15, 0.78, nrm[1]);
-      lenMult = 0.98 + (params.skirtLength - 0.98) * skirtBlend + chestBlend * 0.22;
-      thickMult = 1.08 + skirtBlend * 0.12 + dorsalBlend * 0.30;
-    }
-
-    return {
-      pt,
-      nrm,
-      isOnHead,
-      isBangsZone,
-      headLocal,
-      bodyLocal,
-      lenMult,
-      thickMult,
-      customBias,
-      prioritySq: 1.0,
-    };
+    return fur.color;
   };
 
-  const emitInstance = (cand: FurCandidate, cellRadius: number) => {
-    const { pt, nrm, isBangsZone, headLocal, bodyLocal, lenMult, thickMult, customBias } = cand;
-    const jitterScale = 0.92 + rand() * 0.16;
-    let finalLen = Math.max(params.length * lenMult * jitterScale, cellRadius * 2.2);
-    const baseThick = Math.max(0.03, Math.min(0.22, (cellRadius * FUR_COVER) / 1.18)) * thickMult;
-    let finalThick = baseThick;
+  const dist = (set: CompiledSdfPrim[], p: Vec3) => evaluateSdfDistance(set, p[0], p[1], p[2]);
+  const normalAt = (set: CompiledSdfPrim[], p: Vec3) => evaluateSdfNormal(set, p[0], p[1], p[2], 0.012);
+  const snap = (set: CompiledSdfPrim[], p: Vec3): Vec3 => {
+    for (let i = 0; i < 2; i++) p = sb(p, sc(normalAt(set, p), dist(set, p)));
+    return p;
+  };
 
-    // 5. Shingled orientation: project flow direction onto surface tangent plane so tufts always grow outward from skin
-    let tangentDown: Vec3;
-    const midT = Math.max(-1, Math.min(1, pt[0] / 0.24));
-    const sideFlow = Math.sin(midT * Math.PI * 0.5) * 0.72;
-    const backFlow = -0.68 * (1.0 - 0.50 * Math.abs(midT));
-    const partDir: Vec3 = [sideFlow, -0.18, backFlow];
-    const pDot = dot3(partDir, nrm);
-    const crestTangent = normalize3([
-      partDir[0] - nrm[0] * pDot,
-      partDir[1] - nrm[1] * pDot,
-      partDir[2] - nrm[2] * pDot,
-    ]);
+  let floorY = Infinity;
+  for (let i = 1; i < sdfMesh.positions.length; i += 3) floorY = Math.min(floorY, sdfMesh.positions[i]);
 
-    if (customBias) {
-      const bDot = dot3(customBias, nrm);
-      const proj: Vec3 = [
-        customBias[0] - nrm[0] * bDot,
-        customBias[1] - nrm[1] * bDot,
-        customBias[2] - nrm[2] * bDot,
-      ];
-      const projLen = Math.hypot(proj[0], proj[1], proj[2]);
-      let bangTangent: Vec3;
-      if (projLen < 0.08) {
-        const sideSign = headLocal[0] >= 0 ? 1 : -1;
-        const fb: Vec3 = [sideSign * 0.35, -0.35, 0.85];
-        const fDot = dot3(fb, nrm);
-        bangTangent = normalize3([
-          fb[0] - nrm[0] * fDot,
-          fb[1] - nrm[1] * fDot,
-          fb[2] - nrm[2] * fDot,
-        ]);
+  const torso = prims.filter(
+    (p) => p.id !== 'legs-front' && p.id !== 'legs-back' && p.id !== 'head' && p.id !== 'snout' && p.id !== 'nostrils'
+  );
+  const headSet = prims.filter((p) => p.id === 'head');
+  const rx = Math.abs(bs[0]);
+  const ry = Math.abs(bs[1]);
+  const rz = Math.abs(bs[2]);
+  const zf = bc[2] + rz * 0.5;
+  const zr = bc[2] - rz * 0.55;
+  /** warna ikut warna Body supaya sela kecil tidak mencolok */
+  const coat = bodyPrim.color;
+
+  const eyeClear = (p: Vec3) => {
+    let extra = 0;
+    for (const e of fur.eyeWorldPositions) {
+      const d = dist3(p, e);
+      if (d < 0.13) extra = Math.max(extra, (1 - d / 0.13) * 0.04);
+    }
+    return extra;
+  };
+  const isFace = (p: Vec3) => {
+    if (fur.eyeWorldPositions.some((e) => dist3(p, e) < 0.14)) return true;
+    if (fur.snoutWorldPos) {
+      const s = fur.snoutWorldPos;
+      const q =
+        ((p[0] - s[0]) / (fur.snoutScale[0] * 1.15)) ** 2 +
+        ((p[1] - s[1]) / (fur.snoutScale[1] * 1.2)) ** 2 +
+        ((p[2] - s[2]) / (fur.snoutScale[2] * 1.25)) ** 2;
+      if (q < 1) return true;
+    }
+    const h = transformPoint(fur.invHeadMatrix, p);
+    return h[2] / hs[2] > 0.35 && h[1] / hs[1] < 0.42;
+  };
+
+  const bibTop = fur.headWorldPos ? headC[1] - hs[1] * 0.72 : bc[1] + ry * 1.1;
+  const bibBottom = bc[1] - ry * 0.3;
+  const bibOn = has('dewlap', 'neck');
+  const bibHalf = (y: number) =>
+    mix(0.04, 0.31, clamp01((y - bibBottom) / Math.max(0.1, bibTop - bibBottom))) * K;
+  const inBib = (p: Vec3) =>
+    bibOn && p[2] > zf && p[1] > bibBottom && p[1] < bibTop + 0.05 && Math.abs(p[0]) < bibHalf(p[1]);
+
+  const tail = compiled.accessories.find((a) => a.shape === 'tailTip');
+  const tailAt: Vec3 | null = tail ? [tail.worldMatrix[12], tail.worldMatrix[13], tail.worldMatrix[14]] : null;
+  const nearTail = (p: Vec3) => !!tailAt && dist3(p, tailAt) < 0.11 * K;
+
+  let seed = 91;
+  const rnd = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  const lenAll = Math.max(0.3, params.length / 0.24);
+  const skirtMul = Math.max(0.75, Math.min(1.45, params.skirtLength / 1.55));
+  const plans: LockPlan[] = [];
+  let strokeCount = 0;
+
+  type Shape = { path: Vec3[]; nrms: Vec3[] };
+
+  const addLock = (
+    shape: Shape,
+    anchor: Vec3,
+    w: number,
+    h: number,
+    color: Vec3,
+    level: number,
+    group: number,
+    wave = 0.035,
+    surf: CompiledSdfPrim[] = torso,
+    hug = 1
+  ) => {
+    plans.push({
+      ...shape,
+      w: w * (0.94 + 0.12 * rnd()),
+      h,
+      wave: (rnd() - 0.5) * wave * K,
+      phase: rnd() * 6.28,
+      color: sc(color, 0.96 + 0.09 * rnd()),
+      level,
+      group,
+      hang: false,
+      anchor,
+      surf,
+      hug,
+    });
+    strokeCount++;
+  };
+
+  /** pangkal terbenam -> menempel; flare hanya dipakai rumbai yang menggantung */
+  const liftAt = (t: number, flare: number) =>
+    (-0.016 + 0.021 * smoothstep(0, 0.25, t) + flare * Math.pow(t, 1.6)) * K;
+
+  /** menggantung lurus ke bawah seperti tirai */
+  const hang = (
+    set: CompiledSdfPrim[],
+    ax: number,
+    az: number,
+    o: Vec3,
+    y0: number,
+    length: number,
+    flare: number,
+    sweep = 0
+  ): (Shape & { root: Vec3 }) | null => {
+    const reachAt = (y: number) => {
+      const h = raymarchSdfSurface(set, [ax + o[0] * 2.5, y, az + o[2] * 2.5], [-o[0], 0, -o[2]]);
+      return h.hit ? { r: (h.point[0] - ax) * o[0] + (h.point[2] - az) * o[2], p: h.point, n: h.normal } : null;
+    };
+    const first = reachAt(y0);
+    if (!first) return null;
+    const path: Vec3[] = [];
+    const nrms: Vec3[] = [];
+    let reach = first.r;
+    for (let k = 0; k < NS; k++) {
+      const t = k / (NS - 1);
+      const y = Math.max(floorY - 0.02, y0 - length * t);
+      const s = reachAt(y);
+      reach = Math.max(s ? s.r : -9, reach - (length / (NS - 1)) * 0.22);
+      const out = reach + liftAt(t, flare);
+      const drift = sweep * t * t;
+      path.push([ax + o[0] * out - o[2] * drift, y, az + o[2] * out + o[0] * drift]);
+      nrms.push(normalize3([mix(first.n[0], o[0], t), mix(first.n[1], 0.1, t), mix(first.n[2], o[2], t)]));
+    }
+    return { path, nrms, root: first.p };
+  };
+
+  /** disisir dari atas ke samping badan, lalu menggantung */
+  const comb = (side: number, z0: number, angle0: number, length: number, flare: number) => {
+    const path: Vec3[] = [];
+    const nrms: Vec3[] = [];
+    const ds = length / (NS - 1);
+    let angle = angle0;
+    let z = z0;
+    let y = 0;
+    let reach = 0;
+    let hanging = false;
+    let root: Vec3 | null = null;
+    for (let k = 0; k < NS; k++) {
+      const t = k / (NS - 1);
+      if (!hanging) {
+        const d: Vec3 = [side * Math.sin(angle), Math.cos(angle), 0];
+        const h = raymarchSdfSurface(torso, [d[0] * 2.5, bc[1] + d[1] * 2.5, z], sc(d, -1));
+        if (!h.hit) return null;
+        if (!root) root = h.point;
+        path.push(ad(h.point, sc(h.normal, liftAt(t, 0) + flare * smoothstep(0, 0.3, t) * K)));
+        nrms.push(h.normal);
+        y = h.point[1];
+        reach = Math.abs(h.point[0]);
+        angle += ds / Math.max(0.22, Math.hypot(h.point[0], h.point[1] - bc[1]));
+        hanging = angle >= 1.5;
       } else {
-        bangTangent = [proj[0] / projLen, proj[1] / projLen, proj[2] / projLen];
+        y -= ds;
+        const h = raymarchSdfSurface(torso, [side * 2.5, y, z], [-side, 0, 0]);
+        reach = Math.max(h.hit ? Math.abs(h.point[0]) : 0, reach - ds * 0.22);
+        path.push([side * (reach + liftAt(t, 0) + flare * K), y, z]);
+        nrms.push([side, 0.1, 0]);
       }
-      // Smooth continuous blend from back-of-head crest (-Z) across inter-horn crown into forward brow bangs (+Z)
-      const bangFwdMix = smoothstep(-0.22, 0.06, headLocal[2]);
-      tangentDown = normalize3([
-        crestTangent[0] * (1.0 - bangFwdMix) + bangTangent[0] * bangFwdMix,
-        crestTangent[1] * (1.0 - bangFwdMix) + bangTangent[1] * bangFwdMix,
-        crestTangent[2] * (1.0 - bangFwdMix) + bangTangent[2] * bangFwdMix,
-      ]);
-    } else {
-      const down: Vec3 = [0, -1, 0];
-      const dDot = dot3(down, nrm);
-      const proj: Vec3 = [
-        down[0] - nrm[0] * dDot,
-        down[1] - nrm[1] * dDot,
-        down[2] - nrm[2] * dDot,
-      ];
-      const projLen = Math.hypot(proj[0], proj[1], proj[2]);
-
-      if (projLen < 0.22) {
-        tangentDown = crestTangent;
-      } else {
-        const downTangent: Vec3 = [proj[0] / projLen, proj[1] / projLen, proj[2] / projLen];
-        // Smoothly blend flank gravity flow into continuous crest/dome flow so hump peaks & inter-horn crowns never diverge radially
-        const crestBlend = smoothstep(0.34, 0.68, nrm[1]);
-        tangentDown = normalize3([
-          downTangent[0] * (1.0 - crestBlend) + crestTangent[0] * crestBlend,
-          downTangent[1] * (1.0 - crestBlend) + crestTangent[1] * crestBlend,
-          downTangent[2] * (1.0 - crestBlend) + crestTangent[2] * crestBlend,
-        ]);
-      }
+      z -= ds * 0.22; // sedikit disapu ke belakang
     }
+    return { path, nrms, root: root as Vec3 };
+  };
 
-    const baseGrav = clamp01(params.gravity);
-    const summitLift = isBangsZone
-      ? smoothstep(0.76, 0.96, nrm[1]) * (1.0 - smoothstep(-0.04, 0.14, headLocal[2])) * 0.42
-      : smoothstep(0.68, 0.96, nrm[1]) *
-        (1.0 - 0.30 * smoothstep(0.0, 0.26, Math.abs(pt[0]))) *
-        0.46;
-    const grav = baseGrav * (1.0 - summitLift);
-    const dirY = normalize3([
-      nrm[0] * (1.0 - grav * 0.68) + tangentDown[0] * (grav * 0.88),
-      nrm[1] * (1.0 - grav * 0.68) + tangentDown[1] * (grav * 0.88),
-      nrm[2] * (1.0 - grav * 0.68) + tangentDown[2] * (grav * 0.88),
-    ]);
-
-    // Prevent belly/leg skirt tips (including gravity droop) from dipping below hoof soles
-    const droopFactor = 0.14 + 0.12 * grav;
-    const downSlope = Math.max(0, -dirY[1]) + droopFactor;
-    if (!isBangsZone && bodyLocal[1] < 0.05 && downSlope > 0.08) {
-      const safeFloorY = minY - 0.015;
-      const maxLenForFloor = Math.max(0.05, (pt[1] - safeFloorY) / downSlope);
-      finalLen = Math.min(finalLen, maxLenForFloor);
-    }
-
-    // Outward Z axis perpendicular to dirY
-    const dYZ = dot3(nrm, dirY);
-    let dirZ = [
-      nrm[0] - dirY[0] * dDotSafe(dYZ),
-      nrm[1] - dirY[1] * dDotSafe(dYZ),
-      nrm[2] - dirY[2] * dDotSafe(dYZ),
-    ] as Vec3;
-    if (Math.hypot(dirZ[0], dirZ[1], dirZ[2]) < 1e-4) {
-      dirZ = [0, 0, 1];
-    } else {
-      dirZ = normalize3(dirZ);
-    }
-    const dirX = normalize3(cross3(dirY, dirZ));
-
-    // Organic per-clump color jitter (+/-9% brightness & subtle warm shift)
-    const cShift = (rand() - 0.5) * 0.16;
-    const warmShift = (rand() - 0.5) * 0.05;
-    const col: Vec3 = [
-      clamp01(fur.color[0] * (1 + cShift + warmShift)),
-      clamp01(fur.color[1] * (1 + cShift)),
-      clamp01(fur.color[2] * (1 + cShift - warmShift)),
-    ];
-
-    const rollAngle = (rand() - 0.5) * 0.55;
-    const cr = Math.cos(rollAngle);
-    const sr = Math.sin(rollAngle);
-    const rxVec: Vec3 = [
-      dirX[0] * cr + dirZ[0] * sr,
-      dirX[1] * cr + dirZ[1] * sr,
-      dirX[2] * cr + dirZ[2] * sr,
-    ];
-    const rzVec: Vec3 = [
-      -dirX[0] * sr + dirZ[0] * cr,
-      -dirX[1] * sr + dirZ[1] * cr,
-      -dirX[2] * sr + dirZ[2] * cr,
-    ];
-
-    // Tuck root collar firmly inside the SDF skin; allow at most 2 thickness shrinks (floor 0.7x), otherwise push embed up to maxEmbed (0.11)
-    const minAllowedThick = baseThick * 0.7;
-    let embed = 0.008;
-    if (compiled.sdfPrims.length > 0) {
-      const rootRingPts: [number, number, number][] = [
-        [0.82, -0.05, -0.22],
-        [-0.82, -0.05, -0.22],
-        [0.0, -0.05, 0.20],
-        [0.0, -0.05, -0.64],
-      ];
-      const maxEmbed = 0.11;
-      for (let fitAttempt = 0; fitAttempt < 3; fitAttempt++) {
-        let settled = false;
-        for (let iter = 0; iter < 4; iter++) {
-          const cx = pt[0] - nrm[0] * embed;
-          const cy = pt[1] - nrm[1] * embed;
-          const cz = pt[2] - nrm[2] * embed;
-          let maxD = -Infinity;
-          for (let k = 0; k < rootRingPts.length; k++) {
-            const [lx, ly, lz] = rootRingPts[k];
-            const wx =
-              cx +
-              rxVec[0] * (lx * finalThick) +
-              dirY[0] * (ly * finalLen) +
-              rzVec[0] * (lz * finalThick);
-            const wy =
-              cy +
-              rxVec[1] * (lx * finalThick) +
-              dirY[1] * (ly * finalLen) +
-              rzVec[1] * (lz * finalThick);
-            const wz =
-              cz +
-              rxVec[2] * (lx * finalThick) +
-              dirY[2] * (ly * finalLen) +
-              rzVec[2] * (lz * finalThick);
-            const d = evaluateSdfDistance(compiled.sdfPrims, wx, wy, wz);
-            if (d > maxD) maxD = d;
-          }
-          if (maxD <= -0.005) {
-            settled = true;
-            break;
-          }
-          embed = Math.min(maxEmbed, embed + (maxD + 0.008));
-          if (embed >= maxEmbed) break;
+  // ---------- 1. Badan atas: 3 lapis + penutup garis punggung ----------
+  const bodyLayers = () => {
+    if (!has('body', 'hump')) return;
+    const per = 6;
+    const gap = (zf - zr) / (per - 1);
+    // [sudut dari garis punggung, panjang, ujung terangkat]
+    const layers = [[0.06, 0.4, 0.016], [0.52, 0.4, 0.009], [1.0, 0.38, 0.003]];
+    layers.forEach(([angle, len, flare], li) => {
+      for (const side of [1, -1]) {
+        for (let i = 0; i < per; i++) {
+          const z = zf - i * gap + (li % 2 ? gap * 0.5 : 0);
+          const c = comb(side, z, angle, len * K * lenAll * (0.86 + 0.28 * rnd()), flare);
+          if (!c || inBib(c.root) || nearTail(c.root)) continue;
+          addLock(c, c.root, gap * 0.68, 0.046 * K, coat, 0, 3);
         }
-        if (settled || fitAttempt === 2) break;
-        finalThick = Math.max(minAllowedThick, finalThick * 0.84);
+      }
+    });
+    // belahan punggung: disisir selang-seling ke kiri-kanan, bukan satu garis lurus
+    const count = 12;
+    for (let i = 0; i < count; i++) {
+      const side = i % 2 ? 1 : -1;
+      const z0 = zf - ((zf - zr) * i) / (count - 1) + (rnd() - 0.5) * 0.03 * K;
+      const length = 0.28 * K * (0.82 + 0.36 * rnd());
+      const spread = (0.1 + 0.07 * rnd()) * K;
+      const path: Vec3[] = [];
+      const nrms: Vec3[] = [];
+      for (let k = 0; k < NS; k++) {
+        const t = k / (NS - 1);
+        const x = side * (-0.028 * K + spread * Math.pow(t, 1.4));
+        const h = raymarchSdfSurface(torso, [x, bc[1] + 2.5, z0 - t * length], [0, -1, 0]);
+        if (!h.hit) break;
+        path.push(ad(h.point, sc(h.normal, liftAt(t, 0) + (0.016 + (i % 3) * 0.003) * K)));
+        nrms.push(h.normal);
+      }
+      if (path.length < 3) continue;
+      while (path.length < NS) {
+        const a = path[path.length - 1];
+        path.push([a[0] + side * 0.008 * K, a[1] - 0.024 * K, a[2] - 0.006 * K]);
+        nrms.push(nrms[nrms.length - 1]);
+      }
+      addLock({ path, nrms }, path[0], 0.072 * K, 0.04 * K, coat, 0, 3, 0.055);
+    }
+  };
+
+  // ---------- 2. Bokong: sedikit tapi besar, disisir ke bawah ----------
+  const rumpLocks = () => {
+    if (!has('body', 'skirt')) return;
+    for (const [rise, num, spread] of [[0.55, 3, 0.65], [0.15, 5, 1.2]]) {
+      for (let i = 0; i < num; i++) {
+        const a = -spread + (2 * spread * i) / (num - 1);
+        const c = hang(torso, 0, zr, [Math.sin(a), 0, -Math.cos(a)], bc[1] + ry * rise,
+          0.34 * K * lenAll * (0.86 + 0.28 * rnd()), 0.006, (rnd() - 0.5) * 0.08);
+        if (!c || nearTail(c.root)) continue;
+        addLock(c, c.root, 0.105 * K, 0.046 * K, coat, 0, 3);
       }
     }
+  };
 
-    const rootedPos: Vec3 = [
-      pt[0] - nrm[0] * embed,
-      pt[1] - nrm[1] * embed,
-      pt[2] - nrm[2] * embed,
-    ];
-
-    instances.push({
-      pos: rootedPos,
-      normal: nrm,
-      dirY,
-      dirZ,
-      dirX,
-      length: finalLen,
-      thickness: finalThick,
-      rollAngle,
-      color: col,
-      droopAmount: finalLen * (0.14 + 0.12 * grav),
-      swayPhase: pt[0] * 4.2 + pt[2] * 3.1 + rand() * 1.8,
+  // ---------- 3. Rok: 1 lapis panjang menggantung ----------
+  const skirtLocks = () => {
+    if (!has('skirt')) return;
+    const y0 = bc[1] - ry * 0.08;
+    const rays: { az: number; o: Vec3 }[] = [];
+    for (let i = 0; i < 6; i++) {
+      const az = zr + ((zf - zr) * (i + 0.5)) / 6;
+      rays.push({ az, o: [1, 0, 0] }, { az, o: [-1, 0, 0] });
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = -1.35 + (2.7 * i) / 5;
+      rays.push({ az: zr, o: [Math.sin(a), 0, -Math.cos(a)] });
+    }
+    for (const a of [0.75, 1.2]) {
+      rays.push({ az: zf, o: [Math.sin(a), 0, Math.cos(a)] }, { az: zf, o: [-Math.sin(a), 0, Math.cos(a)] });
+    }
+    rays.forEach(({ az, o }, i) => {
+      const c = hang(torso, 0, az, o, y0 + (rnd() - 0.5) * 0.04 * K,
+        0.34 * K * lenAll * skirtMul * (i % 2 ? 0.88 : 1.08), 0.056, (rnd() - 0.5) * 0.07);
+      if (!c || inBib(c.root)) return;
+      addLock(c, c.root, 0.088 * K, 0.044 * K, coat, 0, 4, 0.035, torso, 0.4);
     });
   };
 
-  function dDotSafe(v: number): number {
-    return Math.max(-0.98, Math.min(0.98, v));
-  }
-
-  // Compute totalAreaValid deterministically on valid fur triangles
-  const triValid = new Uint8Array(triCount);
-  let totalAreaValid = 0;
-  for (let t = 0; t < triCount; t++) {
-    if (triArea[t] <= 1e-8) continue;
-    const i0 = t * 9;
-    const cpt: Vec3 = [
-      (pos[i0] + pos[i0 + 3] + pos[i0 + 6]) / 3,
-      (pos[i0 + 1] + pos[i0 + 4] + pos[i0 + 7]) / 3,
-      (pos[i0 + 2] + pos[i0 + 5] + pos[i0 + 8]) / 3,
-    ];
-    const cnrm = normalize3([
-      norm[i0] + norm[i0 + 3] + norm[i0 + 6],
-      norm[i0 + 1] + norm[i0 + 4] + norm[i0 + 7],
-      norm[i0 + 2] + norm[i0 + 5] + norm[i0 + 8],
-    ]);
-    if (classifyCandidate(cpt, cnrm) !== null) {
-      triValid[t] = 1;
-      totalAreaValid += triArea[t];
-    }
-  }
-  if (totalAreaValid <= 1e-6) {
-    totalAreaValid = totalArea;
-    triValid.fill(1);
-  }
-
-  // Build deterministic barycentric lattice pool with step ~ s/3, s = sqrt(totalAreaValid / targetCount), size >= max(4000, targetCount * 10)
-  const sGrid = Math.sqrt(totalAreaValid / targetCount);
-  let stepSize = Math.max(0.012, sGrid / 3);
-  const minPool = Math.max(4000, targetCount * 10);
-
-  let estPoints = 0;
-  for (let t = 0; t < triCount; t++) {
-    if (!triValid[t]) continue;
-    const k = Math.max(1, Math.round(triMaxEdge[t] / stepSize));
-    estPoints += k * k;
-  }
-  if (estPoints < minPool && estPoints > 0) {
-    stepSize *= Math.sqrt(estPoints / (minPool * 1.25));
-  }
-
-  const allPool: FurCandidate[] = [];
-
-  for (let t = 0; t < triCount; t++) {
-    if (triArea[t] <= 1e-8) continue;
-    const i0 = t * 9;
-    const k = Math.max(1, Math.round(triMaxEdge[t] / stepSize));
-    const pushBary = (u: number, v: number) => {
-      const w = 1 - u - v;
-      const pt: Vec3 = [
-        pos[i0] * w + pos[i0 + 3] * u + pos[i0 + 6] * v,
-        pos[i0 + 1] * w + pos[i0 + 4] * u + pos[i0 + 7] * v,
-        pos[i0 + 2] * w + pos[i0 + 5] * u + pos[i0 + 8] * v,
-      ];
-      const nrm = normalize3([
-        norm[i0] * w + norm[i0 + 3] * u + norm[i0 + 6] * v,
-        norm[i0 + 1] * w + norm[i0 + 4] * u + norm[i0 + 7] * v,
-        norm[i0 + 2] * w + norm[i0 + 5] * u + norm[i0 + 8] * v,
-      ]);
-      const cand = classifyCandidate(pt, nrm);
-      if (cand) allPool.push(cand);
-    };
-
-    for (let i = 0; i < k; i++) {
-      for (let j = 0; j < k - i; j++) {
-        pushBary((i + 1 / 3) / k, (j + 1 / 3) / k);
-        if (i + j < k - 1) {
-          pushBary((i + 2 / 3) / k, (j + 2 / 3) / k);
-        }
+  // ---------- 4. Dada: bentuk V, menggantung ----------
+  const bibLocks = () => {
+    if (!bibOn) return;
+    // [tinggi relatif, jumlah, panjang]
+    for (const [f, num, len] of [[0.96, 6, 0.27], [0.7, 5, 0.29], [0.46, 3, 0.3], [0.24, 1, 0.32]]) {
+      const y = mix(bibBottom, bibTop, f);
+      const half = bibHalf(y) * 0.9;
+      for (let i = 0; i < num; i++) {
+        const u = num === 1 ? 0 : -1 + (2 * i) / (num - 1);
+        const length = len * K * lenAll * (0.92 + 0.16 * rnd()) * (1 - 0.1 * Math.abs(u));
+        const c = hang(torso, u * half, bc[2], [0, 0, 1], y + 0.025 * u * u, length, 0.065, u * 0.28 * length);
+        if (!c) continue;
+        addLock(c, c.root, 0.08 * K, 0.052 * K, BIB_COLOR, 0, 2, 0.02, torso, 0.4);
       }
     }
-  }
-
-  // Gap-first Farthest-Point Sampling + 6 iterations of Lloyd Centroidal Voronoi Relaxation, returning absolute cellRadius
-  const selectVoronoiGrid = (
-    pool: FurCandidate[],
-    wantCount: number,
-    seedPositions: Vec3[]
-  ): { cand: FurCandidate; cellRadius: number }[] => {
-    const n = pool.length;
-    if (n === 0 || wantCount <= 0) return [];
-    const cap = Math.min(wantCount, n);
-
-    const poolX = new Float32Array(n);
-    const poolY = new Float32Array(n);
-    const poolZ = new Float32Array(n);
-    for (let i = 0; i < n; i++) {
-      const p = pool[i].pt;
-      poolX[i] = p[0];
-      poolY[i] = p[1];
-      poolZ[i] = p[2];
-    }
-
-    const minD2 = new Float32Array(n);
-    minD2.fill(Infinity);
-
-    if (seedPositions.length > 0) {
-      for (let i = 0; i < n; i++) {
-        const px = poolX[i], py = poolY[i], pz = poolZ[i];
-        let best = Infinity;
-        for (let j = 0; j < seedPositions.length; j++) {
-          const q = seedPositions[j];
-          const dx = px - q[0];
-          const dy = py - q[1];
-          const dz = pz - q[2];
-          const d2 = dx * dx + dy * dy + dz * dz;
-          if (d2 < best) best = d2;
-        }
-        minD2[i] = best;
-      }
-    }
-
-    const siteIdx = new Int32Array(cap);
-    let siteCount = 0;
-    for (let step = 0; step < cap; step++) {
-      let bestIdx = -1;
-      let bestScore = -1;
-      if (step === 0 && seedPositions.length === 0) {
-        bestIdx = 0;
-      } else {
-        for (let i = 0; i < n; i++) {
-          const d2 = minD2[i];
-          if (d2 <= 0) continue;
-          const score = d2 * pool[i].prioritySq;
-          if (score > bestScore) {
-            bestScore = score;
-            bestIdx = i;
-          }
-        }
-      }
-      if (bestIdx < 0) break;
-
-      siteIdx[siteCount++] = bestIdx;
-      minD2[bestIdx] = -1;
-
-      const cx = poolX[bestIdx];
-      const cy = poolY[bestIdx];
-      const cz = poolZ[bestIdx];
-      for (let i = 0; i < n; i++) {
-        if (minD2[i] <= 0) continue;
-        const dx = poolX[i] - cx;
-        const dy = poolY[i] - cy;
-        const dz = poolZ[i] - cz;
-        const d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 < minD2[i]) minD2[i] = d2;
-      }
-    }
-
-    if (siteCount === 0) return [];
-
-    // Pre-allocated arrays for exact 3D-grid-accelerated 6x Lloyd relaxation
-    const owner = new Int32Array(n);
-    const sumX = new Float64Array(siteCount);
-    const sumY = new Float64Array(siteCount);
-    const sumZ = new Float64Array(siteCount);
-    const cellCounts = new Int32Array(siteCount);
-    const cellMaxD2 = new Float64Array(siteCount);
-    const siteX = new Float32Array(siteCount);
-    const siteY = new Float32Array(siteCount);
-    const siteZ = new Float32Array(siteCount);
-    const siteNext = new Int32Array(siteCount);
-    const MAX_GRID_CELLS = 24 * 24 * 24;
-    const cellHead = new Int32Array(MAX_GRID_CELLS);
-
-    const assignNearestSites = (measureMaxD2: boolean) => {
-      let sMinX = Infinity, sMinY = Infinity, sMinZ = Infinity;
-      let sMaxX = -Infinity, sMaxY = -Infinity, sMaxZ = -Infinity;
-      for (let s = 0; s < siteCount; s++) {
-        const idx = siteIdx[s];
-        const x = poolX[idx], y = poolY[idx], z = poolZ[idx];
-        siteX[s] = x;
-        siteY[s] = y;
-        siteZ[s] = z;
-        if (x < sMinX) sMinX = x;
-        if (y < sMinY) sMinY = y;
-        if (z < sMinZ) sMinZ = z;
-        if (x > sMaxX) sMaxX = x;
-        if (y > sMaxY) sMaxY = y;
-        if (z > sMaxZ) sMaxZ = z;
-      }
-
-      const spanX = Math.max(0.05, sMaxX - sMinX);
-      const spanY = Math.max(0.05, sMaxY - sMinY);
-      const spanZ = Math.max(0.05, sMaxZ - sMinZ);
-      const cellSize = Math.max(0.05, Math.cbrt((spanX * spanY * spanZ) / Math.max(1, siteCount)) * 1.45);
-      const nx = Math.max(1, Math.min(24, Math.ceil(spanX / cellSize)));
-      const ny = Math.max(1, Math.min(24, Math.ceil(spanY / cellSize)));
-      const nz = Math.max(1, Math.min(24, Math.ceil(spanZ / cellSize)));
-      const effX = spanX / nx;
-      const effY = spanY / ny;
-      const effZ = spanZ / nz;
-      const invX = 1 / effX;
-      const invY = 1 / effY;
-      const invZ = 1 / effZ;
-      const totalCells = nx * ny * nz;
-      cellHead.fill(-1, 0, totalCells);
-
-      for (let s = 0; s < siteCount; s++) {
-        const gx = Math.max(0, Math.min(nx - 1, Math.floor((siteX[s] - sMinX) * invX)));
-        const gy = Math.max(0, Math.min(ny - 1, Math.floor((siteY[s] - sMinY) * invY)));
-        const gz = Math.max(0, Math.min(nz - 1, Math.floor((siteZ[s] - sMinZ) * invZ)));
-        const c = (gz * ny + gy) * nx + gx;
-        siteNext[s] = cellHead[c];
-        cellHead[c] = s;
-      }
-
-      if (measureMaxD2) cellMaxD2.fill(0);
-      else {
-        sumX.fill(0);
-        sumY.fill(0);
-        sumZ.fill(0);
-        cellCounts.fill(0);
-      }
-
-      for (let i = 0; i < n; i++) {
-        const px = poolX[i], py = poolY[i], pz = poolZ[i];
-        const gx = Math.max(0, Math.min(nx - 1, Math.floor((px - sMinX) * invX)));
-        const gy = Math.max(0, Math.min(ny - 1, Math.floor((py - sMinY) * invY)));
-        const gz = Math.max(0, Math.min(nz - 1, Math.floor((pz - sMinZ) * invZ)));
-
-        const x0 = Math.max(0, gx - 1), x1 = Math.min(nx - 1, gx + 1);
-        const y0 = Math.max(0, gy - 1), y1 = Math.min(ny - 1, gy + 1);
-        const z0 = Math.max(0, gz - 1), z1 = Math.min(nz - 1, gz + 1);
-
-        let bestS = -1;
-        let bestD2 = Infinity;
-        for (let cz = z0; cz <= z1; cz++) {
-          const zOff = cz * ny;
-          for (let cy = y0; cy <= y1; cy++) {
-            const yOff = (zOff + cy) * nx;
-            for (let cx = x0; cx <= x1; cx++) {
-              let s = cellHead[yOff + cx];
-              while (s !== -1) {
-                const dx = px - siteX[s];
-                const dy = py - siteY[s];
-                const dz = pz - siteZ[s];
-                const d2 = dx * dx + dy * dy + dz * dz;
-                if (d2 < bestD2) {
-                  bestD2 = d2;
-                  bestS = s;
-                }
-                s = siteNext[s];
-              }
-            }
-          }
-        }
-
-        // Exactness check: verify whether any site outside the 3x3x3 box could possibly be closer
-        let safeD = Infinity;
-        if (x0 > 0) safeD = Math.min(safeD, px - (sMinX + x0 * effX));
-        if (x1 < nx - 1) safeD = Math.min(safeD, (sMinX + (x1 + 1) * effX) - px);
-        if (y0 > 0) safeD = Math.min(safeD, py - (sMinY + y0 * effY));
-        if (y1 < ny - 1) safeD = Math.min(safeD, (sMinY + (y1 + 1) * effY) - py);
-        if (z0 > 0) safeD = Math.min(safeD, pz - (sMinZ + z0 * effZ));
-        if (z1 < nz - 1) safeD = Math.min(safeD, (sMinZ + (z1 + 1) * effZ) - pz);
-
-        if (bestS < 0 || safeD < 0 || bestD2 > safeD * safeD) {
-          for (let s = 0; s < siteCount; s++) {
-            const dx = px - siteX[s];
-            const dy = py - siteY[s];
-            const dz = pz - siteZ[s];
-            const d2 = dx * dx + dy * dy + dz * dz;
-            if (d2 < bestD2) {
-              bestD2 = d2;
-              bestS = s;
-            }
-          }
-        }
-
-        if (measureMaxD2) {
-          if (bestD2 > cellMaxD2[bestS]) cellMaxD2[bestS] = bestD2;
-        } else {
-          owner[i] = bestS;
-          sumX[bestS] += px;
-          sumY[bestS] += py;
-          sumZ[bestS] += pz;
-          cellCounts[bestS]++;
-        }
-      }
-    };
-
-    // 6 iterations of Lloyd's Centroidal Voronoi Relaxation for uniform spacing
-    for (let iter = 0; iter < 6; iter++) {
-      assignNearestSites(false);
-
-      const bestSiteDist2 = new Float64Array(siteCount);
-      bestSiteDist2.fill(Infinity);
-      for (let i = 0; i < n; i++) {
-        const s = owner[i];
-        const cnt = cellCounts[s];
-        if (cnt <= 0) continue;
-        const mx = sumX[s] / cnt;
-        const my = sumY[s] / cnt;
-        const mz = sumZ[s] / cnt;
-        const dx = poolX[i] - mx;
-        const dy = poolY[i] - my;
-        const dz = poolZ[i] - mz;
-        const d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 < bestSiteDist2[s]) {
-          bestSiteDist2[s] = d2;
-          siteIdx[s] = i;
-        }
-      }
-    }
-
-    // Final exact Voronoi pass to measure absolute cellRadius per site
-    assignNearestSites(true);
-
-    let sumR = 0;
-    let validR = 0;
-    const cellRadii = new Float32Array(siteCount);
-    for (let s = 0; s < siteCount; s++) {
-      if (cellMaxD2[s] > 1e-8) {
-        const r = Math.sqrt(cellMaxD2[s]);
-        cellRadii[s] = r;
-        sumR += r;
-        validR++;
-      }
-    }
-    const avgR = validR > 0 ? sumR / validR : sGrid * 0.6;
-
-    const results: { cand: FurCandidate; cellRadius: number }[] = [];
-    for (let s = 0; s < siteCount; s++) {
-      const r = cellRadii[s] > 1e-4 ? cellRadii[s] : avgR;
-      results.push({
-        cand: pool[siteIdx[s]],
-        cellRadius: r,
-      });
-    }
-    return results;
   };
 
-  // Single unified Voronoi grid across entire valid surface so inter-horn crown & hump summits have zero seam gaps
-  const chosenAll = selectVoronoiGrid(allPool, targetCount, []);
-  for (const item of chosenAll) emitInstance(item.cand, item.cellRadius);
+  // ---------- 5. Kepala: disisir dari pusaran di ubun-ubun ----------
+  const headMat = compiled.worldMatrices.get('head');
+  const headDir = (d: Vec3): Vec3 =>
+    headMat
+      ? normalize3([
+          headMat[0] * d[0] + headMat[4] * d[1] + headMat[8] * d[2],
+          headMat[1] * d[0] + headMat[5] * d[1] + headMat[9] * d[2],
+          headMat[2] * d[0] + headMat[6] * d[1] + headMat[10] * d[2],
+        ])
+      : normalize3(d);
+  const headHit = (d: Vec3) => {
+    const w = headDir(d);
+    return raymarchSdfSurface(headSet, ad(headC, sc(w, 2)), sc(w, -1));
+  };
+  /** jalur menyusuri kulit */
+  const trace = (root: Vec3, length: number, flowAt: (p: Vec3, t: number) => Vec3, lift: (p: Vec3, t: number) => number, set: CompiledSdfPrim[] = headSet): Shape => {
+    const path: Vec3[] = [];
+    const nrms: Vec3[] = [];
+    let p = root;
+    let dir: Vec3 = [0, -1, 0];
+    for (let i = 0; i < NS; i++) {
+      const t = i / (NS - 1);
+      const n = normalAt(set, p);
+      const f = flowAt(p, t);
+      const flat = sb(f, sc(n, dot3(f, n)));
+      if (Math.hypot(flat[0], flat[1], flat[2]) > 0.1) dir = normalize3(flat);
+      path.push(ad(p, sc(n, lift(p, t))));
+      nrms.push(n);
+      p = snap(set, ad(p, sc(dir, length / (NS - 1))));
+    }
+    return { path, nrms };
+  };
 
-  // Sort bottom-to-top for clean shingle ordering
-  instances.sort((a, b) => a.pos[1] - b.pos[1]);
+  /** satu arah sisir untuk seluruh kepala: lurus turun mengikuti miringnya kepala */
+  const headDown = headDir([0, -1, -0.12]);
+  const headLock = (hit: Vec3, length: number, flow: Vec3, raise: number, w: number) => {
+    for (let attempt = 0; attempt < 3; attempt++, length *= 0.7) {
+      const shape = trace(hit, length, () => flow, (_p, t) => liftAt(t, 0) + raise * K);
+      if (shape.path.some(isFace)) continue; // dipendekkan sampai tidak menutup muka
+      addLock(shape, hit, w, 0.04 * K, coat, 0, 1, 0.012, headSet);
+      return;
+    }
+  };
 
-  const count = instances.length;
-  const modelMatrices = new Float32Array(count * 16);
-  const colors = new Float32Array(count * 3);
-  const meta = new Float32Array(count * 4);
-  const boneIndices = new Float32Array(count * 4);
-  const boneWeights = new Float32Array(count * 4);
-  const rig = extractAnimalRigFromPrims(compiled.sdfPrims, compiled);
-
-  for (let i = 0; i < count; i++) {
-    const inst = instances[i];
-    const cr = Math.cos(inst.rollAngle);
-    const sr = Math.sin(inst.rollAngle);
-    // Rotate X/Z subtly around dirY for organic non-uniform alignment
-    const rx: Vec3 = [
-      inst.dirX[0] * cr + inst.dirZ[0] * sr,
-      inst.dirX[1] * cr + inst.dirZ[1] * sr,
-      inst.dirX[2] * cr + inst.dirZ[2] * sr,
-    ];
-    const rz: Vec3 = [
-      -inst.dirX[0] * sr + inst.dirZ[0] * cr,
-      -inst.dirX[1] * sr + inst.dirZ[1] * cr,
-      -inst.dirX[2] * sr + inst.dirZ[2] * cr,
-    ];
-
-    const mOff = i * 16;
-    // Column 0: X * thickness
-    modelMatrices[mOff + 0] = rx[0] * inst.thickness;
-    modelMatrices[mOff + 1] = rx[1] * inst.thickness;
-    modelMatrices[mOff + 2] = rx[2] * inst.thickness;
-    modelMatrices[mOff + 3] = 0;
-    // Column 1: Y * length
-    modelMatrices[mOff + 4] = inst.dirY[0] * inst.length;
-    modelMatrices[mOff + 5] = inst.dirY[1] * inst.length;
-    modelMatrices[mOff + 6] = inst.dirY[2] * inst.length;
-    modelMatrices[mOff + 7] = 0;
-    // Column 2: Z * thickness
-    modelMatrices[mOff + 8] = rz[0] * inst.thickness;
-    modelMatrices[mOff + 9] = rz[1] * inst.thickness;
-    modelMatrices[mOff + 10] = rz[2] * inst.thickness;
-    modelMatrices[mOff + 11] = 0;
-    // Column 3: translation
-    modelMatrices[mOff + 12] = inst.pos[0];
-    modelMatrices[mOff + 13] = inst.pos[1];
-    modelMatrices[mOff + 14] = inst.pos[2];
-    modelMatrices[mOff + 15] = 1;
-
-    const cOff = i * 3;
-    colors[cOff] = inst.color[0];
-    colors[cOff + 1] = inst.color[1];
-    colors[cOff + 2] = inst.color[2];
-
-    const tOff = i * 4;
-    meta[tOff] = fur.roughness;
-    meta[tOff + 1] = params.tipLightness;
-    meta[tOff + 2] = inst.swayPhase;
-    meta[tOff + 3] = inst.droopAmount;
-
-    const skin = computePointSkinWeights(
-      inst.pos[0],
-      inst.pos[1],
-      inst.pos[2],
-      compiled.sdfPrims,
-      rig
-    );
-
-    // Blend fur tufts in the neck collar band onto the 6 radial FurCollar bones
-    const dx = inst.pos[0] - rig.collarCenter[0];
-    const dy = inst.pos[1] - rig.collarCenter[1];
-    const dz = inst.pos[2] - rig.collarCenter[2];
-    const axial = dx * rig.collarAxis[0] + dy * rig.collarAxis[1] + dz * rig.collarAxis[2];
-    const rxVec = dx - rig.collarAxis[0] * axial;
-    const ryVec = dy - rig.collarAxis[1] * axial;
-    const rzVec = dz - rig.collarAxis[2] * axial;
-    const radLen = Math.hypot(rxVec, ryVec, rzVec);
-    const midAx =
-      axial +
-      (inst.dirY[0] * rig.collarAxis[0] +
-        inst.dirY[1] * rig.collarAxis[1] +
-        inst.dirY[2] * rig.collarAxis[2]) *
-        (inst.length * 0.42);
-    const bandHalf = Math.max(0.16 * rig.scale, rig.collarRadius * 0.48);
-    const effAxial =
-      Math.abs(axial) > bandHalf * 1.15
-        ? Math.abs(axial)
-        : axial * midAx <= 0
-          ? 0
-          : Math.min(Math.abs(axial), Math.abs(midAx));
-    const axialMask = 1 - smoothstep(bandHalf * 0.42, bandHalf, effAxial);
-    const radialMask =
-      1 - smoothstep(rig.collarRadius * 1.45, rig.collarRadius * 1.88, radLen);
-    let collarW = clamp01(axialMask * radialMask);
-    if (collarW > 0.88) collarW = 1.0;
-
-    if (collarW > 0.02 && radLen > 1e-4 && rig.collarRadialDirs.length === FUR_COLLAR_BONE_COUNT) {
-      const uAxis = rig.collarRadialDirs[0];
-      const vAxis = normalize3(cross3(rig.collarAxis, uAxis));
-      const cu = rxVec * uAxis[0] + ryVec * uAxis[1] + rzVec * uAxis[2];
-      const cv = rxVec * vAxis[0] + ryVec * vAxis[1] + rzVec * vAxis[2];
-      let ang = Math.atan2(cv, cu);
-      if (ang < 0) ang += Math.PI * 2;
-      const sectorF = (ang / (Math.PI * 2)) * FUR_COLLAR_BONE_COUNT;
-      const k0 = Math.floor(sectorF) % FUR_COLLAR_BONE_COUNT;
-      const k1 = (k0 + 1) % FUR_COLLAR_BONE_COUNT;
-      const frac = sectorF - Math.floor(sectorF);
-      const w0 = collarW * (1 - frac);
-      const w1 = collarW * frac;
-      const rem = 1 - collarW;
-      if (rem <= 1e-4) {
-        boneIndices[tOff] = BONE_FUR_COLLAR_0 + k0;
-        boneIndices[tOff + 1] = BONE_FUR_COLLAR_0 + k1;
-        boneIndices[tOff + 2] = 0;
-        boneIndices[tOff + 3] = 0;
-        boneWeights[tOff] = 1 - frac;
-        boneWeights[tOff + 1] = frac;
-        boneWeights[tOff + 2] = 0;
-        boneWeights[tOff + 3] = 0;
-      } else {
-        boneIndices[tOff] = BONE_FUR_COLLAR_0 + k0;
-        boneIndices[tOff + 1] = BONE_FUR_COLLAR_0 + k1;
-        boneIndices[tOff + 2] = skin.idx[0];
-        boneIndices[tOff + 3] = 0;
-        boneWeights[tOff] = w0;
-        boneWeights[tOff + 1] = w1;
-        boneWeights[tOff + 2] = rem;
-        boneWeights[tOff + 3] = 0;
+  const headLocks = () => {
+    if (!has('head', 'crown') || headSet.length === 0) return;
+    const R = Math.abs(hs[0]);
+    const spacing = 0.16 * K;
+    // [elevasi, batas samping dari belakang, panjang, tinggi lapis]
+    const rows = [[1.0, 2.5, 0.31, 0.012], [0.55, 2.3, 0.32, 0.008], [0.1, 2.15, 0.3, 0.004], [-0.35, 1.9, 0.22, 0]];
+    rows.forEach(([el, azMax, len, raise], ri) => {
+      const n = Math.max(4, Math.round((2 * azMax * R * Math.cos(el)) / spacing));
+      for (let i = 0; i <= n; i++) {
+        // baris selang-seling seperti genteng, simetris kiri-kanan
+        const half = ri % 2 === 1;
+        if (half && i === n) continue;
+        const az = -azMax + ((i + (half ? 0.5 : 0)) / n) * 2 * azMax;
+        const hit = headHit([Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)]);
+        if (!hit.hit || isFace(hit.point)) continue;
+        headLock(hit.point, len * K * lenAll * (0.95 + 0.1 * rnd()), headDown, raise, spacing * 0.63);
       }
-    } else {
-      boneIndices[tOff] = skin.idx[0];
-      boneIndices[tOff + 1] = skin.idx[1];
-      boneIndices[tOff + 2] = skin.idx[2];
-      boneIndices[tOff + 3] = skin.idx[3];
-      boneWeights[tOff] = skin.wgt[0];
-      boneWeights[tOff + 1] = skin.wgt[1];
-      boneWeights[tOff + 2] = skin.wgt[2];
-      boneWeights[tOff + 3] = skin.wgt[3];
+    });
+    // ubun-ubun: 3 gumpal disisir lurus ke belakang
+    for (const x of [-0.3, 0, 0.3]) {
+      const hit = headHit([x, 1, 0.2]);
+      if (!hit.hit) continue;
+      headLock(hit.point, (x === 0 ? 0.38 : 0.33) * K * lenAll, headDir([x * 0.4, -0.2, -1]), 0.017, 0.098 * K);
+    }
+  };
+
+  // ---------- 6. Jambul: 5 gumpal besar disapu ke satu sisi ----------
+  const bangsLocks = () => {
+    if (!has('bangs') || headSet.length === 0) return;
+    const mul = Math.max(0.7, Math.min(1.4, params.bangsLength / 1.65));
+    const color = colorOf('bangs');
+    // [posisi kiri-kanan, panjang, setengah lebar]
+    for (const [x, len, w] of [[-0.6, 0.3, 0.085], [-0.31, 0.4, 0.108], [0, 0.45, 0.115], [0.3, 0.41, 0.108], [0.58, 0.31, 0.085]]) {
+      const hit = headHit([x, 0.95 - Math.abs(x) * 0.3, 0.12]);
+      if (!hit.hit) continue;
+      const dir = headDir([x * 0.75 - 0.38, -0.55, 0.85]);
+      const side = headDir([1, 0, 0]);
+      for (const [off, lm, wm, raise] of [[0, 1, 1, 0.012], [x < 0 ? -0.7 : 0.7, 0.68, 0.55, -0.006]]) {
+        const start = off === 0 ? hit.point : snap(headSet, ad(hit.point, sc(side, off * w * K)));
+        const shape = trace(
+          start,
+          len * lm * mul * K,
+          (_p, t) => [dir[0] - t * 0.25, dir[1] - t * 0.35, dir[2]],
+          (p, t) => liftAt(t, 0.02) + (0.008 * smoothstep(0, 0.3, t) + raise) * K + eyeClear(p)
+        );
+        addLock(shape, hit.point, w * wm * K, 0.052 * wm * K, color, 3, 0, 0.035, headSet, 0.65);
+      }
+    }
+  };
+
+  // ---------- 7. Kaki: 2 lapis ----------
+  const legLocks = () => {
+    if (!has('legFront', 'legBack')) return;
+    for (const hoof of compiled.accessories.filter((a) => a.shape === 'hoof')) {
+      const m = hoof.worldMatrix;
+      const cx = m[12];
+      const cz = m[14];
+      const top = m[13] + Math.hypot(m[4], m[5], m[6]) * 0.7;
+      const group = 5 + (cz > bc[2] ? 0 : 2) + (cx >= 0 ? 0 : 1);
+      // [tinggi di atas kuku, panjang, ujung terangkat]
+      [[0.3, 0.23, 0.006], [0.15, 0.18, 0.048]].forEach(([rise, len, flare], li) => {
+        for (let i = 0; i < 7; i++) {
+          const a = ((i + li * 0.5) / 7) * Math.PI * 2;
+          const o: Vec3 = [Math.cos(a), 0, Math.sin(a)];
+          const c = hang(legPrims, cx, cz, o, top + rise * K, len * K * (0.9 + 0.2 * rnd()), flare);
+          if (!c) continue;
+          const inner = (cx >= 0 ? 1 : -1) * o[0] < -0.45;
+          addLock(c, c.root, 0.07 * K, 0.034 * K, coat, inner ? 2 : 1, group, 0.015, legPrims, li === 0 ? 1 : 0.35);
+        }
+      });
+    }
+  };
+
+  // ---------- 8. Perut bawah (hanya kalau dicentang) ----------
+  const bellyLocks = () => {
+    if (!params.underbellyFur || !has('body', 'skirt')) return;
+    for (const column of [-0.5, 0, 0.5]) {
+      for (let i = 0; i < 5; i++) {
+        const z0 = zf - ((zf - zr) * i) / 4;
+        const path: Vec3[] = [];
+        const nrms: Vec3[] = [];
+        for (let k = 0; k < NS; k++) {
+          const t = k / (NS - 1);
+          const h = raymarchSdfSurface(torso, [column * rx, bc[1] - 2.5, z0 - t * 0.3 * K], [0, 1, 0]);
+          if (!h.hit) break;
+          path.push(ad(h.point, sc(h.normal, liftAt(t, 0))));
+          nrms.push(h.normal);
+        }
+        if (path.length < NS) continue;
+        addLock({ path, nrms }, path[0], 0.085 * K, 0.034 * K, coat, 1, 4, 0.02);
+      }
+    }
+  };
+
+  // ---------- 9. Pengisi: cari kulit yang masih terbuka, tambal ----------
+  const allLegs = prims.filter((p) => p.id === 'legs-front' || p.id === 'legs-back');
+  const covered: { p: Vec3; r: number }[] = [];
+  const mark = (plan: LockPlan) => {
+    for (let k = 1; k <= 9; k++) {
+      const t = k / (NS - 1);
+      const swell = t < 0.35 ? 0.62 + 0.38 * (t / 0.35) : 1 - Math.pow((t - 0.35) / 0.65, 1.7);
+      covered.push({ p: plan.path[k], r: plan.w * swell + 0.018 * K });
+    }
+  };
+  const fillGaps = () => {
+    plans.forEach(mark);
+    const gaps: { p: Vec3; n: Vec3 }[] = [];
+    const pos = sdfMesh.positions;
+    const nor = sdfMesh.normals;
+    for (let i = 0; i < pos.length; i += 3) {
+      gaps.push({ p: [pos[i], pos[i + 1], pos[i + 2]], n: [nor[i], nor[i + 1], nor[i + 2]] });
+    }
+    for (let i = gaps.length - 1; i > 0; i--) {
+      const j = Math.floor(rnd() * (i + 1));
+      [gaps[i], gaps[j]] = [gaps[j], gaps[i]];
+    }
+    for (const { p, n } of gaps) {
+      if (p[1] < floorY + 0.16 * K || inBib(p) || nearTail(p)) continue;
+      if (covered.some((c) => dist3(c.p, p) < c.r)) continue;
+      const head = headSet.length > 0 && dist(headSet, p) < 0.03;
+      const leg = !head && p[1] < bc[1] - ry * 0.55 && allLegs.length > 0 && dist(allLegs, p) < 0.04;
+      if (head && (!has('head', 'crown') || isFace(p))) continue;
+      if (leg && !has('legFront', 'legBack')) continue;
+      if (!head && !leg && (!has('body', 'skirt') || (!params.underbellyFur && n[1] < -0.42))) continue;
+      if (!head && !leg && dist(torso, p) > 0.03) continue; // moncong dll
+      const set = head ? headSet : leg ? allLegs : torso;
+      const f: Vec3 = leg ? [0, -1, 0]
+        : head ? headDown
+          : n[1] > 0.6 || n[1] < -0.42 ? [0, -0.25, -1] : [0, -1, -0.35];
+      const flat = sb(f, sc(n, dot3(f, n)));
+      const dir: Vec3 = Math.hypot(flat[0], flat[1], flat[2]) > 0.1 ? normalize3(flat) : [0, -1, 0];
+      const length = (leg ? 0.17 : head ? 0.21 : 0.27) * K;
+      // pangkal digeser ke hulu supaya bagian terlebar jatuh di celah
+      const root = snap(set, sb(p, sc(dir, length * 0.35)));
+      if (head && isFace(root)) continue;
+      const shape = trace(root, length, () => f, (_q, t) => liftAt(t, 0) - 0.002 * K, set);
+      if (head && shape.path.some(isFace)) continue;
+      const group = head ? 1 : leg ? 5 + (p[2] > bc[2] ? 0 : 2) + (p[0] >= 0 ? 0 : 1) : 4;
+      addLock(shape, root, (leg ? 0.066 : 0.085) * K, 0.034 * K, coat, 1, group, 0.015, set);
+      mark(plans[plans.length - 1]);
+    }
+  };
+
+  bodyLayers();
+  rumpLocks();
+  skirtLocks();
+  bibLocks();
+  headLocks();
+  bangsLocks();
+  legLocks();
+  bellyLocks();
+  fillGaps();
+
+  // =========================================================================
+  // BANGUN GEOMETRI
+  // =========================================================================
+  const positionsArr: number[] = [];
+  const normalsArr: number[] = [];
+  const colorsArr: number[] = [];
+  const metaArr: number[] = [];
+  const boneIdxArr: number[] = [];
+  const boneWgtArr: number[] = [];
+  const triIdxArr: number[] = [];
+  const wireIdxArr: number[] = [];
+  const objFaceArr: number[] = [];
+  const groups: { name: string; faceStart: number }[] = [];
+  let totalQuads = 0;
+  let totalTris = 0;
+
+  const at = (arr: Vec3[], t: number): Vec3 => {
+    const x = clamp01(t) * (NS - 1);
+    const i = Math.min(NS - 2, Math.floor(x));
+    const f = x - i;
+    return [mix(arr[i][0], arr[i + 1][0], f), mix(arr[i][1], arr[i + 1][1], f), mix(arr[i][2], arr[i + 1][2], f)];
+  };
+
+  plans.sort((a, b) => a.group - b.group);
+  let lastGroup = -1;
+
+  for (const plan of plans) {
+    if (plan.group !== lastGroup) {
+      lastGroup = plan.group;
+      groups.push({ name: GROUP_NAMES[plan.group], faceStart: objFaceArr.length / 4 });
+    }
+    const { sec, t: ts } = LEVELS[plan.level];
+    const NA = sec.length;
+    const NR = ts.length;
+    const base = positionsArr.length / 3;
+    const verts: Vec3[] = [];
+
+    const addVert = (p: Vec3, uvT: number, across: number) => {
+      verts.push(p);
+      positionsArr.push(p[0], p[1], p[2]);
+      colorsArr.push(clamp01(plan.color[0]), clamp01(plan.color[1]), clamp01(plan.color[2]));
+      metaArr.push(uvT, across, fur.roughness, plan.phase);
+      const w = plan.anchor ?? p;
+      const sk = computePointSkinWeights(w[0], w[1], w[2], prims, rig);
+      boneIdxArr.push(...sk.idx);
+      boneWgtArr.push(...sk.wgt);
+    };
+
+    for (let i = 0; i < NR; i++) {
+      const t = ts[i];
+      const T = normalize3(sb(at(plan.path, t + 0.083), at(plan.path, t - 0.083)));
+      const raw = at(plan.nrms, t);
+      const N = normalize3(sb(raw, sc(T, dot3(raw, T))));
+      const B = normalize3(cross3(N, T));
+      const center = ad(at(plan.path, t), sc(B, plan.wave * Math.sin(t * 4.6 + plan.phase) * t));
+      if (i === NR - 1) {
+        addVert(center, 1, 0);
+        break;
+      }
+      const swell =
+        t < 0.35
+          ? mix(0.62, 1, Math.sin(((t / 0.35) * Math.PI) / 2))
+          : Math.pow(Math.max(0, 1 - Math.pow((t - 0.35) / 0.65, 1.7)), 0.95);
+      const W = plan.w * swell + 0.0015;
+      const H = plan.h * swell + 0.001;
+      const base0 = at(plan.path, t);
+      const clearance = dist(plan.surf, base0);
+      const hugW = plan.hug >= 1 ? 1 : 1 - smoothstep(plan.hug - 0.15, plan.hug + 0.1, t);
+      for (const [u, v] of sec) {
+        let q = ad(center, sc(B, u * W));
+        if (hugW > 0) {
+          // tiap sisi mengikuti lengkung kulit, jadi tepinya tidak melayang
+          const gap = Math.max(-W, Math.min(W, dist(plan.surf, q) - clearance));
+          q = sb(q, sc(normalAt(plan.surf, q), gap * hugW));
+        }
+        addVert(ad(q, sc(N, v * H)), t, u);
+      }
+    }
+
+    const accum = verts.map((): Vec3 => [0, 0, 0]);
+    const tri = (x: number, y: number, z: number) => {
+      const f = cross3(sb(verts[y], verts[x]), sb(verts[z], verts[x]));
+      for (const q of [x, y, z]) accum[q] = ad(accum[q], f);
+      triIdxArr.push(base + x, base + y, base + z);
+      totalTris++;
+    };
+    const tip = verts.length - 1;
+    for (let i = 0; i < NR - 1; i++) {
+      for (let j = 0; j < NA; j++) {
+        const j2 = (j + 1) % NA;
+        const a = i * NA + j;
+        const b = i * NA + j2;
+        // sisi bawah di pangkal tertimbun kulit: tidak dibuat
+        if (!plan.hang && ts[i + 1] <= 0.46 && (sec[j][1] < 0 || sec[j2][1] < 0)) continue;
+        if (i === NR - 2) {
+          tri(a, b, tip);
+          objFaceArr.push(base + a, base + b, base + tip, 0xffffffff);
+          wireIdxArr.push(base + a, base + tip);
+        } else {
+          tri(a, b, b + NA);
+          tri(a, b + NA, a + NA);
+          objFaceArr.push(base + a, base + b, base + b + NA, base + a + NA);
+          wireIdxArr.push(base + a, base + a + NA, base + a, base + b);
+          totalQuads++;
+        }
+      }
+    }
+    if (plan.hang) {
+      for (let j = 1; j < NA - 1; j++) {
+        tri(0, j + 1, j);
+        objFaceArr.push(base, base + j + 1, base + j, 0xffffffff);
+      }
+    }
+
+    for (let i = 0; i < verts.length; i++) {
+      const n = accum[i];
+      const l = Math.hypot(n[0], n[1], n[2]);
+      if (l > 1e-12) normalsArr.push(n[0] / l, n[1] / l, n[2] / l);
+      else normalsArr.push(plan.nrms[0][0], plan.nrms[0][1], plan.nrms[0][2]);
     }
   }
 
   return {
-    instanceCount: count,
-    modelMatrices,
-    colors,
-    meta,
-    boneIndices,
-    boneWeights,
-    totalQuads: count * 16,
-    totalTris: count * 32,
+    instanceCount: strokeCount,
+    positions: new Float32Array(positionsArr),
+    normals: new Float32Array(normalsArr),
+    colors: new Float32Array(colorsArr),
+    meta: new Float32Array(metaArr),
+    boneIndices: new Float32Array(boneIdxArr),
+    boneWeights: new Float32Array(boneWgtArr),
+    indices: new Uint32Array(triIdxArr),
+    wireIndices: new Uint32Array(wireIdxArr),
+    objFaces: new Uint32Array(objFaceArr),
+    groups,
+    tipLightness: params.tipLightness,
+    vertexCount: positionsArr.length / 3,
+    totalQuads,
+    totalTris,
   };
 }
 
 /**
- * Bakes instanced 3D quad-prism fur tufts into standard quad OBJ lines for export.
+ * Bakes procedural anatomical brush-stroke fur quads & prong triangles into OBJ lines.
  */
 export function appendBakedFurObjLines(
-  proto: FurPrototypeGeometry,
-  fur: FurInstanceBuffers,
+  fur: FurMeshBuffers,
   startVertexOffset: number,
   lines: string[]
 ): number {
-  if (fur.instanceCount === 0) return startVertexOffset;
-  lines.push('g Stylized_Fur_Coat');
-  let vOffset = startVertexOffset;
-  const vCount = proto.positions.length / 3;
-  const p = proto.positions;
-  const n = proto.normals;
-  const mats = fur.modelMatrices;
+  if (fur.vertexCount === 0 || fur.objFaces.length === 0) return startVertexOffset;
+  lines.push('g Stylized_BrushStroke_Fur_Coat');
+  const p = fur.positions;
+  const n = fur.normals;
   const cols = fur.colors;
-  const idx = proto.indices;
+  const faces = fur.objFaces;
 
-  for (let inst = 0; inst < fur.instanceCount; inst++) {
-    const mOff = inst * 16;
-    const cOff = inst * 3;
-    const droop = fur.meta[inst * 4 + 3];
-    const r = cols[cOff], g = cols[cOff + 1], b = cols[cOff + 2];
-
-    for (let v = 0; v < vCount; v++) {
-      const lx = p[v * 3], ly = p[v * 3 + 1], lz = p[v * 3 + 2];
-      const t = proto.uvT[v];
-      const wx = mats[mOff] * lx + mats[mOff + 4] * ly + mats[mOff + 8] * lz + mats[mOff + 12];
-      const wy = mats[mOff + 1] * lx + mats[mOff + 5] * ly + mats[mOff + 9] * lz + mats[mOff + 13] - t * t * droop;
-      const wz = mats[mOff + 2] * lx + mats[mOff + 6] * ly + mats[mOff + 10] * lz + mats[mOff + 14];
-
-      const nlx = n[v * 3], nly = n[v * 3 + 1], nlz = n[v * 3 + 2];
-      const wnx = mats[mOff] * nlx + mats[mOff + 4] * nly + mats[mOff + 8] * nlz;
-      const wny = mats[mOff + 1] * nlx + mats[mOff + 5] * nly + mats[mOff + 9] * nlz;
-      const wnz = mats[mOff + 2] * nlx + mats[mOff + 6] * nly + mats[mOff + 10] * nlz;
-      const nLen = Math.hypot(wnx, wny, wnz) || 1;
-
-      lines.push(
-        `v ${wx.toFixed(5)} ${wy.toFixed(5)} ${wz.toFixed(5)} ${r.toFixed(4)} ${g.toFixed(4)} ${b.toFixed(4)}`
-      );
-      lines.push(
-        `vn ${(wnx / nLen).toFixed(5)} ${(wny / nLen).toFixed(5)} ${(wnz / nLen).toFixed(5)}`
-      );
-    }
-
-    // Output true quads (two triangles per quad in proto.indices: every 6 indices = 1 quad [a,b,d, a,d,e])
-    for (let k = 0; k < idx.length; k += 6) {
-      const a = vOffset + idx[k];
-      const b = vOffset + idx[k + 1];
-      const d = vOffset + idx[k + 2];
-      const e = vOffset + idx[k + 5];
-      lines.push(`f ${a}//${a} ${b}//${b} ${d}//${d} ${e}//${e}`);
-    }
-
-    vOffset += vCount;
+  for (let i = 0; i < fur.vertexCount; i++) {
+    const o = i * 3;
+    lines.push(
+      `v ${p[o].toFixed(5)} ${p[o + 1].toFixed(5)} ${p[o + 2].toFixed(5)} ${cols[o].toFixed(4)} ${cols[o + 1].toFixed(4)} ${cols[o + 2].toFixed(4)}`
+    );
+    lines.push(
+      `vn ${n[o].toFixed(5)} ${n[o + 1].toFixed(5)} ${n[o + 2].toFixed(5)}`
+    );
   }
 
-  return vOffset;
+  let gi = 0;
+  for (let k = 0; k < faces.length; k += 4) {
+    while (fur.groups && gi < fur.groups.length && fur.groups[gi].faceStart === k / 4) {
+      lines.push(`g ${fur.groups[gi++].name}`);
+    }
+    const a = startVertexOffset + faces[k];
+    const b = startVertexOffset + faces[k + 1];
+    const c = startVertexOffset + faces[k + 2];
+    const dRaw = faces[k + 3];
+    if (dRaw === 0xffffffff) {
+      lines.push(`f ${a}//${a} ${b}//${b} ${c}//${c}`);
+    } else {
+      const d = startVertexOffset + dRaw;
+      lines.push(`f ${a}//${a} ${b}//${b} ${c}//${c} ${d}//${d}`);
+    }
+  }
+
+  return startVertexOffset + fur.vertexCount;
 }
+

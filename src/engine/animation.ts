@@ -1,12 +1,10 @@
 import {
-  cross3,
   dot3,
   mat4FromTRS,
   mat4Identity,
   mat4Invert,
   mat4Multiply,
   normalize3,
-  transformDir,
   transformPoint,
 } from './math';
 import {
@@ -15,7 +13,6 @@ import {
   BONE_EAR_R,
   BONE_EYE_L,
   BONE_EYE_R,
-  BONE_FUR_COLLAR_0,
   BONE_HAPPY_L,
   BONE_HAPPY_R,
   BONE_HEAD,
@@ -28,24 +25,18 @@ import {
   BONE_REFUSE_L,
   BONE_REFUSE_R,
   BONE_TAIL,
-  FUR_COLLAR_BONE_COUNT,
   evalPrimitive,
-  evaluateSdfDistance,
   type CompiledScene,
   type CompiledSdfPrim,
 } from './sdf';
 import type { Vec3 } from '../types/animal';
 
-export const MAX_BONES = 23;
+export const MAX_BONES = 17;
 
 export interface AnimalRig {
   pivots: Vec3[];
   scale: number;
   eyeInDirs: [Vec3, Vec3];
-  collarCenter: Vec3;
-  collarAxis: Vec3;
-  collarRadius: number;
-  collarRadialDirs: Vec3[];
 }
 
 export function getFacialTuckDepth(rigScale: number): number {
@@ -188,86 +179,10 @@ export function extractAnimalRigFromPrims(
   const rawScale = (bodyScaleRef / 0.39 + legScaleRef / 0.18) * 0.5;
   const scale = rawScale >= 0.90 ? 1.0 : Math.max(0.50, rawScale);
 
-  // Extract radial collar ring around neck for CollarFold (Furry animals wearing collar/ribbon)
-  const collarAcc = compiled?.accessories.find(
-    (a) => a.shape === 'ribbon' || a.shape === 'bell'
-  );
-  const neckRefPos: Vec3 = neckPrim ? [...neckPrim.worldPos] : [...pivots[BONE_NECK]];
-  let collarAxis = normalize3([
-    headCenter[0] - pivots[BONE_NECK][0],
-    headCenter[1] - pivots[BONE_NECK][1],
-    headCenter[2] - pivots[BONE_NECK][2],
-  ]);
-  let collarCenter: Vec3 = [
-    neckRefPos[0] * 0.72 + pivots[BONE_HEAD][0] * 0.28,
-    neckRefPos[1] * 0.72 + pivots[BONE_HEAD][1] * 0.28,
-    neckRefPos[2] * 0.72 + pivots[BONE_HEAD][2] * 0.28,
-  ];
-  if (collarAcc) {
-    collarCenter = transformPoint(collarAcc.worldMatrix, [0, 0, 0]);
-    collarAxis = normalize3(transformDir(collarAcc.worldMatrix, [0, 1, 0]));
-  }
-  let uAxis = cross3([0, 1, 0], collarAxis);
-  if (Math.hypot(uAxis[0], uAxis[1], uAxis[2]) < 1e-4) uAxis = [1, 0, 0];
-  uAxis = normalize3(uAxis);
-  const vAxis = normalize3(cross3(collarAxis, uAxis));
-
-  let collarRadius = neckPrim
-    ? Math.max(0.14 * scale, Math.max(neckPrim.scale[0], neckPrim.scale[2]) * 0.92)
-    : 0.22 * scale;
-  if (collarAcc && prims.length > 0) {
-    // Measure actual SDF surface radius around collarCenter in the collar plane
-    let rSum = 0;
-    const sampleCount = 8;
-    for (let k = 0; k < sampleCount; k++) {
-      const ang = (k / sampleCount) * Math.PI * 2;
-      const ca = Math.cos(ang);
-      const sa = Math.sin(ang);
-      const rDir = normalize3([
-        uAxis[0] * ca + vAxis[0] * sa,
-        uAxis[1] * ca + vAxis[1] * sa,
-        uAxis[2] * ca + vAxis[2] * sa,
-      ]);
-      let rCur = collarRadius;
-      for (let it = 0; it < 10; it++) {
-        const px = collarCenter[0] + rDir[0] * rCur;
-        const py = collarCenter[1] + rDir[1] * rCur;
-        const pz = collarCenter[2] + rDir[2] * rCur;
-        const minD = evaluateSdfDistance(prims, px, py, pz);
-        if (Math.abs(minD) < 0.0008) break;
-        rCur = Math.max(0.15 * scale, Math.min(0.68, rCur - minD));
-      }
-      rSum += rCur;
-    }
-    collarRadius = rSum / sampleCount;
-  }
-
-  const collarRadialDirs: Vec3[] = [];
-  for (let k = 0; k < FUR_COLLAR_BONE_COUNT; k++) {
-    const ang = (k / FUR_COLLAR_BONE_COUNT) * Math.PI * 2;
-    const ca = Math.cos(ang);
-    const sa = Math.sin(ang);
-    const rDir = normalize3([
-      uAxis[0] * ca + vAxis[0] * sa,
-      uAxis[1] * ca + vAxis[1] * sa,
-      uAxis[2] * ca + vAxis[2] * sa,
-    ]);
-    collarRadialDirs.push(rDir);
-    pivots[BONE_FUR_COLLAR_0 + k] = [
-      collarCenter[0] + rDir[0] * collarRadius,
-      collarCenter[1] + rDir[1] * collarRadius,
-      collarCenter[2] + rDir[2] * collarRadius,
-    ];
-  }
-
   return {
     pivots,
     scale,
     eyeInDirs: [inDirL, inDirR],
-    collarCenter,
-    collarAxis,
-    collarRadius,
-    collarRadialDirs,
   };
 }
 
@@ -383,34 +298,6 @@ function pivotTransform(pivot: Vec3, deltaPos: Vec3, rotDeg: Vec3): Float32Array
   return mat4Multiply(localMotion, toOrigin);
 }
 
-function pivotAxisAngleTransform(
-  pivot: Vec3,
-  deltaPos: Vec3,
-  axis: Vec3,
-  angleDeg: number
-): Float32Array {
-  const rad = (angleDeg * Math.PI) / 180;
-  const c = Math.cos(rad);
-  const s = Math.sin(rad);
-  const t = 1 - c;
-  const [x, y, z] = normalize3(axis);
-  const rotMat = mat4Identity();
-  rotMat[0] = t * x * x + c;
-  rotMat[1] = t * x * y + s * z;
-  rotMat[2] = t * x * z - s * y;
-  rotMat[4] = t * x * y - s * z;
-  rotMat[5] = t * y * y + c;
-  rotMat[6] = t * y * z + s * x;
-  rotMat[8] = t * x * z + s * y;
-  rotMat[9] = t * y * z - s * x;
-  rotMat[10] = t * z * z + c;
-  rotMat[12] = pivot[0] + deltaPos[0];
-  rotMat[13] = pivot[1] + deltaPos[1];
-  rotMat[14] = pivot[2] + deltaPos[2];
-  const toOrigin = mat4FromTRS([-pivot[0], -pivot[1], -pivot[2]], [0, 0, 0], [1, 1, 1]);
-  return mat4Multiply(rotMat, toOrigin);
-}
-
 function smoothstep(e0: number, e1: number, x: number): number {
   const t = clamp01((x - e0) / (e1 - e0));
   return t * t * (3 - 2 * t);
@@ -422,7 +309,6 @@ export interface BonePoseEvalParams {
   eatBlend?: number;
   happyBlend?: number;
   refuseBlend?: number;
-  collarFoldBlend?: number;
   idleTime: number;
   walkTime: number;
   eatTime?: number;
@@ -438,8 +324,8 @@ export interface AnimalAnimEvalResult {
 }
 
 /**
- * Evaluates all 23 world-space skinning matrices plus mouth morph weights
- * for the current Idle / Walk / Eat / Happy / Refuse / CollarFold blend state.
+ * Evaluates all 17 world-space skinning matrices plus mouth morph weights
+ * for the current Idle / Walk / Eat / Happy / Refuse blend state.
  */
 export function evaluateAnimalAnimation(
   rig: AnimalRig,
@@ -451,15 +337,13 @@ export function evaluateAnimalAnimation(
   const ew = clamp01(params.eatBlend ?? 0);
   const hw = clamp01(params.happyBlend ?? 0);
   const rw = clamp01(params.refuseBlend ?? 0);
-  const cfw = clamp01(params.collarFoldBlend ?? 0);
 
   if (
     iw < 0.0005 &&
     ww < 0.0005 &&
     ew < 0.0005 &&
     hw < 0.0005 &&
-    rw < 0.0005 &&
-    cfw < 0.0005
+    rw < 0.0005
   ) {
     const id = mat4Identity();
     for (let b = 0; b < MAX_BONES; b++) {
@@ -904,31 +788,6 @@ export function evaluateAnimalAnimation(
     mRefuseL,
     mRefuseR,
   ];
-
-  // Radial FurCollar bones (children of Neck): inward cinch + flat fold along neck skin (0 scale!)
-  const cinchDepth = 0.078 * ms * cfw;
-  const dropDepth = 0.016 * ms * cfw;
-  const foldAngleDeg = 22.0 * cfw;
-  for (let k = 0; k < FUR_COLLAR_BONE_COUNT; k++) {
-    const bIdx = BONE_FUR_COLLAR_0 + k;
-    if (cfw <= 0.0005) {
-      all.push(mNeck);
-    } else {
-      const rDir = rig.collarRadialDirs[k];
-      const foldAxis = cross3(rig.collarAxis, rDir);
-      const dPos: Vec3 = [
-        -rDir[0] * cinchDepth - rig.collarAxis[0] * dropDepth,
-        -rDir[1] * cinchDepth - rig.collarAxis[1] * dropDepth,
-        -rDir[2] * cinchDepth - rig.collarAxis[2] * dropDepth,
-      ];
-      all.push(
-        mat4Multiply(
-          mNeck,
-          pivotAxisAngleTransform(rig.pivots[bIdx], dPos, foldAxis, foldAngleDeg)
-        )
-      );
-    }
-  }
 
   for (let b = 0; b < MAX_BONES; b++) {
     out.set(all[b], b * 16);

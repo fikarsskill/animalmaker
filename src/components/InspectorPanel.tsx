@@ -3,6 +3,8 @@ import { Crosshair, FlipHorizontal2, Magnet, Trash2 } from 'lucide-react';
 import type {
   AccessoryShape,
   AnimalNode,
+  FurStrokeParams,
+  FurZone,
   PlacerTargetMode,
   SdfOp,
   SdfShape,
@@ -102,6 +104,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     node.role !== 'root' &&
     node.role !== 'folder' &&
     node.role !== 'fur' &&
+    node.role !== 'furStroke' &&
     node.id !== 'body' &&
     node.shape !== 'stripes';
 
@@ -435,6 +438,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         {node.role !== 'root' &&
           node.role !== 'folder' &&
           node.role !== 'fur' &&
+          node.role !== 'furStroke' &&
           node.shape !== 'stripes' && (
           <div className="pt-3 border-t border-white/8 space-y-3">
             <div className="text-[11px] font-semibold text-neutral-300">
@@ -630,15 +634,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </div>
         )}
 
-        {/* Stylized Instanced Fur Coat Controls */}
+        {/* Global Stylized Fur Coat Controls */}
         {node.role === 'fur' && (
           <div className="pt-3 border-t border-white/8 space-y-2.5">
             <div className="text-[11px] font-semibold text-neutral-300">
-              Mantel Bulu Instanced (Grid + Genteng)
+              Mantel Bulu Goresan Kuas (TreePanel)
             </div>
             {(() => {
               const fp = {
-                density: node.furParams?.density ?? 320,
                 length: node.furParams?.length ?? 0.24,
                 gravity: node.furParams?.gravity ?? 0.76,
                 bangsLength: node.furParams?.bangsLength ?? 1.65,
@@ -655,14 +658,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               return (
                 <>
                   <SliderRow
-                    label="Jumlah Gumpalan (Density)"
-                    value={fp.density}
-                    min={100}
-                    max={700}
-                    step={10}
-                    onChange={(v) => setFur({ density: v })}
-                  />
-                  <SliderRow
                     label="Panjang Bulu Utama"
                     value={fp.length}
                     min={0.1}
@@ -671,7 +666,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     onChange={(v) => setFur({ length: v })}
                   />
                   <SliderRow
-                    label="Jatuh Gravitasi (Genteng)"
+                    label="Tarikan Gravitasi"
                     value={fp.gravity}
                     min={0.15}
                     max={1.0}
@@ -679,7 +674,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     onChange={(v) => setFur({ gravity: v })}
                   />
                   <SliderRow
-                    label="Panjang Jambul Dahi (Highland)"
+                    label="Panjang Jambul Dahi"
                     value={fp.bangsLength}
                     min={0.0}
                     max={2.4}
@@ -687,7 +682,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     onChange={(v) => setFur({ bangsLength: v })}
                   />
                   <SliderRow
-                    label="Panjang Rok Perut & Kaki (Yak)"
+                    label="Panjang Rok Perut & Dada"
                     value={fp.skirtLength}
                     min={0.4}
                     max={2.2}
@@ -719,6 +714,209 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       className="w-3.5 h-3.5 rounded accent-[#E58B49] cursor-pointer"
                     />
                   </label>
+                </>
+              );
+            })()}
+          </div>
+        )}
+
+        {/* Per-Part Brush Stroke Controls */}
+        {node.role === 'furStroke' && (
+          <div className="pt-3 border-t border-white/8 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-neutral-300">
+                Parameter Goresan Bulu
+              </span>
+              <button
+                type="button"
+                onClick={() => onChange((p) => ({ ...p, mirrorX: !p.mirrorX }))}
+                className={`py-1 px-2 rounded border text-[11px] font-medium flex items-center gap-1 transition-colors ${
+                  node.mirrorX
+                    ? 'bg-[#E58B49]/20 border-[#E58B49]/60 text-[#F4B684]'
+                    : 'bg-white/4 border-white/10 text-neutral-400 hover:text-white'
+                }`}
+              >
+                <FlipHorizontal2 className="w-3 h-3" />
+                <span>Mirror X</span>
+              </button>
+            </div>
+
+            {(() => {
+              const sp: FurStrokeParams = node.furStrokeParams ?? {
+                zone: 'body',
+                rayDir: [0.85, 0.2, 0],
+                anchorOffset: [0, 0, 0],
+                sweepDir: [0.15, -0.88, -0.42],
+                endSweepDir: [0.05, -0.96, -0.22],
+                length: 1.25,
+                width: 1.0,
+                thickness: 1.0,
+                curve: 0.08,
+                layerLift: 0.008,
+                forks: 3,
+                crestLift: 0.0,
+                underbellyOnly: false,
+              };
+              const setStroke = (patch: Partial<FurStrokeParams>) =>
+                onChange((p) => ({
+                  ...p,
+                  furStrokeParams: { ...sp, ...patch },
+                }));
+              const setRay = (idx: 0 | 1 | 2, v: number) => {
+                const next: Vec3 = [...sp.rayDir];
+                next[idx] = v;
+                setStroke({ rayDir: next });
+              };
+              const setSweep = (idx: 0 | 1 | 2, v: number) => {
+                const next: Vec3 = [...sp.sweepDir];
+                next[idx] = v;
+                setStroke({ sweepDir: next });
+              };
+
+              return (
+                <>
+                  <div className="space-y-1">
+                    <label className="text-[11px] text-neutral-400 block">Zona Anatomi</label>
+                    <select
+                      value={sp.zone}
+                      onChange={(e) => setStroke({ zone: e.target.value as FurZone })}
+                      className="w-full bg-[#212329] border border-white/10 rounded px-2.5 py-1.5 text-xs text-neutral-100 focus:outline-none focus:border-[#E58B49]"
+                    >
+                      <option value="bangs">Jambul Dahi</option>
+                      <option value="crown">Mahkota & Sela Tanduk</option>
+                      <option value="head">Kepala & Pipi</option>
+                      <option value="neck">Leher & Dada</option>
+                      <option value="hump">Punuk</option>
+                      <option value="dewlap">Gelambir Dada</option>
+                      <option value="body">Badan & Punggung</option>
+                      <option value="skirt">Rok & Perut</option>
+                      <option value="legFront">Kaki Depan</option>
+                      <option value="legBack">Kaki Belakang</option>
+                    </select>
+                  </div>
+
+                  <SliderRow
+                    label="Panjang Goresan (Mult)"
+                    value={sp.length}
+                    min={0.4}
+                    max={2.4}
+                    step={0.05}
+                    onChange={(v) => setStroke({ length: v })}
+                  />
+                  <SliderRow
+                    label="Lebar Goresan (Mult)"
+                    value={sp.width}
+                    min={0.4}
+                    max={2.0}
+                    step={0.05}
+                    onChange={(v) => setStroke({ width: v })}
+                  />
+                  <SliderRow
+                    label="Tebal Relief (Skin Hug)"
+                    value={sp.thickness}
+                    min={0.35}
+                    max={1.8}
+                    step={0.05}
+                    onChange={(v) => setStroke({ thickness: v })}
+                  />
+                  <SliderRow
+                    label="Lengkungan Goresan (Curve)"
+                    value={sp.curve}
+                    min={-0.6}
+                    max={0.6}
+                    step={0.02}
+                    onChange={(v) => setStroke({ curve: v })}
+                  />
+                  <SliderRow
+                    label="Angkat Lapisan (Layer Lift)"
+                    value={sp.layerLift}
+                    min={0.0}
+                    max={0.03}
+                    step={0.001}
+                    onChange={(v) => setStroke({ layerLift: v })}
+                  />
+
+                  <div className="space-y-1">
+                    <span className="text-[11px] text-neutral-400 block">
+                      Jumlah Cagak / Gigi Ujung
+                    </span>
+                    <div className="grid grid-cols-3 gap-1 p-1 bg-black/25 rounded-md border border-white/8">
+                      {([2, 3, 4] as const).map((f) => (
+                        <button
+                          key={f}
+                          type="button"
+                          onClick={() => setStroke({ forks: f })}
+                          className={`py-1 text-[11px] font-medium rounded transition-colors ${
+                            sp.forks === f
+                              ? 'bg-[#E58B49] text-[#141518]'
+                              : 'text-neutral-400 hover:text-white'
+                          }`}
+                        >
+                          {f} Cagak
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-white/6 space-y-1.5">
+                    <div className="text-[10px] font-semibold text-neutral-400 uppercase tracking-wider">
+                      Titik Pangkal (Ray Dir)
+                    </div>
+                    <SliderRow
+                      label="Ray X (Samping)"
+                      value={sp.rayDir[0]}
+                      min={-1}
+                      max={1}
+                      step={0.02}
+                      onChange={(v) => setRay(0, v)}
+                    />
+                    <SliderRow
+                      label="Ray Y (Atas/Bawah)"
+                      value={sp.rayDir[1]}
+                      min={-1}
+                      max={1}
+                      step={0.02}
+                      onChange={(v) => setRay(1, v)}
+                    />
+                    <SliderRow
+                      label="Ray Z (Depan/Belakang)"
+                      value={sp.rayDir[2]}
+                      min={-1}
+                      max={1}
+                      step={0.02}
+                      onChange={(v) => setRay(2, v)}
+                    />
+                  </div>
+
+                  <div className="pt-2 border-t border-white/6 space-y-1.5">
+                    <div className="text-[10px] font-semibold text-neutral-400 uppercase tracking-wider">
+                      Arah Sapuan (Sweep Dir)
+                    </div>
+                    <SliderRow
+                      label="Sweep X"
+                      value={sp.sweepDir[0]}
+                      min={-1}
+                      max={1}
+                      step={0.02}
+                      onChange={(v) => setSweep(0, v)}
+                    />
+                    <SliderRow
+                      label="Sweep Y"
+                      value={sp.sweepDir[1]}
+                      min={-1}
+                      max={1}
+                      step={0.02}
+                      onChange={(v) => setSweep(1, v)}
+                    />
+                    <SliderRow
+                      label="Sweep Z"
+                      value={sp.sweepDir[2]}
+                      min={-1}
+                      max={1}
+                      step={0.02}
+                      onChange={(v) => setSweep(2, v)}
+                    />
+                  </div>
                 </>
               );
             })()}
