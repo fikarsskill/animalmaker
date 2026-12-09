@@ -32,9 +32,11 @@ interface ViewportCanvasProps {
   shading: ShadingMode;
   animMode: AnimationMode;
   resolution: number;
+  retopo: boolean;
   onChangeShading: (mode: ShadingMode) => void;
   onChangeAnimMode: (mode: AnimationMode) => void;
   onChangeResolution: (res: number) => void;
+  onToggleRetopo: () => void;
   onPlacerMove: (
     nodeId: string,
     localPos: Vec3,
@@ -51,9 +53,11 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
   shading,
   animMode,
   resolution,
+  retopo,
   onChangeShading,
   onChangeAnimMode,
   onChangeResolution,
+  onToggleRetopo,
   onPlacerMove,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -93,6 +97,7 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
     runBlend: animMode === 'run' ? 1 : 0,
     jumpBlend: animMode === 'jump' ? 1 : 0,
     eatBlend: animMode === 'eat' ? 1 : 0,
+    mooBlend: animMode === 'moo' ? 1 : 0,
     sleepBlend: animMode === 'sleep' ? 1 : 0,
     happyBlend: animMode === 'happy' ? 1 : 0,
     refuseBlend: animMode === 'refuse' ? 1 : 0,
@@ -104,6 +109,7 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
     runTime: 0,
     jumpTime: 0,
     eatTime: 0,
+    mooTime: 0,
     sleepTime: 0,
     happyTime: 0,
     refuseTime: 0,
@@ -195,6 +201,7 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
       const targetRun = effectiveMode === 'run' ? 1 : 0;
       const targetJump = effectiveMode === 'jump' ? 1 : 0;
       const targetEat = effectiveMode === 'eat' ? 1 : 0;
+      const targetMoo = effectiveMode === 'moo' ? 1 : 0;
       const targetSleep = effectiveMode === 'sleep' ? 1 : 0;
       const targetHappy = effectiveMode === 'happy' ? 1 : 0;
       const targetRefuse = effectiveMode === 'refuse' ? 1 : 0;
@@ -213,6 +220,7 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
       st.runBlend = damp(st.runBlend, targetRun);
       st.jumpBlend = damp(st.jumpBlend, targetJump);
       st.eatBlend = damp(st.eatBlend, targetEat);
+      st.mooBlend = damp(st.mooBlend, targetMoo);
       st.sleepBlend = damp(st.sleepBlend, targetSleep);
       st.happyBlend = damp(st.happyBlend, targetHappy);
       st.refuseBlend = damp(st.refuseBlend, targetRefuse);
@@ -234,6 +242,9 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
 
       if (st.eatBlend > 0) st.eatTime += dt;
       else if (targetEat === 0) st.eatTime = 0;
+
+      if (st.mooBlend > 0) st.mooTime += dt;
+      else if (targetMoo === 0) st.mooTime = 0;
 
       if (st.sleepBlend > 0) st.sleepTime += dt;
       else if (targetSleep === 0) st.sleepTime = 0;
@@ -261,6 +272,7 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
           runBlend: st.runBlend,
           jumpBlend: st.jumpBlend,
           eatBlend: st.eatBlend,
+          mooBlend: st.mooBlend,
           sleepBlend: st.sleepBlend,
           happyBlend: st.happyBlend,
           refuseBlend: st.refuseBlend,
@@ -272,6 +284,7 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
           runTime: st.runTime,
           jumpTime: st.jumpTime,
           eatTime: st.eatTime,
+          mooTime: st.mooTime,
           sleepTime: st.sleepTime,
           happyTime: st.happyTime,
           refuseTime: st.refuseTime,
@@ -288,6 +301,7 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
           : null;
 
       if (renderer) {
+        const bodyPrim = curCompiled.sdfPrims.find((p) => p.id === 'body');
         const res = renderer.render({
           width: w,
           height: h,
@@ -306,6 +320,9 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
           mouthRound: animEval.mouthRound,
           mouthChew: animEval.mouthChew,
           mouthWavePhase: animEval.mouthWavePhase,
+          furDyn: animEval.furDyn,
+          sleepFloorSpread: animEval.sleepFloorSpread,
+          bodyCenter: bodyPrim?.worldPos,
         });
         invViewProjRef.current = res.invViewProj;
       }
@@ -570,7 +587,7 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
         </div>
 
         <div className="flex items-center gap-2 pointer-events-auto">
-          {/* SDF Quad Mesh Resolution */}
+          {/* SDF Quad Mesh Resolution & Retopo */}
           <div className="flex items-center gap-1 p-1 bg-[#18191D]/90 backdrop-blur-sm border border-white/10 rounded-lg">
             <button
               type="button"
@@ -593,6 +610,19 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
               }`}
             >
               56³ Halus
+            </button>
+            <span className="h-3.5 w-px bg-white/10 mx-0.5" />
+            <button
+              type="button"
+              onClick={onToggleRetopo}
+              className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                retopo
+                  ? 'bg-[#E58B49] text-[#141518]'
+                  : 'text-neutral-400 hover:text-white'
+              }`}
+              title="Polychord Quad Decimation: kurangi tris/quad di area datar sambil tetap 100% full quad & simetris"
+            >
+              Retopo
             </button>
           </div>
 
@@ -664,6 +694,7 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
                 group: 'Emosi',
                 items: [
                   { id: 'eat', label: 'Eat' },
+                  { id: 'moo', label: 'Moo' },
                   { id: 'sleep', label: 'Sleep' },
                   { id: 'happy', label: 'Senang' },
                   { id: 'refuse', label: 'Nolak' },

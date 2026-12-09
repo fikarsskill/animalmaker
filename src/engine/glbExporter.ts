@@ -740,6 +740,7 @@ export function exportAnimalToGlb(
     | 'run'
     | 'jump'
     | 'eat'
+    | 'moo'
     | 'sleep'
     | 'happy'
     | 'refuse'
@@ -776,6 +777,7 @@ export function exportAnimalToGlb(
         runBlend: mode === 'run' ? 1 : 0,
         jumpBlend: mode === 'jump' ? 1 : 0,
         eatBlend: mode === 'eat' ? 1 : 0,
+        mooBlend: mode === 'moo' ? 1 : 0,
         sleepBlend: mode === 'sleep' ? 1 : 0,
         happyBlend: mode === 'happy' ? 1 : 0,
         refuseBlend: mode === 'refuse' ? 1 : 0,
@@ -787,6 +789,7 @@ export function exportAnimalToGlb(
         runTime: t,
         jumpTime: t,
         eatTime: t,
+        mooTime: t,
         sleepTime: t,
         happyTime: t,
         refuseTime: t,
@@ -905,6 +908,7 @@ export function exportAnimalToGlb(
   bakeClip('Run', 'run', (2 * Math.PI) / 9.2, 40, 0.0, true);
   bakeClip('Jump', 'jump', 1.6, 56, 0.0, true);
   bakeClip('Eat', 'eat', 3.4, 85, 0.25, true);
+  bakeClip('Moo', 'moo', 2.6, 65, 0.0, true);
   bakeClip('Sleep', 'sleep', 4.0, 80, 0.0, true);
   bakeClip('Happy', 'happy', 1.8, 54, 0.0, true);
   bakeClip('Refuse', 'refuse', 2.2, 66, 0.0, true);

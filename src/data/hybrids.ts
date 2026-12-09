@@ -65,6 +65,32 @@ export type BrahmanHybridTierId =
   | 't5-indigo-lyre'
   | 't5-jade-kudu';
 
+export type GallowayHybridTierId =
+  | 'tier1'
+  | 't2-bara'
+  | 't2-arang'
+  | 't2-karamel'
+  | 't2-salju'
+  | 't3-panglima'
+  | 't3-susu'
+  | 't4-shogun-sabuk'
+  | 't4-dewi-safir'
+  | 't5-sabuk-gerhana'
+  | 't5-sabuk-kecubung';
+
+export type HerefordHybridTierId =
+  | 'tier1'
+  | 't2-bara'
+  | 't2-wagyu'
+  | 't2-sabuk'
+  | 't2-madu'
+  | 't3-banteng'
+  | 't3-stroberi'
+  | 't4-shogun-merah'
+  | 't4-dewi-koral'
+  | 't5-maharaja-karmila'
+  | 't5-maharaja-fajar';
+
 export interface AnimalHybridMeta {
   id: string;
   tier: 1 | 2 | 3 | 4 | 5;
@@ -529,12 +555,196 @@ export const BRAHMAN_HYBRID_TIERS: AnimalHybridMeta[] = [
   },
 ];
 
+export const GALLOWAY_HYBRID_TIERS: AnimalHybridMeta[] = [
+  {
+    id: 'tier1',
+    tier: 1,
+    label: 'Tier 1 · Galloway Oreo (Dasar)',
+    recipeLabel: 'Sapi Belted Galloway Dasar',
+    shortSlug: 't1_galloway_dasar',
+    treeName: 'Sapi Belted Galloway',
+  },
+  {
+    id: 't2-bara',
+    tier: 2,
+    label: 'Tier 2 · Galloway Sabuk Bara',
+    recipeLabel: 'Galloway × Limousin',
+    shortSlug: 't2_galloway_bara',
+    treeName: 'Galloway Sabuk Bara',
+  },
+  {
+    id: 't2-arang',
+    tier: 2,
+    label: 'Tier 2 · Galloway Arang Marmer',
+    recipeLabel: 'Galloway × Wagyu',
+    shortSlug: 't2_galloway_arang',
+    treeName: 'Galloway Arang Marmer',
+  },
+  {
+    id: 't2-karamel',
+    tier: 2,
+    label: 'Tier 2 · Galloway Karamel Oreo',
+    recipeLabel: 'Galloway × Jersey',
+    shortSlug: 't2_galloway_karamel',
+    treeName: 'Galloway Karamel Oreo',
+  },
+  {
+    id: 't2-salju',
+    tier: 2,
+    label: 'Tier 2 · Galloway Wajah Salju',
+    recipeLabel: 'Galloway × Hereford',
+    shortSlug: 't2_galloway_wajah_salju',
+    treeName: 'Galloway Wajah Salju',
+  },
+  {
+    id: 't3-panglima',
+    tier: 3,
+    label: 'Tier 3 · Galloway Panglima Sabuk',
+    recipeLabel: 'Quest T2 · Arang Marmer × Brahman',
+    shortSlug: 't3_galloway_panglima',
+    treeName: 'Galloway Panglima Sabuk',
+  },
+  {
+    id: 't3-susu',
+    tier: 3,
+    label: 'Tier 3 · Galloway Susu Marmer',
+    recipeLabel: 'Quest T2 · Karamel Oreo × Holstein',
+    shortSlug: 't3_galloway_susu_marmer',
+    treeName: 'Galloway Susu Marmer',
+  },
+  {
+    id: 't4-shogun-sabuk',
+    tier: 4,
+    label: 'Tier 4 · Galloway Shogun Sabuk Emas',
+    recipeLabel: 'Quest T3 · Panglima Sabuk × Longhorn',
+    shortSlug: 't4_galloway_shogun_sabuk',
+    treeName: 'Galloway Shogun Sabuk Emas',
+  },
+  {
+    id: 't4-dewi-safir',
+    tier: 4,
+    label: 'Tier 4 · Galloway Dewi Safir',
+    recipeLabel: 'Quest T3 · Susu Marmer × Brahman',
+    shortSlug: 't4_galloway_dewi_safir',
+    treeName: 'Galloway Dewi Safir',
+  },
+  {
+    id: 't5-sabuk-gerhana',
+    tier: 5,
+    label: 'Tier 5 · Galloway Maharaja Sabuk Gerhana',
+    recipeLabel: 'Quest T4 Apex · Shogun Sabuk Emas',
+    shortSlug: 't5_galloway_maharaja_gerhana',
+    treeName: 'Galloway Maharaja Sabuk Gerhana',
+  },
+  {
+    id: 't5-sabuk-kecubung',
+    tier: 5,
+    label: 'Tier 5 · Galloway Maharaja Sabuk Kecubung',
+    recipeLabel: 'Quest T4 Apex · Dewi Safir',
+    shortSlug: 't5_galloway_maharaja_kecubung',
+    treeName: 'Galloway Maharaja Sabuk Kecubung',
+  },
+];
+
+export const HEREFORD_HYBRID_TIERS: AnimalHybridMeta[] = [
+  {
+    id: 'tier1',
+    tier: 1,
+    label: 'Tier 1 · Hereford Klasik (Dasar)',
+    recipeLabel: 'Sapi Hereford Dasar',
+    shortSlug: 't1_hereford_dasar',
+    treeName: 'Sapi Hereford',
+  },
+  {
+    id: 't2-bara',
+    tier: 2,
+    label: 'Tier 2 · Hereford Merah Bara',
+    recipeLabel: 'Hereford × Limousin',
+    shortSlug: 't2_hereford_bara',
+    treeName: 'Hereford Merah Bara',
+  },
+  {
+    id: 't2-wagyu',
+    tier: 2,
+    label: 'Tier 2 · Hereford Obsidian Wagyu',
+    recipeLabel: 'Hereford × Wagyu',
+    shortSlug: 't2_hereford_wagyu',
+    treeName: 'Hereford Obsidian Wagyu',
+  },
+  {
+    id: 't2-sabuk',
+    tier: 2,
+    label: 'Tier 2 · Hereford Sabuk Salju',
+    recipeLabel: 'Hereford × Belted Galloway',
+    shortSlug: 't2_hereford_sabuk_salju',
+    treeName: 'Hereford Sabuk Salju',
+  },
+  {
+    id: 't2-madu',
+    tier: 2,
+    label: 'Tier 2 · Hereford Karamel Madu',
+    recipeLabel: 'Hereford × Jersey',
+    shortSlug: 't2_hereford_karamel_madu',
+    treeName: 'Hereford Karamel Madu',
+  },
+  {
+    id: 't3-banteng',
+    tier: 3,
+    label: 'Tier 3 · Hereford Banteng Perunggu',
+    recipeLabel: 'Quest T2 · Obsidian Wagyu × Brahman',
+    shortSlug: 't3_hereford_banteng_perunggu',
+    treeName: 'Hereford Banteng Perunggu',
+  },
+  {
+    id: 't3-stroberi',
+    tier: 3,
+    label: 'Tier 3 · Hereford Stroberi Susu',
+    recipeLabel: 'Quest T2 · Karamel Madu × Holstein',
+    shortSlug: 't3_hereford_stroberi_susu',
+    treeName: 'Hereford Stroberi Susu',
+  },
+  {
+    id: 't4-shogun-merah',
+    tier: 4,
+    label: 'Tier 4 · Hereford Shogun Merah',
+    recipeLabel: 'Quest T3 · Banteng Perunggu × Longhorn',
+    shortSlug: 't4_hereford_shogun_merah',
+    treeName: 'Hereford Shogun Merah',
+  },
+  {
+    id: 't4-dewi-koral',
+    tier: 4,
+    label: 'Tier 4 · Hereford Dewi Koral',
+    recipeLabel: 'Quest T3 · Stroberi Susu × Brahman',
+    shortSlug: 't4_hereford_dewi_koral',
+    treeName: 'Hereford Dewi Koral',
+  },
+  {
+    id: 't5-maharaja-karmila',
+    tier: 5,
+    label: 'Tier 5 · Hereford Maharaja Ksatria Bara',
+    recipeLabel: 'Quest T4 Apex · Shogun Merah',
+    shortSlug: 't5_hereford_maharaja_ksatria',
+    treeName: 'Hereford Maharaja Ksatria Bara',
+  },
+  {
+    id: 't5-maharaja-fajar',
+    tier: 5,
+    label: 'Tier 5 · Hereford Maharaja Fajar Delima',
+    recipeLabel: 'Quest T4 Apex · Dewi Koral',
+    shortSlug: 't5_hereford_maharaja_fajar',
+    treeName: 'Hereford Maharaja Fajar Delima',
+  },
+];
+
 export function getHybridTiersForPreset(presetId: string): AnimalHybridMeta[] {
   if (presetId === 'sapi-yak') return YAK_HYBRID_TIERS;
   if (presetId === 'sapi-coklat-holstein') return HOLSTEIN_HYBRID_TIERS;
   if (presetId === 'sapi-texas-longhorn') return LONGHORN_HYBRID_TIERS;
   if (presetId === 'sapi-highland-berbulu') return HIGHLAND_HYBRID_TIERS;
   if (presetId === 'sapi-brahman-chubby') return BRAHMAN_HYBRID_TIERS;
+  if (presetId === 'sapi-belted-galloway') return GALLOWAY_HYBRID_TIERS;
+  if (presetId === 'sapi-hereford') return HEREFORD_HYBRID_TIERS;
   return [];
 }
 
@@ -544,7 +754,9 @@ export function getDefaultHybridForPreset(presetId: string): string {
     presetId === 'sapi-coklat-holstein' ||
     presetId === 'sapi-texas-longhorn' ||
     presetId === 'sapi-highland-berbulu' ||
-    presetId === 'sapi-brahman-chubby'
+    presetId === 'sapi-brahman-chubby' ||
+    presetId === 'sapi-belted-galloway' ||
+    presetId === 'sapi-hereford'
   ) {
     return 'tier1';
   }
@@ -2691,7 +2903,7 @@ function applyLonghornHybrid(baseTree: AnimalNode, hybridId: string): AnimalNode
       const extras: AnimalNode[] = [];
       if (spec.hump) extras.push(makeHumpNode(spec.hump, spec.baseColor));
       if (spec.dewlap) extras.push(makeDewlapNode(spec.dewlap));
-      if (spec.chestFur) extras.push(makeChestFurNode(spec.chestFur));
+      if (!spec.dewlap && spec.chestFur) extras.push(makeChestFurNode(spec.chestFur));
       if (extras.length > 0) {
         const idx = clean.findIndex((c) => c.id === 'patterns-folder');
         if (idx >= 0) {
@@ -3973,13 +4185,1378 @@ function applyBrahmanHybrid(baseTree: AnimalNode, hybridId: string): AnimalNode 
         }
         extras.push(patternFolder);
       }
-      if (spec.chestFur) {
+      if (spec.hideDewlap && spec.chestFur) {
         extras.push(makeChestFurNode(spec.chestFur));
       }
       if (extras.length > 0) {
         clean.unshift(...extras);
       }
       children = clean;
+    }
+
+    return {
+      ...next,
+      children,
+    };
+  };
+
+  return transformNode(baseTree);
+}
+
+interface GallowayHybridSpec {
+  treeName: string;
+  baseColor: string;
+  headColor?: string;
+  roughness?: number;
+  snoutColor: string;
+  smileColor?: string;
+  hoofColor: string;
+  tailColor: string;
+  crestColor: string;
+  crestScale?: Vec3;
+  bodyScale?: Vec3;
+  neckScale?: Vec3;
+  eyeScale?: Vec3;
+  bell?: {
+    color: string;
+    roughness?: number;
+    scale?: Vec3;
+  };
+  dewlap?: {
+    position: Vec3;
+    rotation: Vec3;
+    scale: Vec3;
+    color: string;
+  };
+  chestFur?: {
+    color: string;
+    length?: number;
+    bibLength?: number;
+    tipLightness?: number;
+    swayAmount?: number;
+    roughness?: number;
+  };
+  spots: SpotSpec[];
+  stripes?: {
+    color: string;
+    frequency: number;
+    contrast: number;
+    angle: number;
+  };
+  ears?: {
+    position?: Vec3;
+    rotation?: Vec3;
+    scale?: Vec3;
+    bend?: number;
+    color?: string;
+    alignToNormal?: boolean;
+    anchorNormal?: Vec3;
+  };
+  horns?: {
+    enabled: boolean;
+    position: Vec3;
+    rotation: Vec3;
+    scale: Vec3;
+    taper: number;
+    bend: number;
+    color: string;
+    roughness?: number;
+    alignToNormal?: boolean;
+    anchorNormal?: Vec3;
+    hornStyle?: HornStyle;
+  };
+}
+
+const GALLOWAY_SPECS: Record<Exclude<GallowayHybridTierId, 'tier1'>, GallowayHybridSpec> = {
+  't2-bara': {
+    treeName: 'Galloway Sabuk Bara',
+    baseColor: '#B54A28',
+    roughness: 0.80,
+    snoutColor: '#E5B098',
+    hoofColor: '#4A2C20',
+    tailColor: '#8B3218',
+    crestColor: '#CC5B33',
+    spots: [
+      {
+        id: 'spot-belt',
+        name: 'Sabuk Gading 360°',
+        position: [0, 0, 0.03],
+        scale: [2.4, 2.4, 0.27],
+        color: '#F6EBDC',
+        softness: 0.045,
+      },
+    ],
+    ears: { color: '#9E3C1E' },
+    horns: {
+      enabled: true,
+      position: [0.22, 0.37, -0.02],
+      rotation: [0, 0, 6],
+      scale: [0.036, 0.068, 0.036],
+      taper: 0.16,
+      bend: 0.20,
+      color: '#D8C7B2',
+      roughness: 0.44,
+      alignToNormal: true,
+      anchorNormal: [0.52, 0.85, -0.04],
+    },
+  },
+  't2-arang': {
+    treeName: 'Galloway Arang Marmer',
+    baseColor: '#18191F',
+    roughness: 0.68,
+    snoutColor: '#4B4D57',
+    hoofColor: '#15161B',
+    tailColor: '#1A1B21',
+    crestColor: '#2B2D36',
+    spots: [
+      {
+        id: 'spot-belt',
+        name: 'Sabuk Perak Marmer 360°',
+        position: [0, 0, 0.03],
+        scale: [2.4, 2.4, 0.28],
+        color: '#DFE3EA',
+        softness: 0.055,
+      },
+    ],
+    ears: { color: '#1B1C23' },
+    horns: {
+      enabled: true,
+      position: [0.22, 0.37, -0.02],
+      rotation: [0, 0, 4],
+      scale: [0.034, 0.058, 0.034],
+      taper: 0.12,
+      bend: 0.16,
+      color: '#CFCBD0',
+      roughness: 0.42,
+      alignToNormal: true,
+      anchorNormal: [0.52, 0.85, -0.04],
+    },
+  },
+  't2-karamel': {
+    treeName: 'Galloway Karamel Oreo',
+    baseColor: '#D99B52',
+    roughness: 0.80,
+    snoutColor: '#F4BEB0',
+    smileColor: '#A85B52',
+    hoofColor: '#69452C',
+    tailColor: '#C4813B',
+    crestColor: '#E5B06B',
+    eyeScale: [0.076, 0.068, 0.076],
+    spots: [
+      {
+        id: 'spot-belt',
+        name: 'Sabuk Susu Oreo 360°',
+        position: [0, 0, 0.03],
+        scale: [2.4, 2.4, 0.28],
+        color: '#FCF9F2',
+        softness: 0.05,
+      },
+    ],
+    ears: { color: '#C98740' },
+    horns: {
+      enabled: true,
+      position: [0.22, 0.37, -0.02],
+      rotation: [0, 0, 6],
+      scale: [0.032, 0.048, 0.032],
+      taper: 0.15,
+      bend: 0.14,
+      color: '#DFCEBA',
+      roughness: 0.45,
+      alignToNormal: true,
+      anchorNormal: [0.52, 0.85, -0.04],
+    },
+  },
+  't2-salju': {
+    treeName: 'Galloway Wajah Salju',
+    baseColor: '#9E3A24',
+    headColor: '#FAF8F4',
+    roughness: 0.80,
+    snoutColor: '#F2B8AE',
+    smileColor: '#A8524C',
+    hoofColor: '#4A2B20',
+    tailColor: '#F8F6F2',
+    crestColor: '#FAF8F4',
+    crestScale: [0.24, 0.19, 0.22],
+    spots: [
+      {
+        id: 'spot-belt',
+        name: 'Sabuk Salju 360°',
+        position: [0, 0, 0.03],
+        scale: [2.4, 2.4, 0.28],
+        color: '#F8F6F2',
+        softness: 0.045,
+      },
+      {
+        id: 'spot-chest-salju',
+        name: 'Dada Salju Hereford',
+        position: [0, -0.08, 0.56],
+        scale: [0.30, 0.30, 0.24],
+        color: '#FAF8F4',
+        softness: 0.06,
+      },
+    ],
+    ears: { color: '#8E301D' },
+    horns: {
+      enabled: true,
+      position: [0.22, 0.36, -0.01],
+      rotation: [6, 0, -24],
+      scale: [0.040, 0.115, 0.040],
+      taper: 0.22,
+      bend: 0.32,
+      color: '#EDE4D4',
+      roughness: 0.38,
+      alignToNormal: true,
+      anchorNormal: [0.52, 0.85, -0.04],
+    },
+  },
+  't3-panglima': {
+    treeName: 'Galloway Panglima Sabuk',
+    baseColor: '#25232A',
+    roughness: 0.72,
+    snoutColor: '#5B5056',
+    hoofColor: '#362A22',
+    tailColor: '#C99F5C',
+    crestColor: '#38343E',
+    crestScale: [0.25, 0.20, 0.23],
+    bodyScale: [0.47, 0.42, 0.68],
+    bell: {
+      color: '#D8A24A',
+      roughness: 0.20,
+      scale: [0.30, 0.30, 0.30],
+    },
+    dewlap: {
+      position: [0, 0.02, 0.60],
+      rotation: [-20, 0, 0],
+      scale: [0.105, 0.048, 0.31],
+      color: '#D6B684',
+    },
+    spots: [
+      {
+        id: 'spot-belt',
+        name: 'Sabuk Sampanye 360°',
+        position: [0, 0, 0.03],
+        scale: [2.4, 2.4, 0.30],
+        color: '#EBD3A8',
+        softness: 0.05,
+      },
+    ],
+    ears: { color: '#2B2830' },
+    horns: {
+      enabled: true,
+      position: [0.23, 0.33, -0.01],
+      rotation: [12, 0, -48],
+      scale: [0.046, 0.18, 0.046],
+      taper: 0.44,
+      bend: 0.40,
+      color: '#E6D6BC',
+      roughness: 0.32,
+      alignToNormal: false,
+    },
+  },
+  't3-susu': {
+    treeName: 'Galloway Susu Marmer',
+    baseColor: '#FAF7F2',
+    roughness: 0.76,
+    snoutColor: '#F3C4BB',
+    smileColor: '#A85E5A',
+    hoofColor: '#594238',
+    tailColor: '#5C463B',
+    crestColor: '#EBD4B7',
+    crestScale: [0.25, 0.20, 0.23],
+    bell: {
+      color: '#E2E9F2',
+      roughness: 0.18,
+      scale: [0.29, 0.29, 0.29],
+    },
+    dewlap: {
+      position: [0, 0.02, 0.60],
+      rotation: [-20, 0, 0],
+      scale: [0.095, 0.042, 0.28],
+      color: '#F2E7D8',
+    },
+    spots: [
+      {
+        id: 'spot-belt-halo',
+        name: 'Bingkai Sabuk Karamel 360°',
+        position: [0, 0, 0.03],
+        scale: [2.4, 2.4, 0.36],
+        color: '#E8CFAF',
+        softness: 0.055,
+      },
+      {
+        id: 'spot-belt',
+        name: 'Sabuk Kakao Marmer 360°',
+        position: [0, 0, 0.03],
+        scale: [2.4, 2.4, 0.22],
+        color: '#5C463B',
+        softness: 0.05,
+      },
+      {
+        id: 'spot-hip-susu',
+        name: 'Totol Pinggul Marmer',
+        position: [-0.36, 0.14, -0.34],
+        scale: [0.28, 0.24, 0.30],
+        color: '#6E5548',
+        softness: 0.07,
+      },
+    ],
+    ears: { color: '#7D5E4E' },
+    horns: {
+      enabled: true,
+      position: [0.23, 0.34, -0.01],
+      rotation: [8, 0, -40],
+      scale: [0.044, 0.155, 0.044],
+      taper: 0.36,
+      bend: 0.36,
+      color: '#F2EAE0',
+      roughness: 0.32,
+      alignToNormal: false,
+    },
+  },
+  't4-shogun-sabuk': {
+    treeName: 'Galloway Shogun Sabuk Emas',
+    baseColor: '#17181E',
+    roughness: 0.65,
+    snoutColor: '#4E4B54',
+    hoofColor: '#9C752E',
+    tailColor: '#DFA848',
+    crestColor: '#CFA044',
+    crestScale: [0.27, 0.22, 0.25],
+    bodyScale: [0.47, 0.42, 0.68],
+    neckScale: [0.28, 0.16, 0.28],
+    bell: {
+      color: '#F2C549',
+      roughness: 0.16,
+      scale: [0.31, 0.31, 0.31],
+    },
+    dewlap: {
+      position: [0, 0.01, 0.60],
+      rotation: [-20, 0, 0],
+      scale: [0.118, 0.056, 0.34],
+      color: '#D69F40',
+    },
+    spots: [
+      {
+        id: 'spot-belt-outer',
+        name: 'Bingkai Sabuk Emas 360°',
+        position: [0, 0, 0.03],
+        scale: [2.4, 2.4, 0.38],
+        color: '#D99E3A',
+        softness: 0.045,
+      },
+      {
+        id: 'spot-belt',
+        name: 'Sabuk Gading Inti 360°',
+        position: [0, 0, 0.03],
+        scale: [2.4, 2.4, 0.21],
+        color: '#F7EBD2',
+        softness: 0.04,
+      },
+    ],
+    stripes: {
+      color: '#B88438',
+      frequency: 7.0,
+      contrast: 0.62,
+      angle: 16,
+    },
+    ears: { color: '#262833' },
+    horns: {
+      enabled: true,
+      position: [0.23, 0.32, 0],
+      rotation: [10, 0, -48],
+      scale: [0.050, 0.24, 0.050],
+      taper: 0.56,
+      bend: 0.50,
+      color: '#EFE1BE',
+      roughness: 0.24,
+      alignToNormal: false,
+      hornStyle: 'helixTwist',
+    },
+  },
+  't4-dewi-safir': {
+    treeName: 'Galloway Dewi Safir',
+    baseColor: '#F6F9FD',
+    roughness: 0.70,
+    snoutColor: '#F2C3CE',
+    smileColor: '#B55D76',
+    hoofColor: '#4A74A8',
+    tailColor: '#76A6DE',
+    crestColor: '#79A8DE',
+    crestScale: [0.26, 0.21, 0.24],
+    eyeScale: [0.072, 0.062, 0.072],
+    bodyScale: [0.47, 0.42, 0.68],
+    bell: {
+      color: '#B8E0FF',
+      roughness: 0.16,
+      scale: [0.31, 0.31, 0.31],
+    },
+    dewlap: {
+      position: [0, 0.01, 0.60],
+      rotation: [-20, 0, 0],
+      scale: [0.108, 0.050, 0.32],
+      color: '#DCEAF7',
+    },
+    spots: [
+      {
+        id: 'spot-belt-outer',
+        name: 'Bingkai Sabuk Safir 360°',
+        position: [0, 0, 0.03],
+        scale: [2.4, 2.4, 0.38],
+        color: '#5E90C9',
+        softness: 0.045,
+      },
+      {
+        id: 'spot-belt',
+        name: 'Sabuk Salju Inti 360°',
+        position: [0, 0, 0.03],
+        scale: [2.4, 2.4, 0.21],
+        color: '#EAF3FC',
+        softness: 0.04,
+      },
+    ],
+    ears: { color: '#83ADE0' },
+    horns: {
+      enabled: true,
+      position: [0.23, 0.32, 0],
+      rotation: [10, 0, -46],
+      scale: [0.048, 0.22, 0.048],
+      taper: 0.54,
+      bend: 0.48,
+      color: '#EDF5FF',
+      roughness: 0.20,
+      alignToNormal: false,
+      hornStyle: 'helixTwist',
+    },
+  },
+  't5-sabuk-gerhana': {
+    treeName: 'Galloway Maharaja Sabuk Gerhana',
+    baseColor: '#161926',
+    roughness: 0.62,
+    snoutColor: '#4E546B',
+    hoofColor: '#B5892E',
+    tailColor: '#F2CB63',
+    crestColor: '#F0C75E',
+    crestScale: [0.29, 0.24, 0.26],
+    bodyScale: [0.48, 0.43, 0.69],
+    neckScale: [0.29, 0.17, 0.29],
+    bell: {
+      color: '#FFE058',
+      roughness: 0.14,
+      scale: [0.34, 0.34, 0.34],
+    },
+    dewlap: {
+      position: [0, 0.01, 0.61],
+      rotation: [-20, 0, 0],
+      scale: [0.128, 0.062, 0.36],
+      color: '#E3B24B',
+    },
+    spots: [
+      {
+        id: 'spot-belt-outer',
+        name: 'Bingkai Sabuk Gerhana Emas 360°',
+        position: [0, 0, 0.03],
+        scale: [2.4, 2.4, 0.41],
+        color: '#E8AE3C',
+        softness: 0.04,
+      },
+      {
+        id: 'spot-belt',
+        name: 'Sabuk Cahaya Gading 360°',
+        position: [0, 0, 0.03],
+        scale: [2.4, 2.4, 0.22],
+        color: '#FFF6DE',
+        softness: 0.04,
+      },
+    ],
+    stripes: {
+      color: '#D49C38',
+      frequency: 6.5,
+      contrast: 0.56,
+      angle: 16,
+    },
+    ears: {
+      position: [0.402, 0.16, -0.01],
+      rotation: [10, 0, -28],
+      scale: [0.12, 0.21, 0.115],
+      bend: 0.24,
+      color: '#252A3F',
+      alignToNormal: true,
+      anchorNormal: [0.92, 0.34, 0.02],
+    },
+    horns: {
+      enabled: true,
+      position: [0.23, 0.32, 0],
+      rotation: [10, 0, -48],
+      scale: [0.055, 0.28, 0.055],
+      taper: 0.60,
+      bend: 0.56,
+      color: '#F5E6C0',
+      roughness: 0.20,
+      alignToNormal: false,
+      hornStyle: 'kuduFork',
+    },
+  },
+  't5-sabuk-kecubung': {
+    treeName: 'Galloway Maharaja Sabuk Kecubung',
+    baseColor: '#F8F5FC',
+    roughness: 0.64,
+    snoutColor: '#F2C3D2',
+    smileColor: '#AD5A7C',
+    hoofColor: '#7A549E',
+    tailColor: '#A97FD4',
+    crestColor: '#B58CE0',
+    crestScale: [0.29, 0.24, 0.26],
+    eyeScale: [0.072, 0.062, 0.072],
+    bodyScale: [0.48, 0.43, 0.69],
+    neckScale: [0.29, 0.17, 0.29],
+    bell: {
+      color: '#E0C2FF',
+      roughness: 0.14,
+      scale: [0.34, 0.34, 0.34],
+    },
+    dewlap: {
+      position: [0, 0.01, 0.61],
+      rotation: [-20, 0, 0],
+      scale: [0.122, 0.058, 0.35],
+      color: '#DEC9F5',
+    },
+    spots: [
+      {
+        id: 'spot-belt-outer',
+        name: 'Bingkai Sabuk Kecubung 360°',
+        position: [0, 0, 0.03],
+        scale: [2.4, 2.4, 0.41],
+        color: '#8E5CC4',
+        softness: 0.04,
+      },
+      {
+        id: 'spot-belt',
+        name: 'Sabuk Perak Lavender 360°',
+        position: [0, 0, 0.03],
+        scale: [2.4, 2.4, 0.22],
+        color: '#F2EAFF',
+        softness: 0.04,
+      },
+    ],
+    stripes: {
+      color: '#B892D6',
+      frequency: 6.5,
+      contrast: 0.46,
+      angle: 16,
+    },
+    ears: {
+      position: [0.402, 0.16, -0.01],
+      rotation: [10, 0, -28],
+      scale: [0.12, 0.21, 0.115],
+      bend: 0.24,
+      color: '#A984CF',
+      alignToNormal: true,
+      anchorNormal: [0.92, 0.34, 0.02],
+    },
+    horns: {
+      enabled: true,
+      position: [0.23, 0.32, 0],
+      rotation: [10, 0, -48],
+      scale: [0.054, 0.27, 0.054],
+      taper: 0.60,
+      bend: 0.56,
+      color: '#F2ECFF',
+      roughness: 0.18,
+      alignToNormal: false,
+      hornStyle: 'kuduFork',
+    },
+  },
+};
+
+function applyGallowayHybrid(baseTree: AnimalNode, hybridId: string): AnimalNode {
+  const spec = GALLOWAY_SPECS[hybridId as Exclude<GallowayHybridTierId, 'tier1'>];
+  if (!spec) return baseTree;
+
+  const transformNode = (node: AnimalNode): AnimalNode => {
+    let next: AnimalNode = { ...node };
+
+    if (node.id === 'root') {
+      next.name = spec.treeName;
+      next.color = spec.baseColor;
+      if (spec.roughness !== undefined) next.roughness = spec.roughness;
+    } else if (node.id === 'body') {
+      next.color = spec.baseColor;
+      if (spec.roughness !== undefined) next.roughness = spec.roughness;
+      if (spec.bodyScale) next.scale = [...spec.bodyScale];
+    } else if (node.id === 'patterns-folder') {
+      next.color = spec.spots[0]?.color ?? '#F6F3EC';
+    } else if (node.id === 'legs-folder' || node.id === 'legs-front' || node.id === 'legs-back') {
+      next.color = spec.baseColor;
+      if (spec.roughness !== undefined) next.roughness = spec.roughness;
+    } else if (node.id === 'hoof-front' || node.id === 'hoof-back') {
+      next.color = spec.hoofColor;
+    } else if (node.id === 'tail') {
+      next.color = spec.tailColor;
+    } else if (node.id === 'neck') {
+      next.color = spec.headColor ?? spec.baseColor;
+      if (spec.roughness !== undefined) next.roughness = spec.roughness;
+      if (spec.neckScale) next.scale = [...spec.neckScale];
+    } else if (node.id === 'head') {
+      next.color = spec.headColor ?? spec.baseColor;
+      if (spec.roughness !== undefined) next.roughness = spec.roughness;
+    } else if (node.id === 'snout') {
+      next.color = spec.snoutColor;
+    } else if (node.id === 'smile' && spec.smileColor) {
+      next.color = spec.smileColor;
+    } else if (node.id === 'eyes' && spec.eyeScale) {
+      next.scale = [...spec.eyeScale];
+    } else if (node.id === 'hair-crest') {
+      next.color = spec.crestColor;
+      if (spec.crestScale) next.scale = [...spec.crestScale];
+    } else if (node.id === 'ears' && spec.ears) {
+      if (spec.ears.position) next.position = [...spec.ears.position];
+      if (spec.ears.rotation) next.rotation = [...spec.ears.rotation];
+      if (spec.ears.scale) next.scale = [...spec.ears.scale];
+      if (spec.ears.bend !== undefined) next.bend = spec.ears.bend;
+      if (spec.ears.color) next.color = spec.ears.color;
+      if (
+        spec.ears.alignToNormal !== undefined ||
+        spec.ears.anchorNormal !== undefined
+      ) {
+        next.placer = {
+          ...next.placer,
+          alignToNormal: spec.ears.alignToNormal ?? next.placer.alignToNormal,
+          anchorNormal: spec.ears.anchorNormal
+            ? [...spec.ears.anchorNormal]
+            : [...next.placer.anchorNormal],
+        };
+      }
+    } else if (node.id === 'horns' && spec.horns) {
+      next.enabled = spec.horns.enabled;
+      next.position = [...spec.horns.position];
+      next.rotation = [...spec.horns.rotation];
+      next.scale = [...spec.horns.scale];
+      next.taper = spec.horns.taper;
+      next.bend = spec.horns.bend;
+      next.color = spec.horns.color;
+      if (spec.horns.roughness !== undefined) next.roughness = spec.horns.roughness;
+      if (spec.horns.hornStyle && spec.horns.hornStyle !== 'default') {
+        next.hornStyle = spec.horns.hornStyle;
+      } else {
+        delete next.hornStyle;
+      }
+      next.placer = {
+        ...next.placer,
+        alignToNormal: spec.horns.alignToNormal ?? false,
+        anchorNormal: spec.horns.anchorNormal
+          ? [...spec.horns.anchorNormal]
+          : [...next.placer.anchorNormal],
+      };
+    }
+
+    let children = next.children.map(transformNode);
+
+    if (node.id === 'patterns-folder') {
+      const patternSpots = makePatternFolderNode(spec.spots).children;
+      children = spec.stripes
+        ? [...patternSpots, makeStripesNode(spec.stripes)]
+        : patternSpots;
+    }
+
+    if (node.id === 'neck') {
+      const clean = children.filter((c) => c.id !== 'neck-bell');
+      children = spec.bell ? [makeBellNode(spec.bell), ...clean] : clean;
+    }
+
+    if (node.id === 'body') {
+      // Galloway T2-T5: intentionally NO zebu-hump; dewlap grows prominently without a hump!
+      const clean = children.filter(
+        (c) => c.id !== 'zebu-hump' && c.id !== 'dewlap' && c.id !== 'fur-coat'
+      );
+      const extras: AnimalNode[] = [];
+      if (spec.dewlap) extras.push(makeDewlapNode(spec.dewlap));
+      if (!spec.dewlap && spec.chestFur) extras.push(makeChestFurNode(spec.chestFur));
+      if (extras.length > 0) {
+        const idx = clean.findIndex((c) => c.id === 'patterns-folder');
+        if (idx >= 0) {
+          clean.splice(idx + 1, 0, ...extras);
+        } else {
+          clean.unshift(...extras);
+        }
+      }
+      children = clean;
+    }
+
+    return {
+      ...next,
+      children,
+    };
+  };
+
+  return transformNode(baseTree);
+}
+
+interface HerefordHybridSpec {
+  treeName: string;
+  baseColor: string;
+  faceColor: string;
+  roughness?: number;
+  snoutColor: string;
+  smileColor?: string;
+  hoofColor: string;
+  tailColor: string;
+  crestColor: string;
+  crestScale?: Vec3;
+  bodyScale?: Vec3;
+  neckScale?: Vec3;
+  eyeScale?: Vec3;
+  bell?: {
+    color: string;
+    roughness?: number;
+    scale?: Vec3;
+  };
+  dewlap?: {
+    position?: Vec3;
+    rotation?: Vec3;
+    scale?: Vec3;
+    color: string;
+  };
+  spots: SpotSpec[];
+  stripes?: {
+    color: string;
+    frequency: number;
+    contrast: number;
+    angle: number;
+  };
+  ears?: {
+    position?: Vec3;
+    rotation?: Vec3;
+    scale?: Vec3;
+    bend?: number;
+    color?: string;
+    alignToNormal?: boolean;
+    anchorNormal?: Vec3;
+  };
+  horns?: {
+    enabled: boolean;
+    position: Vec3;
+    rotation: Vec3;
+    scale: Vec3;
+    taper: number;
+    bend: number;
+    color: string;
+    roughness?: number;
+    alignToNormal?: boolean;
+    anchorNormal?: Vec3;
+    hornStyle?: HornStyle;
+  };
+}
+
+function makeHerefordBaseSpots(
+  markingColor: string,
+  sockColor: string = markingColor,
+  brisketColor: string = markingColor
+): SpotSpec[] {
+  return [
+    {
+      id: 'spot-brisket-chest',
+      name: 'Dada Putih (Brisket)',
+      position: [0, -0.06, 0.56],
+      scale: [0.34, 0.34, 0.34],
+      color: brisketColor,
+      softness: 0.055,
+    },
+    {
+      id: 'spot-belly',
+      name: 'Garis Perut Bawah',
+      position: [0, -0.4, 0.04],
+      scale: [0.32, 0.24, 0.62],
+      color: markingColor,
+      softness: 0.055,
+    },
+    {
+      id: 'spot-neck-crest',
+      name: 'Garis Punggung Leher',
+      position: [0, 0.4, 0.36],
+      scale: [0.16, 0.24, 0.34],
+      color: markingColor,
+      softness: 0.055,
+    },
+    {
+      id: 'spot-socks-front',
+      name: 'Kaus Kaki Depan (Mirror)',
+      position: [0.22, -0.61, 0.33],
+      scale: [0.18, 0.14, 0.18],
+      color: sockColor,
+      softness: 0.045,
+      mirrorX: true,
+    },
+    {
+      id: 'spot-socks-back',
+      name: 'Kaus Kaki Belakang (Mirror)',
+      position: [0.23, -0.61, -0.35],
+      scale: [0.18, 0.14, 0.18],
+      color: sockColor,
+      softness: 0.045,
+      mirrorX: true,
+    },
+  ];
+}
+
+const HEREFORD_SPECS: Record<Exclude<HerefordHybridTierId, 'tier1'>, HerefordHybridSpec> = {
+  't2-bara': {
+    treeName: 'Hereford Merah Bara',
+    baseColor: '#B5381A',
+    faceColor: '#FAF3E8',
+    roughness: 0.78,
+    snoutColor: '#F3C0AC',
+    smileColor: '#8F3C2B',
+    hoofColor: '#5B3926',
+    tailColor: '#FAF3E8',
+    crestColor: '#F6EAD5',
+    bodyScale: [0.47, 0.41, 0.71],
+    dewlap: { color: '#FAF3E8' },
+    spots: makeHerefordBaseSpots('#FAF3E8', '#F2DFC6'),
+    ears: { color: '#A12F15' },
+    horns: {
+      enabled: true,
+      position: [0.22, 0.37, -0.02],
+      rotation: [16, 0, 10],
+      scale: [0.047, 0.115, 0.047],
+      taper: 0.24,
+      bend: 0.34,
+      color: '#E5CFAF',
+      roughness: 0.38,
+      alignToNormal: true,
+      anchorNormal: [0.52, 0.85, -0.04],
+    },
+  },
+  't2-wagyu': {
+    treeName: 'Hereford Obsidian Wagyu',
+    baseColor: '#202128',
+    faceColor: '#F7F5F0',
+    roughness: 0.72,
+    snoutColor: '#C2B7B8',
+    smileColor: '#4A4146',
+    hoofColor: '#191A20',
+    tailColor: '#F5F2EC',
+    crestColor: '#F2EFE8',
+    dewlap: { color: '#F7F5F0' },
+    spots: makeHerefordBaseSpots('#F7F5F0'),
+    ears: { color: '#272932' },
+    horns: {
+      enabled: true,
+      position: [0.22, 0.37, -0.02],
+      rotation: [12, 0, 8],
+      scale: [0.045, 0.095, 0.045],
+      taper: 0.20,
+      bend: 0.30,
+      color: '#DCD5CA',
+      roughness: 0.40,
+      alignToNormal: true,
+      anchorNormal: [0.52, 0.85, -0.04],
+    },
+  },
+  't2-sabuk': {
+    treeName: 'Hereford Sabuk Salju',
+    baseColor: '#8E311E',
+    faceColor: '#F8F4EC',
+    roughness: 0.80,
+    snoutColor: '#F2C1AE',
+    smileColor: '#914636',
+    hoofColor: '#4E3426',
+    tailColor: '#F8F4EC',
+    crestColor: '#F5EFE2',
+    dewlap: { color: '#F8F4EC' },
+    spots: [
+      ...makeHerefordBaseSpots('#F8F4EC'),
+      {
+        id: 'spot-belt',
+        name: 'Sabuk Putih Oreo (360°)',
+        position: [0, 0, 0.03],
+        scale: [2.4, 2.4, 0.26],
+        color: '#F8F4EC',
+        softness: 0.045,
+      },
+    ],
+    ears: { color: '#822B19' },
+    horns: {
+      enabled: true,
+      position: [0.22, 0.37, -0.02],
+      rotation: [12, 0, 14],
+      scale: [0.042, 0.072, 0.042],
+      taper: 0.16,
+      bend: 0.25,
+      color: '#E8DBC5',
+      roughness: 0.44,
+      alignToNormal: true,
+      anchorNormal: [0.52, 0.85, -0.04],
+    },
+  },
+  't2-madu': {
+    treeName: 'Hereford Karamel Madu',
+    baseColor: '#D48844',
+    faceColor: '#FDF8EE',
+    roughness: 0.80,
+    snoutColor: '#F5C4B6',
+    smileColor: '#A85C4E',
+    hoofColor: '#6E4B32',
+    tailColor: '#FDF8EE',
+    crestColor: '#F9E8CC',
+    eyeScale: [0.077, 0.068, 0.077],
+    dewlap: { color: '#FDF8EE' },
+    spots: makeHerefordBaseSpots('#FDF8EE'),
+    ears: { color: '#C27636' },
+    horns: {
+      enabled: true,
+      position: [0.22, 0.37, -0.02],
+      rotation: [12, 0, 10],
+      scale: [0.042, 0.076, 0.042],
+      taper: 0.20,
+      bend: 0.28,
+      color: '#EFE3CF',
+      roughness: 0.42,
+      alignToNormal: true,
+      anchorNormal: [0.52, 0.85, -0.04],
+    },
+  },
+  't3-banteng': {
+    treeName: 'Hereford Banteng Perunggu',
+    baseColor: '#2A201E',
+    faceColor: '#F5EDE0',
+    roughness: 0.70,
+    snoutColor: '#8B7068',
+    smileColor: '#3B2B26',
+    hoofColor: '#4A3422',
+    tailColor: '#E5BD73',
+    crestColor: '#EAD2A6',
+    crestScale: [0.23, 0.18, 0.22],
+    bodyScale: [0.47, 0.41, 0.71],
+    neckScale: [0.28, 0.16, 0.28],
+    bell: {
+      color: '#D8A24A',
+      roughness: 0.20,
+      scale: [0.29, 0.29, 0.29],
+    },
+    dewlap: {
+      position: [0, -0.15, 0.18],
+      rotation: [-18, 0, 0],
+      scale: [0.155, 0.21, 0.165],
+      color: '#EAD4B2',
+    },
+    spots: makeHerefordBaseSpots('#F5EDE0', '#EAD0A6', '#EAD4B2'),
+    stripes: {
+      color: '#945B30',
+      frequency: 7.0,
+      contrast: 0.56,
+      angle: 16,
+    },
+    ears: { color: '#382B27' },
+    horns: {
+      enabled: true,
+      position: [0.23, 0.34, 0],
+      rotation: [16, 0, -24],
+      scale: [0.048, 0.175, 0.048],
+      taper: 0.46,
+      bend: 0.48,
+      color: '#EDE0C7',
+      roughness: 0.30,
+      alignToNormal: false,
+    },
+  },
+  't3-stroberi': {
+    treeName: 'Hereford Stroberi Susu',
+    baseColor: '#FCF6F4',
+    faceColor: '#FFF9FA',
+    roughness: 0.74,
+    snoutColor: '#F5AEB9',
+    smileColor: '#B54E63',
+    hoofColor: '#874D5B',
+    tailColor: '#D6657B',
+    crestColor: '#F7D2DC',
+    crestScale: [0.23, 0.18, 0.22],
+    eyeScale: [0.076, 0.068, 0.076],
+    bell: {
+      color: '#F5CBD8',
+      roughness: 0.18,
+      scale: [0.29, 0.29, 0.29],
+    },
+    dewlap: {
+      position: [0, -0.14, 0.17],
+      rotation: [-18, 0, 0],
+      scale: [0.15, 0.20, 0.155],
+      color: '#FFF9FA',
+    },
+    spots: [
+      {
+        id: 'spot-saddle-berry',
+        name: 'Mantel Punggung Stroberi',
+        position: [0, 0.26, -0.06],
+        scale: [0.56, 0.34, 0.54],
+        color: '#D6657B',
+        softness: 0.08,
+      },
+      {
+        id: 'spot-hip-berry',
+        name: 'Totol Pinggul Rosi (Mirror)',
+        position: [0.34, 0.08, -0.32],
+        scale: [0.26, 0.24, 0.28],
+        color: '#C74F67',
+        softness: 0.07,
+        mirrorX: true,
+      },
+      ...makeHerefordBaseSpots('#FFF9FA', '#F7D4DF', '#FFF9FA'),
+    ],
+    ears: { color: '#DF7A8F' },
+    horns: {
+      enabled: true,
+      position: [0.23, 0.35, -0.01],
+      rotation: [12, 0, -18],
+      scale: [0.045, 0.14, 0.045],
+      taper: 0.38,
+      bend: 0.38,
+      color: '#FBECEF',
+      roughness: 0.30,
+      alignToNormal: false,
+    },
+  },
+  't4-shogun-merah': {
+    treeName: 'Hereford Shogun Merah',
+    baseColor: '#19171E',
+    faceColor: '#FBF4E6',
+    roughness: 0.65,
+    snoutColor: '#C49A8E',
+    smileColor: '#692C28',
+    hoofColor: '#A3762C',
+    tailColor: '#E5B454',
+    crestColor: '#F2CA78',
+    crestScale: [0.25, 0.20, 0.24],
+    bodyScale: [0.48, 0.42, 0.72],
+    neckScale: [0.29, 0.17, 0.29],
+    bell: {
+      color: '#F5C94C',
+      roughness: 0.16,
+      scale: [0.31, 0.31, 0.31],
+    },
+    dewlap: {
+      position: [0, -0.16, 0.18],
+      rotation: [-18, 0, 0],
+      scale: [0.165, 0.235, 0.175],
+      color: '#E8C588',
+    },
+    spots: [
+      {
+        id: 'spot-saddle-shogun',
+        name: 'Mantel Zirah Merah Tua',
+        position: [0, 0.28, -0.06],
+        scale: [0.58, 0.34, 0.56],
+        color: '#8C2318',
+        softness: 0.075,
+      },
+      ...makeHerefordBaseSpots('#FBF4E6', '#E5C27D', '#E8C588'),
+    ],
+    stripes: {
+      color: '#C78A32',
+      frequency: 6.8,
+      contrast: 0.58,
+      angle: 16,
+    },
+    ears: { color: '#7D2016' },
+    horns: {
+      enabled: true,
+      position: [0.23, 0.33, 0],
+      rotation: [22, 0, -42],
+      scale: [0.056, 0.26, 0.056],
+      taper: 0.60,
+      bend: 0.60,
+      color: '#EFE0BE',
+      roughness: 0.24,
+      alignToNormal: false,
+      hornStyle: 'ramSpiral',
+    },
+  },
+  't4-dewi-koral': {
+    treeName: 'Hereford Dewi Koral',
+    baseColor: '#FFF7F5',
+    faceColor: '#FFFFFF',
+    roughness: 0.68,
+    snoutColor: '#F4BAC2',
+    smileColor: '#B55365',
+    hoofColor: '#B55C54',
+    tailColor: '#E57A73',
+    crestColor: '#F7C2BC',
+    crestScale: [0.25, 0.19, 0.23],
+    eyeScale: [0.074, 0.064, 0.074],
+    bodyScale: [0.47, 0.41, 0.71],
+    bell: {
+      color: '#FFD8CE',
+      roughness: 0.16,
+      scale: [0.31, 0.31, 0.31],
+    },
+    dewlap: {
+      position: [0, -0.15, 0.18],
+      rotation: [-18, 0, 0],
+      scale: [0.158, 0.22, 0.168],
+      color: '#FFEBE6',
+    },
+    spots: [
+      {
+        id: 'spot-saddle-coral',
+        name: 'Jubah Koral Mutiara',
+        position: [0, 0.26, -0.05],
+        scale: [0.56, 0.33, 0.54],
+        color: '#E37C75',
+        softness: 0.08,
+      },
+      ...makeHerefordBaseSpots('#FFFFFF', '#FAD2CC', '#FFEBE6'),
+    ],
+    ears: { color: '#E3827A' },
+    horns: {
+      enabled: true,
+      position: [0.23, 0.33, 0],
+      rotation: [10, 0, -44],
+      scale: [0.050, 0.24, 0.050],
+      taper: 0.54,
+      bend: 0.48,
+      color: '#FFF0EC',
+      roughness: 0.20,
+      alignToNormal: false,
+      hornStyle: 'royalCrescent',
+    },
+  },
+  't5-maharaja-karmila': {
+    treeName: 'Hereford Maharaja Ksatria Bara',
+    baseColor: '#16171F',
+    faceColor: '#FCF6EA',
+    roughness: 0.62,
+    snoutColor: '#D6A698',
+    smileColor: '#7A302B',
+    hoofColor: '#B8892E',
+    tailColor: '#F2C963',
+    crestColor: '#F5CE6C',
+    crestScale: [0.27, 0.22, 0.25],
+    bodyScale: [0.48, 0.42, 0.72],
+    neckScale: [0.30, 0.175, 0.30],
+    bell: {
+      color: '#FFE058',
+      roughness: 0.14,
+      scale: [0.34, 0.34, 0.34],
+    },
+    dewlap: {
+      position: [0, -0.17, 0.18],
+      rotation: [-18, 0, 0],
+      scale: [0.172, 0.25, 0.182],
+      color: '#F2D28B',
+    },
+    spots: [
+      {
+        id: 'spot-saddle-maharaja',
+        name: 'Jubah Ksatria Merah Delima',
+        position: [0, 0.28, -0.06],
+        scale: [0.60, 0.36, 0.58],
+        color: '#9C2519',
+        softness: 0.075,
+      },
+      ...makeHerefordBaseSpots('#FCF6EA', '#EBC773', '#F2D28B'),
+    ],
+    stripes: {
+      color: '#D99E38',
+      frequency: 6.5,
+      contrast: 0.56,
+      angle: 16,
+    },
+    ears: {
+      position: [0.40, 0.19, -0.02],
+      rotation: [8, 0, 12],
+      scale: [0.12, 0.19, 0.115],
+      bend: 0.20,
+      color: '#8E2217',
+      alignToNormal: true,
+      anchorNormal: [0.89, 0.45, -0.04],
+    },
+    horns: {
+      enabled: true,
+      position: [0.23, 0.32, 0],
+      rotation: [10, 0, -48],
+      scale: [0.056, 0.29, 0.056],
+      taper: 0.62,
+      bend: 0.56,
+      color: '#F6E7BF',
+      roughness: 0.20,
+      alignToNormal: false,
+      hornStyle: 'bullForward',
+    },
+  },
+  't5-maharaja-fajar': {
+    treeName: 'Hereford Maharaja Fajar Delima',
+    baseColor: '#FDF9F6',
+    faceColor: '#FFFFFF',
+    roughness: 0.64,
+    snoutColor: '#F5BEC7',
+    smileColor: '#B54B62',
+    hoofColor: '#A6525C',
+    tailColor: '#E57A84',
+    crestColor: '#F7C97E',
+    crestScale: [0.27, 0.22, 0.25],
+    eyeScale: [0.074, 0.064, 0.074],
+    bodyScale: [0.48, 0.42, 0.72],
+    neckScale: [0.295, 0.17, 0.295],
+    bell: {
+      color: '#FFE08A',
+      roughness: 0.14,
+      scale: [0.34, 0.34, 0.34],
+    },
+    dewlap: {
+      position: [0, -0.16, 0.18],
+      rotation: [-18, 0, 0],
+      scale: [0.166, 0.24, 0.178],
+      color: '#FFECE8',
+    },
+    spots: [
+      {
+        id: 'spot-saddle-fajar',
+        name: 'Jubah Fajar Delima Emas',
+        position: [0, 0.28, -0.06],
+        scale: [0.60, 0.36, 0.58],
+        color: '#D65A68',
+        softness: 0.075,
+      },
+      ...makeHerefordBaseSpots('#FFFFFF', '#F7C7C0', '#FFECE8'),
+    ],
+    stripes: {
+      color: '#E6BD6A',
+      frequency: 6.5,
+      contrast: 0.48,
+      angle: 16,
+    },
+    ears: {
+      position: [0.40, 0.19, -0.02],
+      rotation: [8, 0, 12],
+      scale: [0.12, 0.19, 0.115],
+      bend: 0.20,
+      color: '#DE6E79',
+      alignToNormal: true,
+      anchorNormal: [0.89, 0.45, -0.04],
+    },
+    horns: {
+      enabled: true,
+      position: [0.23, 0.32, 0],
+      rotation: [10, 0, -48],
+      scale: [0.055, 0.28, 0.055],
+      taper: 0.62,
+      bend: 0.56,
+      color: '#FFF1ED',
+      roughness: 0.18,
+      alignToNormal: false,
+      hornStyle: 'bullForward',
+    },
+  },
+};
+
+function applyHerefordHybrid(baseTree: AnimalNode, hybridId: string): AnimalNode {
+  const spec = HEREFORD_SPECS[hybridId as Exclude<HerefordHybridTierId, 'tier1'>];
+  if (!spec) return baseTree;
+
+  const transformNode = (node: AnimalNode): AnimalNode => {
+    let next: AnimalNode = { ...node };
+
+    if (node.id === 'root') {
+      next.name = spec.treeName;
+      next.color = spec.baseColor;
+      if (spec.roughness !== undefined) next.roughness = spec.roughness;
+    } else if (node.id === 'body') {
+      next.color = spec.baseColor;
+      if (spec.roughness !== undefined) next.roughness = spec.roughness;
+      if (spec.bodyScale) next.scale = [...spec.bodyScale];
+    } else if (node.id === 'patterns-folder') {
+      next.color = spec.faceColor;
+    } else if (node.id === 'legs-folder' || node.id === 'legs-front' || node.id === 'legs-back') {
+      next.color = spec.baseColor;
+      if (spec.roughness !== undefined) next.roughness = spec.roughness;
+    } else if (node.id === 'hoof-front' || node.id === 'hoof-back') {
+      next.color = spec.hoofColor;
+    } else if (node.id === 'tail') {
+      next.color = spec.tailColor;
+    } else if (node.id === 'neck') {
+      next.color = spec.baseColor;
+      if (spec.roughness !== undefined) next.roughness = spec.roughness;
+      if (spec.neckScale) next.scale = [...spec.neckScale];
+    } else if (node.id === 'dewlap') {
+      next.enabled = true;
+      if (spec.dewlap) {
+        next.color = spec.dewlap.color;
+        if (spec.dewlap.position) next.position = [...spec.dewlap.position];
+        if (spec.dewlap.rotation) next.rotation = [...spec.dewlap.rotation];
+        if (spec.dewlap.scale) next.scale = [...spec.dewlap.scale];
+      } else {
+        next.color = spec.faceColor;
+      }
+      if (spec.roughness !== undefined) next.roughness = spec.roughness;
+    } else if (node.id === 'head') {
+      next.color = spec.faceColor;
+      if (spec.roughness !== undefined) next.roughness = spec.roughness;
+    } else if (node.id === 'snout') {
+      next.color = spec.snoutColor;
+    } else if (node.id === 'smile' && spec.smileColor) {
+      next.color = spec.smileColor;
+    } else if (node.id === 'eyes' && spec.eyeScale) {
+      next.scale = [...spec.eyeScale];
+    } else if (node.id === 'hair-crest') {
+      next.color = spec.crestColor;
+      if (spec.crestScale) next.scale = [...spec.crestScale];
+    } else if (node.id === 'ears' && spec.ears) {
+      if (spec.ears.position) next.position = [...spec.ears.position];
+      if (spec.ears.rotation) next.rotation = [...spec.ears.rotation];
+      if (spec.ears.scale) next.scale = [...spec.ears.scale];
+      if (spec.ears.bend !== undefined) next.bend = spec.ears.bend;
+      if (spec.ears.color) next.color = spec.ears.color;
+      if (
+        spec.ears.alignToNormal !== undefined ||
+        spec.ears.anchorNormal !== undefined
+      ) {
+        next.placer = {
+          ...next.placer,
+          alignToNormal: spec.ears.alignToNormal ?? next.placer.alignToNormal,
+          anchorNormal: spec.ears.anchorNormal
+            ? [...spec.ears.anchorNormal]
+            : [...next.placer.anchorNormal],
+        };
+      }
+    } else if (node.id === 'horns' && spec.horns) {
+      next.enabled = spec.horns.enabled;
+      next.position = [...spec.horns.position];
+      next.rotation = [...spec.horns.rotation];
+      next.scale = [...spec.horns.scale];
+      next.taper = spec.horns.taper;
+      next.bend = spec.horns.bend;
+      next.color = spec.horns.color;
+      if (spec.horns.roughness !== undefined) next.roughness = spec.horns.roughness;
+      if (spec.horns.hornStyle && spec.horns.hornStyle !== 'default') {
+        next.hornStyle = spec.horns.hornStyle;
+      } else {
+        delete next.hornStyle;
+      }
+      next.placer = {
+        ...next.placer,
+        alignToNormal: spec.horns.alignToNormal ?? false,
+        anchorNormal: spec.horns.anchorNormal
+          ? [...spec.horns.anchorNormal]
+          : [...next.placer.anchorNormal],
+      };
+    }
+
+    let children = next.children.map(transformNode);
+
+    if (node.id === 'patterns-folder') {
+      const patternSpots = makePatternFolderNode(spec.spots).children;
+      children = spec.stripes
+        ? [...patternSpots, makeStripesNode(spec.stripes)]
+        : patternSpots;
+    }
+
+    if (node.id === 'neck') {
+      const clean = children.filter((c) => c.id !== 'neck-bell');
+      children = spec.bell ? [makeBellNode(spec.bell), ...clean] : clean;
+    }
+
+    if (node.id === 'body') {
+      // Hereford retains its dewlap without chestFur or zebu-hump
+      children = children.filter((c) => c.id !== 'zebu-hump' && c.id !== 'fur-coat');
     }
 
     return {
@@ -4015,6 +5592,14 @@ export function applyAnimalHybrid(
 
   if (presetId === 'sapi-brahman-chubby') {
     return applyBrahmanHybrid(cloned, hybridId);
+  }
+
+  if (presetId === 'sapi-belted-galloway') {
+    return applyGallowayHybrid(cloned, hybridId);
+  }
+
+  if (presetId === 'sapi-hereford') {
+    return applyHerefordHybrid(cloned, hybridId);
   }
 
   if (presetId !== 'sapi-yak') {

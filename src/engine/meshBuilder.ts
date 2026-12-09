@@ -52,32 +52,6 @@ function createEmptyRaw(): RawMeshData {
   };
 }
 
-function pushTri(
-  mesh: RawMeshData,
-  p0: Vec3,
-  p1: Vec3,
-  p2: Vec3,
-  n0: Vec3,
-  n1: Vec3,
-  n2: Vec3,
-  c: Vec3,
-  rough: number,
-  c0?: Vec3,
-  c1?: Vec3,
-  c2?: Vec3
-) {
-  const base = mesh.positions.length / 3;
-  mesh.positions.push(...p0, ...p1, ...p2);
-  mesh.normals.push(...n0, ...n1, ...n2);
-  mesh.colors.push(...c, ...c, ...c);
-  mesh.roughness.push(rough, rough, rough);
-  if (mesh.centers && c0 && c1 && c2) {
-    mesh.centers.push(...c0, ...c1, ...c2);
-  }
-  mesh.wirePairs.push(base, base + 1, base + 1, base + 2, base + 2, base);
-  mesh.quadFaces.push(base, base + 1, base + 2, -1);
-}
-
 /**
  * Emits a clean CCW quad (p0, p1, p2, p3) split into 2 GPU triangles along shortest diagonal
  * while keeping quad-only perimeter wireframe edges and true 4-gon OBJ faces.
@@ -119,6 +93,54 @@ function pushQuad(
   mesh.quadFaces.push(base, base + 1, base + 2, base + 5);
 }
 
+function pushRingQuadCap(
+  mesh: RawMeshData,
+  ring: { p: Vec3; n: Vec3 }[],
+  c: Vec3,
+  rough: number,
+  reverse: boolean,
+  overrideNormal?: Vec3
+) {
+  const n = ring.length;
+  if (n < 4) return;
+  const get = (idx: number) => {
+    const v = ring[reverse ? (n - idx) % n : idx % n];
+    return { p: v.p, n: overrideNormal ?? v.n };
+  };
+  const half = Math.floor(n / 2);
+  for (let k = 0; k < half - 1; k++) {
+    const i0 = k === 0 ? 0 : n - k;
+    const i1 = k + 1;
+    const i2 = k + 2;
+    const i3 = n - 1 - k;
+    const v0 = get(i0);
+    const v1 = get(i1);
+    const v2 = get(i2);
+    const v3 = get(i3);
+    pushQuad(mesh, v0.p, v1.p, v2.p, v3.p, v0.n, v1.n, v2.n, v3.n, c, rough);
+  }
+}
+
+function spherifyCubePoint(x: number, y: number, z: number): Vec3 {
+  const x2 = x * x;
+  const y2 = y * y;
+  const z2 = z * z;
+  return [
+    x * Math.sqrt(Math.max(0, 1 - y2 * 0.5 - z2 * 0.5 + (y2 * z2) / 3)),
+    y * Math.sqrt(Math.max(0, 1 - z2 * 0.5 - x2 * 0.5 + (z2 * x2) / 3)),
+    z * Math.sqrt(Math.max(0, 1 - x2 * 0.5 - y2 * 0.5 + (x2 * y2) / 3)),
+  ];
+}
+
+const CUBE_FACES: { n: Vec3; u: Vec3; v: Vec3 }[] = [
+  { n: [1, 0, 0], u: [0, 0, -1], v: [0, 1, 0] },
+  { n: [-1, 0, 0], u: [0, 0, 1], v: [0, 1, 0] },
+  { n: [0, 1, 0], u: [1, 0, 0], v: [0, 0, -1] },
+  { n: [0, -1, 0], u: [1, 0, 0], v: [0, 0, 1] },
+  { n: [0, 0, 1], u: [1, 0, 0], v: [0, 1, 0] },
+  { n: [0, 0, -1], u: [-1, 0, 0], v: [0, 1, 0] },
+];
+
 function appendSphere(
   mesh: RawMeshData,
   cx: number,
@@ -129,37 +151,35 @@ function appendSphere(
   rz: number,
   c: Vec3,
   rough: number,
-  rings = 6,
+  _rings = 6,
   segs = 10
 ) {
-  for (let i = 0; i < rings; i++) {
-    const phi0 = (i / rings) * Math.PI;
-    const phi1 = ((i + 1) / rings) * Math.PI;
-    for (let j = 0; j < segs; j++) {
-      const th0 = (j / segs) * Math.PI * 2;
-      const th1 = ((j + 1) / segs) * Math.PI * 2;
-
-      const pt = (phi: number, th: number): { p: Vec3; n: Vec3 } => {
-        const sx = Math.sin(phi) * Math.cos(th);
-        const sy = Math.cos(phi);
-        const sz = Math.sin(phi) * Math.sin(th);
-        return {
-          p: [cx + sx * rx, cy + sy * ry, cz + sz * rz],
-          n: normalize3([sx / rx, sy / ry, sz / rz]),
-        };
+  const sub = Math.max(2, Math.min(4, Math.round(segs / 3)));
+  for (const face of CUBE_FACES) {
+    const pt = (u: number, v: number): { p: Vec3; n: Vec3 } => {
+      const cu = u * 2 - 1;
+      const cv = v * 2 - 1;
+      const x = face.n[0] + face.u[0] * cu + face.v[0] * cv;
+      const y = face.n[1] + face.u[1] * cu + face.v[1] * cv;
+      const z = face.n[2] + face.u[2] * cu + face.v[2] * cv;
+      const [sx, sy, sz] = spherifyCubePoint(x, y, z);
+      return {
+        p: [cx + sx * rx, cy + sy * ry, cz + sz * rz],
+        n: normalize3([sx / rx, sy / ry, sz / rz]),
       };
+    };
 
-      const a = pt(phi0, th0);
-      const b = pt(phi1, th0);
-      const d = pt(phi1, th1);
-      const e = pt(phi0, th1);
-
-      if (i === 0) {
-        pushTri(mesh, b.p, e.p, d.p, b.n, e.n, d.n, c, rough);
-      } else if (i === rings - 1) {
-        pushTri(mesh, a.p, e.p, b.p, a.n, e.n, b.n, c, rough);
-      } else {
-        pushQuad(mesh, a.p, e.p, d.p, b.p, a.n, e.n, d.n, b.n, c, rough);
+    for (let i = 0; i < sub; i++) {
+      const u0 = i / sub;
+      const u1 = (i + 1) / sub;
+      for (let j = 0; j < sub; j++) {
+        const v0 = j / sub;
+        const v1 = (j + 1) / sub;
+        const a = pt(u0, v0);
+        const b = pt(u1, v0);
+        const d = pt(u1, v1);
+        const e = pt(u0, v1);
+        pushQuad(mesh, a.p, b.p, d.p, e.p, a.n, b.n, d.n, e.n, c, rough);
       }
     }
   }
@@ -175,48 +195,93 @@ function appendHemisphere(
   rz: number,
   c: Vec3,
   rough: number,
-  rings = 5,
+  _rings = 5,
   segs = 12
 ) {
-  for (let i = 0; i < rings; i++) {
-    const phi0 = (i / rings) * (Math.PI * 0.5);
-    const phi1 = ((i + 1) / rings) * (Math.PI * 0.5);
-    for (let j = 0; j < segs; j++) {
-      const th0 = (j / segs) * Math.PI * 2;
-      const th1 = ((j + 1) / segs) * Math.PI * 2;
+  const sub = Math.max(2, Math.min(4, Math.round(segs / 3)));
+  const halfSub = Math.max(2, Math.ceil(sub / 2));
 
-      const pt = (phi: number, th: number): { p: Vec3; n: Vec3 } => {
-        const sx = Math.sin(phi) * Math.cos(th);
-        const sy = Math.cos(phi);
-        const sz = Math.sin(phi) * Math.sin(th);
+  // Top +Y face
+  const topFace = CUBE_FACES[2];
+  for (let i = 0; i < sub; i++) {
+    const u0 = i / sub;
+    const u1 = (i + 1) / sub;
+    for (let j = 0; j < sub; j++) {
+      const v0 = j / sub;
+      const v1 = (j + 1) / sub;
+      const pt = (u: number, v: number): { p: Vec3; n: Vec3 } => {
+        const cu = u * 2 - 1;
+        const cv = v * 2 - 1;
+        const [sx, sy, sz] = spherifyCubePoint(
+          topFace.n[0] + topFace.u[0] * cu + topFace.v[0] * cv,
+          topFace.n[1] + topFace.u[1] * cu + topFace.v[1] * cv,
+          topFace.n[2] + topFace.u[2] * cu + topFace.v[2] * cv
+        );
         return {
           p: [cx + sx * rx, cy + sy * ry, cz + sz * rz],
           n: normalize3([sx / rx, sy / ry, sz / rz]),
         };
       };
+      const a = pt(u0, v0);
+      const b = pt(u1, v0);
+      const d = pt(u1, v1);
+      const e = pt(u0, v1);
+      pushQuad(mesh, a.p, b.p, d.p, e.p, a.n, b.n, d.n, e.n, c, rough);
+    }
+  }
 
-      const a = pt(phi0, th0);
-      const b = pt(phi1, th0);
-      const d = pt(phi1, th1);
-      const e = pt(phi0, th1);
-
-      if (i === 0) {
-        pushTri(mesh, b.p, e.p, d.p, b.n, e.n, d.n, c, rough);
-      } else {
-        pushQuad(mesh, a.p, e.p, d.p, b.p, a.n, e.n, d.n, b.n, c, rough);
+  // 4 upper side faces (y in [0..1])
+  for (const faceIdx of [0, 1, 4, 5]) {
+    const face = CUBE_FACES[faceIdx];
+    for (let i = 0; i < sub; i++) {
+      const u0 = i / sub;
+      const u1 = (i + 1) / sub;
+      for (let j = 0; j < halfSub; j++) {
+        const v0 = j / halfSub; // 0 -> 1 maps cv from 0 -> +1
+        const v1 = (j + 1) / halfSub;
+        const pt = (u: number, v: number): { p: Vec3; n: Vec3 } => {
+          const cu = u * 2 - 1;
+          const cv = v;
+          const [sx, sy, sz] = spherifyCubePoint(
+            face.n[0] + face.u[0] * cu + face.v[0] * cv,
+            face.n[1] + face.u[1] * cu + face.v[1] * cv,
+            face.n[2] + face.u[2] * cu + face.v[2] * cv
+          );
+          return {
+            p: [cx + sx * rx, cy + sy * ry, cz + sz * rz],
+            n: normalize3([sx / rx, sy / ry, sz / rz]),
+          };
+        };
+        const a = pt(u0, v0);
+        const b = pt(u1, v0);
+        const d = pt(u1, v1);
+        const e = pt(u0, v1);
+        pushQuad(mesh, a.p, b.p, d.p, e.p, a.n, b.n, d.n, e.n, c, rough);
       }
     }
   }
 
-  // Flat cut base cap at y = cy (normals pointing -Y so underside is sealed watertight)
-  const center: Vec3 = [cx, cy, cz];
+  // Watertight pure-quad flat cut base cap at y = cy (-Y normal)
   const downN: Vec3 = [0, -1, 0];
-  for (let j = 0; j < segs; j++) {
-    const th0 = (j / segs) * Math.PI * 2;
-    const th1 = ((j + 1) / segs) * Math.PI * 2;
-    const p0: Vec3 = [cx + Math.cos(th0) * rx, cy, cz + Math.sin(th0) * rz];
-    const p1: Vec3 = [cx + Math.cos(th1) * rx, cy, cz + Math.sin(th1) * rz];
-    pushTri(mesh, center, p0, p1, downN, downN, downN, c, rough);
+  for (let i = 0; i < sub; i++) {
+    const u0 = i / sub;
+    const u1 = (i + 1) / sub;
+    for (let j = 0; j < sub; j++) {
+      const v0 = j / sub;
+      const v1 = (j + 1) / sub;
+      const ptBase = (u: number, v: number): Vec3 => {
+        const cu = u * 2 - 1;
+        const cv = v * 2 - 1;
+        const sx = cu * Math.sqrt(Math.max(0, 1 - (cv * cv) * 0.5));
+        const sz = cv * Math.sqrt(Math.max(0, 1 - (cu * cu) * 0.5));
+        return [cx + sx * rx, cy, cz + sz * rz];
+      };
+      const a = ptBase(u0, v0);
+      const b = ptBase(u1, v0);
+      const d = ptBase(u1, v1);
+      const e = ptBase(u0, v1);
+      pushQuad(mesh, a, b, d, e, downN, downN, downN, downN, c, rough);
+    }
   }
 }
 
@@ -262,19 +327,55 @@ function appendLatheProfile(
     const r0 = profile[i].r > 1e-4;
     const r1 = profile[i + 1].r > 1e-4;
     const ringCol = profile[i].c ?? profile[i + 1].c ?? c;
-    for (let j = 0; j < segs; j++) {
-      const jn = (j + 1) % segs;
-      const a = verts[i][j];
-      const b = verts[i + 1][j];
-      const d = verts[i + 1][jn];
-      const e = verts[i][jn];
-      if (r0 && r1) {
+    if (r0 && r1) {
+      for (let j = 0; j < segs; j++) {
+        const jn = (j + 1) % segs;
+        const a = verts[i][j];
+        const b = verts[i + 1][j];
+        const d = verts[i + 1][jn];
+        const e = verts[i][jn];
         pushQuad(mesh, a.p, b.p, d.p, e.p, a.n, b.n, d.n, e.n, ringCol, rough);
-      } else if (r0 && !r1) {
-        pushTri(mesh, a.p, b.p, e.p, a.n, b.n, e.n, ringCol, rough);
-      } else if (!r0 && r1) {
-        pushTri(mesh, b.p, d.p, e.p, b.n, d.n, e.n, ringCol, rough);
       }
+    } else if (r0 && !r1) {
+      const tipCenter = verts[i + 1][0].p;
+      const tipN = verts[i + 1][0].n;
+      const capRing = verts[i].map((v) => ({
+        p: [
+          v.p[0] * 0.25 + tipCenter[0] * 0.75,
+          v.p[1] * 0.25 + tipCenter[1] * 0.75,
+          v.p[2] * 0.25 + tipCenter[2] * 0.75,
+        ] as Vec3,
+        n: normalize3([v.n[0] + tipN[0], v.n[1] + tipN[1], v.n[2] + tipN[2]]),
+      }));
+      for (let j = 0; j < segs; j++) {
+        const jn = (j + 1) % segs;
+        const a = verts[i][j];
+        const b = capRing[j];
+        const d = capRing[jn];
+        const e = verts[i][jn];
+        pushQuad(mesh, a.p, b.p, d.p, e.p, a.n, b.n, d.n, e.n, ringCol, rough);
+      }
+      pushRingQuadCap(mesh, capRing, ringCol, rough, true, tipN);
+    } else if (!r0 && r1) {
+      const baseCenter = verts[i][0].p;
+      const baseN = verts[i][0].n;
+      const capRing = verts[i + 1].map((v) => ({
+        p: [
+          v.p[0] * 0.25 + baseCenter[0] * 0.75,
+          v.p[1] * 0.25 + baseCenter[1] * 0.75,
+          v.p[2] * 0.25 + baseCenter[2] * 0.75,
+        ] as Vec3,
+        n: normalize3([v.n[0] + baseN[0], v.n[1] + baseN[1], v.n[2] + baseN[2]]),
+      }));
+      for (let j = 0; j < segs; j++) {
+        const jn = (j + 1) % segs;
+        const a = capRing[j];
+        const b = verts[i + 1][j];
+        const d = verts[i + 1][jn];
+        const e = capRing[jn];
+        pushQuad(mesh, a.p, b.p, d.p, e.p, a.n, b.n, d.n, e.n, ringCol, rough);
+      }
+      pushRingQuadCap(mesh, capRing, ringCol, rough, false, baseN);
     }
   }
 }
@@ -330,19 +431,55 @@ function appendTaperedBranch(
     const r0 = radii[i] > 1e-4;
     const r1 = radii[i + 1] > 1e-4;
     const ringCol = cols[i] ?? cols[i + 1];
-    for (let j = 0; j < segs; j++) {
-      const jn = (j + 1) % segs;
-      const a = rings[i][j];
-      const b = rings[i + 1][j];
-      const d = rings[i + 1][jn];
-      const e = rings[i][jn];
-      if (r0 && r1) {
+    if (r0 && r1) {
+      for (let j = 0; j < segs; j++) {
+        const jn = (j + 1) % segs;
+        const a = rings[i][j];
+        const b = rings[i + 1][j];
+        const d = rings[i + 1][jn];
+        const e = rings[i][jn];
         pushQuad(mesh, a.p, b.p, d.p, e.p, a.n, b.n, d.n, e.n, ringCol, rough);
-      } else if (r0 && !r1) {
-        pushTri(mesh, a.p, b.p, e.p, a.n, b.n, e.n, ringCol, rough);
-      } else if (!r0 && r1) {
-        pushTri(mesh, b.p, d.p, e.p, b.n, d.n, e.n, ringCol, rough);
       }
+    } else if (r0 && !r1) {
+      const tipCenter = rings[i + 1][0].p;
+      const tipN = rings[i + 1][0].n;
+      const capRing = rings[i].map((v) => ({
+        p: [
+          v.p[0] * 0.22 + tipCenter[0] * 0.78,
+          v.p[1] * 0.22 + tipCenter[1] * 0.78,
+          v.p[2] * 0.22 + tipCenter[2] * 0.78,
+        ] as Vec3,
+        n: normalize3([v.n[0] + tipN[0], v.n[1] + tipN[1], v.n[2] + tipN[2]]),
+      }));
+      for (let j = 0; j < segs; j++) {
+        const jn = (j + 1) % segs;
+        const a = rings[i][j];
+        const b = capRing[j];
+        const d = capRing[jn];
+        const e = rings[i][jn];
+        pushQuad(mesh, a.p, b.p, d.p, e.p, a.n, b.n, d.n, e.n, ringCol, rough);
+      }
+      pushRingQuadCap(mesh, capRing, ringCol, rough, true, tipN);
+    } else if (!r0 && r1) {
+      const baseCenter = rings[i][0].p;
+      const baseN = rings[i][0].n;
+      const capRing = rings[i + 1].map((v) => ({
+        p: [
+          v.p[0] * 0.22 + baseCenter[0] * 0.78,
+          v.p[1] * 0.22 + baseCenter[1] * 0.78,
+          v.p[2] * 0.22 + baseCenter[2] * 0.78,
+        ] as Vec3,
+        n: normalize3([v.n[0] + baseN[0], v.n[1] + baseN[1], v.n[2] + baseN[2]]),
+      }));
+      for (let j = 0; j < segs; j++) {
+        const jn = (j + 1) % segs;
+        const a = capRing[j];
+        const b = rings[i + 1][j];
+        const d = rings[i + 1][jn];
+        const e = capRing[jn];
+        pushQuad(mesh, a.p, b.p, d.p, e.p, a.n, b.n, d.n, e.n, ringCol, rough);
+      }
+      pushRingQuadCap(mesh, capRing, ringCol, rough, false, baseN);
     }
   }
 }
@@ -486,19 +623,55 @@ function appendCurvedHairLock(
   for (let i = 0; i < spine.length - 1; i++) {
     const r0 = spine[i].rx > 1e-4;
     const r1 = spine[i + 1].rx > 1e-4;
-    for (let j = 0; j < segs; j++) {
-      const jn = (j + 1) % segs;
-      const a = rings[i][j];
-      const b = rings[i + 1][j];
-      const d = rings[i + 1][jn];
-      const e = rings[i][jn];
-      if (r0 && r1) {
+    if (r0 && r1) {
+      for (let j = 0; j < segs; j++) {
+        const jn = (j + 1) % segs;
+        const a = rings[i][j];
+        const b = rings[i + 1][j];
+        const d = rings[i + 1][jn];
+        const e = rings[i][jn];
         pushQuad(mesh, a.p, b.p, d.p, e.p, a.n, b.n, d.n, e.n, c, rough);
-      } else if (r0 && !r1) {
-        pushTri(mesh, a.p, b.p, e.p, a.n, b.n, e.n, c, rough);
-      } else if (!r0 && r1) {
-        pushTri(mesh, a.p, b.p, d.p, a.n, b.n, d.n, c, rough);
       }
+    } else if (r0 && !r1) {
+      const tipCenter = rings[i + 1][0].p;
+      const tipN = rings[i + 1][0].n;
+      const capRing = rings[i].map((v) => ({
+        p: [
+          v.p[0] * 0.22 + tipCenter[0] * 0.78,
+          v.p[1] * 0.22 + tipCenter[1] * 0.78,
+          v.p[2] * 0.22 + tipCenter[2] * 0.78,
+        ] as Vec3,
+        n: normalize3([v.n[0] + tipN[0], v.n[1] + tipN[1], v.n[2] + tipN[2]]),
+      }));
+      for (let j = 0; j < segs; j++) {
+        const jn = (j + 1) % segs;
+        const a = rings[i][j];
+        const b = capRing[j];
+        const d = capRing[jn];
+        const e = rings[i][jn];
+        pushQuad(mesh, a.p, b.p, d.p, e.p, a.n, b.n, d.n, e.n, c, rough);
+      }
+      pushRingQuadCap(mesh, capRing, c, rough, true, tipN);
+    } else if (!r0 && r1) {
+      const baseCenter = rings[i][0].p;
+      const baseN = rings[i][0].n;
+      const capRing = rings[i + 1].map((v) => ({
+        p: [
+          v.p[0] * 0.22 + baseCenter[0] * 0.78,
+          v.p[1] * 0.22 + baseCenter[1] * 0.78,
+          v.p[2] * 0.22 + baseCenter[2] * 0.78,
+        ] as Vec3,
+        n: normalize3([v.n[0] + baseN[0], v.n[1] + baseN[1], v.n[2] + baseN[2]]),
+      }));
+      for (let j = 0; j < segs; j++) {
+        const jn = (j + 1) % segs;
+        const a = capRing[j];
+        const b = rings[i + 1][j];
+        const d = rings[i + 1][jn];
+        const e = capRing[jn];
+        pushQuad(mesh, a.p, b.p, d.p, e.p, a.n, b.n, d.n, e.n, c, rough);
+      }
+      pushRingQuadCap(mesh, capRing, c, rough, false, baseN);
     }
   }
 }
@@ -757,6 +930,159 @@ function buildStyledHornMesh(
     const gemIso = toIso(gemCenterW);
     const gemR = baseR * 0.56;
     appendSphere(iso, gemIso[0], gemIso[1], gemIso[2], gemR, gemR, gemR, gemCol, 0.06, 5, 10);
+  } else if (style === 'kuduFork') {
+    const steps = 26;
+    const pts: Vec3[] = [[0, 0, 0]];
+    const radii: number[] = [0];
+    const cols: Vec3[] = [c];
+    const stemIso = toIso(stemW);
+
+    const kuduTipCol: Vec3 =
+      lum > 0.78 && c[2] > c[0]
+        ? [0.60, 0.34, 0.88]
+        : lum > 0.78
+          ? [0.90, 0.68, 0.24]
+          : tipCol;
+    const mixKuduCol = (t: number): Vec3 => [
+      c[0] * (1 - t) + kuduTipCol[0] * t,
+      c[1] * (1 - t) + kuduTipCol[1] * t,
+      c[2] * (1 - t) + kuduTipCol[2] * t,
+    ];
+
+    const beamAt = (t: number): [number, number, number] => {
+      const oC = 0.44 * Math.pow(t, 0.88);
+      const uC = 0.82 * t;
+      const fC = -0.18 * Math.pow(t, 1.35);
+      const fadeIn = Math.min(1, t / 0.14);
+      const helAmp = 0.062 * Math.sin(Math.pow(t, 0.85) * Math.PI) * fadeIn;
+      const helAngle = t * Math.PI * 2 * 1.25;
+      return [
+        oC + helAmp * Math.cos(helAngle),
+        uC + helAmp * 0.22 * Math.sin(helAngle),
+        fC + helAmp * Math.sin(helAngle),
+      ];
+    };
+
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const [o, u, f] = beamAt(t);
+      const wPt = worldOffsetToIso(o, u, f);
+      const stemLift = (1 - Math.min(1, t / 0.12)) * baseR * 0.18;
+      pts.push([
+        wPt[0] + stemIso[0] * stemLift,
+        wPt[1] + stemIso[1] * stemLift,
+        wPt[2] + stemIso[2] * stemLift,
+      ]);
+      const helAngle = t * Math.PI * 2 * 1.25;
+      const flute = 1 + 0.075 * Math.sin(helAngle * 2);
+      const rVal = i === steps ? 0 : Math.max(0.007, baseR * 0.94 * Math.pow(1 - t, 0.62) * flute);
+      radii.push(rVal);
+      cols.push(mixKuduCol(Math.max(0, Math.min(1, (t - 0.46) / 0.48))));
+    }
+    appendTaperedBranch(iso, pts, radii, cols, Math.min(rough, 0.28), 12);
+
+    // Single slanted-Y fork sprouting cleanly forward-and-upward near mid-shaft (compact, never eclipses Longhorn)
+    const forkT0 = 0.46;
+    const [bo, bu, bf] = beamAt(forkT0);
+    const fSteps = 12;
+    const fPts: Vec3[] = [];
+    const fRadii: number[] = [];
+    const fCols: Vec3[] = [];
+    for (let k = 0; k <= fSteps; k++) {
+      const s = k / fSteps;
+      const fo = bo - 0.06 * s + 0.025 * Math.sin(s * Math.PI);
+      const fu = bu + 0.34 * Math.pow(s, 0.88);
+      const ff = bf + 0.25 * Math.sin(s * Math.PI * 0.68) + 0.03 * Math.sin(s * Math.PI * 2.0);
+      fPts.push(worldOffsetToIso(fo, fu, ff));
+      const rBase = baseR * 0.60 * Math.pow(1 - forkT0, 0.62);
+      fRadii.push(k === 0 || k === fSteps ? 0 : Math.max(0.006, rBase * Math.pow(1 - s, 0.68)));
+      fCols.push(mixKuduCol(Math.max(0, Math.min(1, (s - 0.28) / 0.64))));
+    }
+    appendTaperedBranch(iso, fPts, fRadii, fCols, Math.min(rough, 0.26), 12);
+
+    // Subtle metallic/crystal collar ring just beneath the Y junction
+    const bandCol: Vec3 =
+      lum > 0.78 && c[2] > c[0] ? [0.76, 0.56, 0.96] : [0.92, 0.76, 0.34];
+    const bPts: Vec3[] = [];
+    const bRadii: number[] = [];
+    const bCols: Vec3[] = [];
+    for (let k = 0; k <= 6; k++) {
+      const s = k / 6;
+      const t = 0.35 + s * 0.09;
+      const [o, u, f] = beamAt(t);
+      bPts.push(worldOffsetToIso(o, u, f));
+      const hostR = baseR * 0.94 * Math.pow(1 - t, 0.62);
+      bRadii.push(k === 0 || k === 6 ? 0 : hostR + baseR * 0.16 * Math.sin(s * Math.PI));
+      bCols.push(bandCol);
+    }
+    appendTaperedBranch(iso, bPts, bRadii, bCols, 0.18, 12);
+  } else if (style === 'bullForward') {
+    const steps = 26;
+    const pts: Vec3[] = [[0, 0, 0]];
+    const radii: number[] = [0];
+    const cols: Vec3[] = [c];
+    const stemIso = toIso(stemW);
+
+    const bullTipCol: Vec3 =
+      lum > 0.78 && c[0] > c[2]
+        ? [0.76, 0.22, 0.26]
+        : lum > 0.78
+          ? [0.88, 0.62, 0.22]
+          : tipCol;
+    const mixBullCol = (t: number): Vec3 => [
+      c[0] * (1 - t) + bullTipCol[0] * t,
+      c[1] * (1 - t) + bullTipCol[1] * t,
+      c[2] * (1 - t) + bullTipCol[2] * t,
+    ];
+
+    const bullAt = (t: number): [number, number, number] => {
+      // Sweeps outward, dips gently down past the cheeks, charges forward, then hooks upward
+      const o =
+        0.44 * Math.sin(Math.min(1, t * 1.15) * Math.PI * 0.5) -
+        0.14 * Math.pow(Math.max(0, t - 0.35) / 0.65, 1.45);
+      const u =
+        -0.16 * Math.sin(t * Math.PI) +
+        0.52 * Math.pow(Math.max(0, t - 0.22) / 0.78, 1.65);
+      const f =
+        0.56 * Math.sin(Math.pow(t, 0.85) * Math.PI * 0.72) +
+        0.08 * Math.pow(t, 2.0);
+      return [o, u, f];
+    };
+
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const [o, u, f] = bullAt(t);
+      const wPt = worldOffsetToIso(o, u, f);
+      const stemLift = (1 - Math.min(1, t / 0.12)) * baseR * 0.18;
+      pts.push([
+        wPt[0] + stemIso[0] * stemLift,
+        wPt[1] + stemIso[1] * stemLift,
+        wPt[2] + stemIso[2] * stemLift,
+      ]);
+      const rib = 1 + 0.065 * Math.sin(t * Math.PI * 16) * Math.max(0, 1 - t * 1.5);
+      const rVal =
+        i === steps ? 0 : Math.max(0.007, baseR * 1.14 * Math.pow(1 - t, 0.58) * rib);
+      radii.push(rVal);
+      cols.push(mixBullCol(Math.max(0, Math.min(1, (t - 0.45) / 0.48))));
+    }
+    appendTaperedBranch(iso, pts, radii, cols, Math.min(rough, 0.26), 12);
+
+    // Sculpted royal collar band along the cheek sweep
+    const collarCol: Vec3 =
+      lum > 0.78 && c[0] > c[2] ? [0.92, 0.56, 0.52] : [0.94, 0.76, 0.32];
+    const bPts: Vec3[] = [];
+    const bRadii: number[] = [];
+    const bCols: Vec3[] = [];
+    for (let k = 0; k <= 6; k++) {
+      const s = k / 6;
+      const t = 0.19 + s * 0.11;
+      const [o, u, f] = bullAt(t);
+      bPts.push(worldOffsetToIso(o, u, f));
+      const hostR = baseR * 1.14 * Math.pow(1 - t, 0.58);
+      bRadii.push(k === 0 || k === 6 ? 0 : hostR + baseR * 0.18 * Math.sin(s * Math.PI));
+      bCols.push(collarCol);
+    }
+    appendTaperedBranch(iso, bPts, bRadii, bCols, 0.18, 12);
   }
 
   appendIsoRawToLocal(targetMesh, iso, sx, sy, sz);
@@ -1404,29 +1730,53 @@ function appendSurfaceTubeStroke(
   for (let i = 0; i < points.length - 1; i++) {
     const r0 = points[i].radius > 1e-5;
     const r1 = points[i + 1].radius > 1e-5;
-    for (let j = 0; j < ringSegs; j++) {
-      const jn = (j + 1) % ringSegs;
-      const a = rings[i][j];
-      const b = rings[i + 1][j];
-      const d = rings[i + 1][jn];
-      const e = rings[i][jn];
-      if (r0 && r1) {
+    if (r0 && r1) {
+      for (let j = 0; j < ringSegs; j++) {
+        const jn = (j + 1) % ringSegs;
+        const a = rings[i][j];
+        const b = rings[i + 1][j];
+        const d = rings[i + 1][jn];
+        const e = rings[i][jn];
         pushQuad(raw, a.p, b.p, d.p, e.p, a.n, b.n, d.n, e.n, col, rough);
-      } else if (!r0 && r1) {
-        const capN = normalize3([
-          a.n[0] + b.n[0] + d.n[0],
-          a.n[1] + b.n[1] + d.n[1],
-          a.n[2] + b.n[2] + d.n[2],
-        ]);
-        pushTri(raw, a.p, b.p, d.p, capN, b.n, d.n, col, rough);
-      } else if (r0 && !r1) {
-        const capN = normalize3([
-          a.n[0] + b.n[0] + e.n[0],
-          a.n[1] + b.n[1] + e.n[1],
-          a.n[2] + b.n[2] + e.n[2],
-        ]);
-        pushTri(raw, a.p, b.p, e.p, a.n, capN, e.n, col, rough);
       }
+    } else if (!r0 && r1) {
+      const baseCenter = rings[i][0].p;
+      const capRing = rings[i + 1].map((v) => ({
+        p: [
+          v.p[0] * 0.25 + baseCenter[0] * 0.75,
+          v.p[1] * 0.25 + baseCenter[1] * 0.75,
+          v.p[2] * 0.25 + baseCenter[2] * 0.75,
+        ] as Vec3,
+        n: v.n,
+      }));
+      for (let j = 0; j < ringSegs; j++) {
+        const jn = (j + 1) % ringSegs;
+        const a = capRing[j];
+        const b = rings[i + 1][j];
+        const d = rings[i + 1][jn];
+        const e = capRing[jn];
+        pushQuad(raw, a.p, b.p, d.p, e.p, a.n, b.n, d.n, e.n, col, rough);
+      }
+      pushRingQuadCap(raw, capRing, col, rough, false);
+    } else if (r0 && !r1) {
+      const tipCenter = rings[i + 1][0].p;
+      const capRing = rings[i].map((v) => ({
+        p: [
+          v.p[0] * 0.25 + tipCenter[0] * 0.75,
+          v.p[1] * 0.25 + tipCenter[1] * 0.75,
+          v.p[2] * 0.25 + tipCenter[2] * 0.75,
+        ] as Vec3,
+        n: v.n,
+      }));
+      for (let j = 0; j < ringSegs; j++) {
+        const jn = (j + 1) % ringSegs;
+        const a = rings[i][j];
+        const b = capRing[j];
+        const d = capRing[jn];
+        const e = rings[i][jn];
+        pushQuad(raw, a.p, b.p, d.p, e.p, a.n, b.n, d.n, e.n, col, rough);
+      }
+      pushRingQuadCap(raw, capRing, col, rough, true);
     }
   }
 }
@@ -1503,18 +1853,15 @@ function appendSurfaceBlushPatch(
     grid.push(ring);
   }
 
-  for (let r = 0; r < rings; r++) {
+  pushRingQuadCap(raw, grid[1], col, rough, false);
+  for (let r = 1; r < rings; r++) {
     for (let j = 0; j < segs; j++) {
       const jn = (j + 1) % segs;
       const a = grid[r][j];
       const b = grid[r + 1][j];
       const d = grid[r + 1][jn];
       const e = grid[r][jn];
-      if (r === 0) {
-        pushTri(raw, a.p, b.p, d.p, a.n, b.n, d.n, col, rough);
-      } else {
-        pushQuad(raw, a.p, b.p, d.p, e.p, a.n, b.n, d.n, e.n, col, rough);
-      }
+      pushQuad(raw, a.p, b.p, d.p, e.p, a.n, b.n, d.n, e.n, col, rough);
     }
   }
 }

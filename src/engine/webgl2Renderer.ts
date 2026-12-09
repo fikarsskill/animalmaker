@@ -291,10 +291,14 @@ layout(location = 2) in vec3 aColor;
 layout(location = 3) in vec4 aMeta; // uvT, acrossU, roughness, swayPhase
 layout(location = 4) in vec4 aBoneIdx;
 layout(location = 5) in vec4 aBoneWgt;
+layout(location = 6) in float aHang;
 
 uniform mat4 uViewProj;
 uniform float uTime;
 uniform float uSwayAmount;
+uniform vec4 uFurDyn;
+uniform vec2 uSleepFloor;
+uniform vec3 uBodyCenter;
 uniform mat4 uBones[${MAX_BONES}];
 
 out vec3 vWorldPos;
@@ -307,8 +311,11 @@ void main() {
   float uvT = aMeta.x;
   float t2 = uvT * uvT;
   float phase = aMeta.w;
-  wp.x += sin(uTime * 1.9 + phase) * t2 * uSwayAmount * 0.022;
-  wp.z += cos(uTime * 1.5 + phase * 1.27) * t2 * uSwayAmount * 0.018;
+  float effHang = mix(0.16, 1.0, aHang);
+  float dynW = t2 * effHang;
+
+  wp.x += sin(uTime * 2.1 + phase) * t2 * uSwayAmount * (0.022 + 0.018 * aHang);
+  wp.z += cos(uTime * 1.65 + phase * 1.27) * t2 * uSwayAmount * (0.018 + 0.014 * aHang);
 
   mat4 skinMat =
     uBones[int(aBoneIdx.x + 0.5)] * aBoneWgt.x +
@@ -316,9 +323,37 @@ void main() {
     uBones[int(aBoneIdx.z + 0.5)] * aBoneWgt.z +
     uBones[int(aBoneIdx.w + 0.5)] * aBoneWgt.w;
   wp = (skinMat * vec4(wp, 1.0)).xyz;
+  vec3 wn = normalize(mat3(skinMat) * aNormal);
+
+  vec3 bodyCenterWorld = (uBones[0] * vec4(uBodyCenter, 1.0)).xyz;
+  wp += (mat3(uBones[0]) * uFurDyn.xyz) * dynW;
+
+  vec2 radXZ = wp.xz - bodyCenterWorld.xz;
+  float radLen = length(radXZ);
+  if (radLen > 0.005) {
+    wp.xz += (radXZ / radLen) * (uFurDyn.w * dynW);
+  }
+
+  float floorContactY = uSleepFloor.x + 0.012;
+  float spreadWeight = uSleepFloor.y;
+  float contactZone = floorContactY + 0.115 * spreadWeight;
+  if (wp.y < contactZone && aHang > 0.25) {
+    float press = contactZone - wp.y;
+    float sideX = wp.x - bodyCenterWorld.x;
+    float offZ = wp.z - bodyCenterWorld.z;
+    float sideSign = abs(sideX) > 0.012 ? sign(sideX) : (sin(phase) >= 0.0 ? 1.0 : -1.0);
+    vec2 outXZ = normalize(vec2(sideSign * max(abs(sideX), 0.16), offZ * 0.38));
+    float spreadAmt = press * (1.25 + 0.45 * uvT) * mix(0.25, 1.0, aHang) * (0.35 + 0.65 * spreadWeight);
+    wp.xz += outXZ * spreadAmt;
+    float minFloor = floorContactY + 0.014 * (1.0 - uvT) + 0.005 * (0.5 + 0.5 * sin(phase));
+    if (wp.y < minFloor) {
+      wp.y = minFloor;
+    }
+    wn = normalize(mix(wn, vec3(outXZ.x * 0.4, 0.9, outXZ.y * 0.4), clamp(press * 4.5, 0.0, 0.72)));
+  }
 
   vWorldPos = wp;
-  vNormal = normalize(mat3(skinMat) * aNormal);
+  vNormal = wn;
   vColor = aColor;
   vMeta = aMeta;
   gl_Position = uViewProj * vec4(wp, 1.0);
@@ -399,10 +434,14 @@ layout(location = 1) in vec3 aNormal;
 layout(location = 3) in vec4 aMeta;
 layout(location = 4) in vec4 aBoneIdx;
 layout(location = 5) in vec4 aBoneWgt;
+layout(location = 6) in float aHang;
 
 uniform mat4 uViewProj;
 uniform float uTime;
 uniform float uSwayAmount;
+uniform vec4 uFurDyn;
+uniform vec2 uSleepFloor;
+uniform vec3 uBodyCenter;
 uniform mat4 uBones[${MAX_BONES}];
 
 void main() {
@@ -410,8 +449,11 @@ void main() {
   float uvT = aMeta.x;
   float t2 = uvT * uvT;
   float phase = aMeta.w;
-  wp.x += sin(uTime * 1.9 + phase) * t2 * uSwayAmount * 0.022;
-  wp.z += cos(uTime * 1.5 + phase * 1.27) * t2 * uSwayAmount * 0.018;
+  float effHang = mix(0.16, 1.0, aHang);
+  float dynW = t2 * effHang;
+
+  wp.x += sin(uTime * 2.1 + phase) * t2 * uSwayAmount * (0.022 + 0.018 * aHang);
+  wp.z += cos(uTime * 1.65 + phase * 1.27) * t2 * uSwayAmount * (0.018 + 0.014 * aHang);
 
   mat4 skinMat =
     uBones[int(aBoneIdx.x + 0.5)] * aBoneWgt.x +
@@ -419,8 +461,36 @@ void main() {
     uBones[int(aBoneIdx.z + 0.5)] * aBoneWgt.z +
     uBones[int(aBoneIdx.w + 0.5)] * aBoneWgt.w;
   vec3 wn = normalize(mat3(skinMat) * aNormal);
-  wp = (skinMat * vec4(wp, 1.0)).xyz + wn * 0.0018;
-  gl_Position = uViewProj * vec4(wp, 1.0);
+  wp = (skinMat * vec4(wp, 1.0)).xyz;
+
+  vec3 bodyCenterWorld = (uBones[0] * vec4(uBodyCenter, 1.0)).xyz;
+  wp += (mat3(uBones[0]) * uFurDyn.xyz) * dynW;
+
+  vec2 radXZ = wp.xz - bodyCenterWorld.xz;
+  float radLen = length(radXZ);
+  if (radLen > 0.005) {
+    wp.xz += (radXZ / radLen) * (uFurDyn.w * dynW);
+  }
+
+  float floorContactY = uSleepFloor.x + 0.012;
+  float spreadWeight = uSleepFloor.y;
+  float contactZone = floorContactY + 0.115 * spreadWeight;
+  if (wp.y < contactZone && aHang > 0.25) {
+    float press = contactZone - wp.y;
+    float sideX = wp.x - bodyCenterWorld.x;
+    float offZ = wp.z - bodyCenterWorld.z;
+    float sideSign = abs(sideX) > 0.012 ? sign(sideX) : (sin(phase) >= 0.0 ? 1.0 : -1.0);
+    vec2 outXZ = normalize(vec2(sideSign * max(abs(sideX), 0.16), offZ * 0.38));
+    float spreadAmt = press * (1.25 + 0.45 * uvT) * mix(0.25, 1.0, aHang) * (0.35 + 0.65 * spreadWeight);
+    wp.xz += outXZ * spreadAmt;
+    float minFloor = floorContactY + 0.014 * (1.0 - uvT) + 0.005 * (0.5 + 0.5 * sin(phase));
+    if (wp.y < minFloor) {
+      wp.y = minFloor;
+    }
+    wn = normalize(mix(wn, vec3(outXZ.x * 0.4, 0.9, outXZ.y * 0.4), clamp(press * 4.5, 0.0, 0.72)));
+  }
+
+  gl_Position = uViewProj * vec4(wp + wn * 0.0018, 1.0);
 }
 `;
 
@@ -455,6 +525,7 @@ interface FurBuffers {
   metaVbo: WebGLBuffer;
   boneIdxVbo: WebGLBuffer;
   boneWgtVbo: WebGLBuffer;
+  hangVbo: WebGLBuffer;
   ibo: WebGLBuffer;
   wireIbo: WebGLBuffer;
   indexCount: number;
@@ -664,6 +735,7 @@ export class WebGL2AnimalRenderer {
     const metaVbo = gl.createBuffer()!;
     const boneIdxVbo = gl.createBuffer()!;
     const boneWgtVbo = gl.createBuffer()!;
+    const hangVbo = gl.createBuffer()!;
     const ibo = gl.createBuffer()!;
     const wireIbo = gl.createBuffer()!;
 
@@ -695,6 +767,10 @@ export class WebGL2AnimalRenderer {
       gl.bindBuffer(gl.ARRAY_BUFFER, boneWgtVbo);
       gl.enableVertexAttribArray(5);
       gl.vertexAttribPointer(5, 4, gl.FLOAT, false, 0, 0);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, hangVbo);
+      gl.enableVertexAttribArray(6);
+      gl.vertexAttribPointer(6, 1, gl.FLOAT, false, 0, 0);
     };
 
     bindCommonAttributes(vao, true);
@@ -713,6 +789,7 @@ export class WebGL2AnimalRenderer {
       metaVbo,
       boneIdxVbo,
       boneWgtVbo,
+      hangVbo,
       ibo,
       wireIbo,
       indexCount: 0,
@@ -966,6 +1043,13 @@ export class WebGL2AnimalRenderer {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.furBuf.boneWgtVbo);
     gl.bufferData(gl.ARRAY_BUFFER, fur.boneWeights, gl.DYNAMIC_DRAW);
 
+    const hangData =
+      fur.hangWeights && fur.hangWeights.length === fur.vertexCount
+        ? fur.hangWeights
+        : new Float32Array(fur.vertexCount);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.furBuf.hangVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, hangData, gl.DYNAMIC_DRAW);
+
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.furBuf.ibo);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, fur.indices, gl.DYNAMIC_DRAW);
 
@@ -991,6 +1075,9 @@ export class WebGL2AnimalRenderer {
     mouthRound?: number;
     mouthChew?: number;
     mouthWavePhase?: number;
+    furDyn?: [number, number, number, number];
+    sleepFloorSpread?: number;
+    bodyCenter?: Vec3;
   }): { viewProj: Float32Array; invViewProj: Float32Array } {
     const gl = this.gl;
     const {
@@ -1010,6 +1097,9 @@ export class WebGL2AnimalRenderer {
     const mouthRound = params.mouthRound ?? 0;
     const mouthChew = params.mouthChew ?? 0;
     const mouthWavePhase = params.mouthWavePhase ?? 0;
+    const furDyn = params.furDyn ?? [0, 0, 0, 0];
+    const sleepFloorSpread = params.sleepFloorSpread ?? 0;
+    const bodyCenter = params.bodyCenter ?? [this.shadowCenter[0], -0.08, this.shadowCenter[1]];
 
     gl.viewport(0, 0, width, height);
     if (studioDark) {
@@ -1087,6 +1177,9 @@ export class WebGL2AnimalRenderer {
         gl.uniform3fv(gl.getUniformLocation(this.furProg, 'uCameraPos'), camPos);
         gl.uniform1f(gl.getUniformLocation(this.furProg, 'uTime'), params.timeSec ?? 0);
         gl.uniform1f(gl.getUniformLocation(this.furProg, 'uSwayAmount'), this.furSwayAmount);
+        gl.uniform4fv(gl.getUniformLocation(this.furProg, 'uFurDyn'), furDyn);
+        gl.uniform2f(gl.getUniformLocation(this.furProg, 'uSleepFloor'), this.floorY, sleepFloorSpread);
+        gl.uniform3fv(gl.getUniformLocation(this.furProg, 'uBodyCenter'), bodyCenter);
         gl.uniform1f(gl.getUniformLocation(this.furProg, 'uTipLightness'), this.furBuf.tipLightness);
         gl.bindVertexArray(this.furBuf.vao);
         gl.drawElements(
@@ -1122,6 +1215,9 @@ export class WebGL2AnimalRenderer {
         gl.uniformMatrix4fv(gl.getUniformLocation(this.furWireProg, 'uBones'), false, bones);
         gl.uniform1f(gl.getUniformLocation(this.furWireProg, 'uTime'), params.timeSec ?? 0);
         gl.uniform1f(gl.getUniformLocation(this.furWireProg, 'uSwayAmount'), this.furSwayAmount);
+        gl.uniform4fv(gl.getUniformLocation(this.furWireProg, 'uFurDyn'), furDyn);
+        gl.uniform2f(gl.getUniformLocation(this.furWireProg, 'uSleepFloor'), this.floorY, sleepFloorSpread);
+        gl.uniform3fv(gl.getUniformLocation(this.furWireProg, 'uBodyCenter'), bodyCenter);
         gl.uniform3fv(gl.getUniformLocation(this.furWireProg, 'uColor'), [0.35, 0.27, 0.22]);
         gl.bindVertexArray(this.furBuf.wireVao);
         gl.drawElements(

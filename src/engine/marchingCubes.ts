@@ -13,7 +13,7 @@ export interface QuadExportData {
   positions: Float32Array;
   normals: Float32Array;
   colors: Float32Array;
-  /** 4 indices per quad; 4th index is 0xFFFFFFFF for triangular pole caps */
+  /** 4 indices per quad; pure quad topology (no triangle caps) */
   faces: Uint32Array;
 }
 
@@ -37,6 +37,13 @@ export interface GeneratedMesh {
   wireMouthFlatDelta?: Float32Array;
   wireMouthChewVec?: Float32Array;
   quadExport?: QuadExportData;
+}
+
+export interface SdfMeshOptions {
+  /** Enable feature-aware Polychord Quad-Strip Decimation (~45% fewer tris, 100% quad) */
+  retopo?: boolean;
+  /** Target fraction of quads to remove via polychord collapse (0..0.65) */
+  retopoRatio?: number;
 }
 
 const CORNER_OFFSETS: [number, number, number][] = [
@@ -84,15 +91,735 @@ function computeBoundingBox(prims: CompiledSdfPrim[]): {
   };
 }
 
+function detectXSymmetry(
+  prims: CompiledSdfPrim[],
+  min: [number, number, number],
+  max: [number, number, number],
+  tol: number
+): boolean {
+  if (Math.abs(min[0] + max[0]) > tol * 2.5) return false;
+  for (const p of prims) {
+    if (Math.abs(p.worldPos[0]) < 1e-4) continue;
+    const d0 = evaluateSdfDistance(prims, p.worldPos[0], p.worldPos[1], p.worldPos[2]);
+    const d1 = evaluateSdfDistance(prims, -p.worldPos[0], p.worldPos[1], p.worldPos[2]);
+    if (Math.abs(d0 - d1) > tol) return false;
+  }
+  const cy = (min[1] + max[1]) * 0.5;
+  const cz = (min[2] + max[2]) * 0.5;
+  const sx = Math.max(0.2, (max[0] - min[0]) * 0.35);
+  const sy = Math.max(0.2, (max[1] - min[1]) * 0.3);
+  const sz = Math.max(0.2, (max[2] - min[2]) * 0.3);
+  const probes: [number, number, number][] = [
+    [sx * 0.5, cy, cz],
+    [sx * 0.8, cy + sy * 0.4, cz - sz * 0.4],
+    [sx * 0.4, cy - sy * 0.5, cz + sz * 0.5],
+    [sx * 0.7, cy + sy * 0.2, cz + sz * 0.6],
+  ];
+  for (const [x, y, z] of probes) {
+    const d0 = evaluateSdfDistance(prims, x, y, z);
+    const d1 = evaluateSdfDistance(prims, -x, y, z);
+    if (Math.abs(d0 - d1) > tol) return false;
+  }
+  return true;
+}
+
+function edgeKey(u: number, v: number): string {
+  return u < v ? `${u}_${v}` : `${v}_${u}`;
+}
+
 /**
- * Dual Surface Nets Quad-Topology SDF Surface Extractor:
- * - Produces clean all-quad organic loops (~3.5x fewer tris than Marching Tetrahedra)
- * - Relaxes quad edge flow tangentially, then Newton-snaps vertices to exact d = 0
- * - Outputs clean quad-only wireframe edges & true quad faces for OBJ export
+ * Collapses valence-3 diamond quads (doublets) where two opposite vertices have valence 3
+ * and the other two have valence >= 4 (at least one >= 5), turning irregular stars into
+ * regular valence-4 quads while preserving 100% quad topology.
+ */
+function collapseValence3Diamonds(
+  pos: number[],
+  quads: number[],
+  isXSymmetric: boolean
+): void {
+  const numQuads = quads.length / 4;
+  if (numQuads === 0) return;
+
+  const numVerts = pos.length / 3;
+  const alive = new Uint8Array(numQuads).fill(1);
+
+  for (let pass = 0; pass < 3; pass++) {
+    const vertQuads: number[][] = Array.from({ length: numVerts }, () => []);
+    const vertNbs: Set<number>[] = Array.from({ length: numVerts }, () => new Set<number>());
+
+    for (let q = 0; q < numQuads; q++) {
+      if (!alive[q]) continue;
+      const o = q * 4;
+      const a = quads[o], b = quads[o + 1], c = quads[o + 2], d = quads[o + 3];
+      if (a === b || b === c || c === d || d === a || a === c || b === d) {
+        alive[q] = 0;
+        continue;
+      }
+      vertQuads[a].push(q);
+      vertQuads[b].push(q);
+      vertQuads[c].push(q);
+      vertQuads[d].push(q);
+      vertNbs[a].add(b); vertNbs[a].add(d);
+      vertNbs[b].add(a); vertNbs[b].add(c);
+      vertNbs[c].add(b); vertNbs[c].add(d);
+      vertNbs[d].add(c); vertNbs[d].add(a);
+    }
+
+    const touchedVerts = new Uint8Array(numVerts);
+    let collapsedAny = false;
+
+    const tryCollapsePair = (q: number, keep: number, drop: number, o1: number, o2: number): boolean => {
+      if (!alive[q]) return false;
+      if (touchedVerts[keep] || touchedVerts[drop] || touchedVerts[o1] || touchedVerts[o2]) {
+        return false;
+      }
+      if (vertNbs[keep].size !== 3 || vertNbs[drop].size !== 3) return false;
+      if (vertNbs[o1].size < 4 || vertNbs[o2].size < 4) return false;
+      if (vertNbs[o1].size + vertNbs[o2].size < 9) return false;
+
+      // Ensure keep & drop share ONLY {o1, o2} as neighbors (prevents 2-gons / duplicate edges)
+      let commonCount = 0;
+      for (const nb of vertNbs[keep]) {
+        if (vertNbs[drop].has(nb)) commonCount++;
+      }
+      if (commonCount !== 2) return false;
+
+      // Ensure no other alive quad contains both keep & drop
+      for (const nq of vertQuads[drop]) {
+        if (nq === q || !alive[nq]) continue;
+        const no = nq * 4;
+        for (let k = 0; k < 4; k++) {
+          if (quads[no + k] === keep) return false;
+        }
+      }
+
+      // Mark touched 1-ring to avoid conflicting edits in same pass
+      for (const nq of vertQuads[keep]) {
+        if (!alive[nq]) continue;
+        for (let k = 0; k < 4; k++) touchedVerts[quads[nq * 4 + k]] = 1;
+      }
+      for (const nq of vertQuads[drop]) {
+        if (!alive[nq]) continue;
+        for (let k = 0; k < 4; k++) touchedVerts[quads[nq * 4 + k]] = 1;
+      }
+
+      // Collapse drop into keep at midpoint
+      pos[keep * 3] = (pos[keep * 3] + pos[drop * 3]) * 0.5;
+      pos[keep * 3 + 1] = (pos[keep * 3 + 1] + pos[drop * 3 + 1]) * 0.5;
+      pos[keep * 3 + 2] = (pos[keep * 3 + 2] + pos[drop * 3 + 2]) * 0.5;
+      if (isXSymmetric && Math.abs(pos[keep * 3]) < 1e-4) {
+        pos[keep * 3] = 0;
+      }
+
+      alive[q] = 0;
+      for (const nq of vertQuads[drop]) {
+        if (!alive[nq]) continue;
+        const no = nq * 4;
+        for (let k = 0; k < 4; k++) {
+          if (quads[no + k] === drop) quads[no + k] = keep;
+        }
+      }
+      collapsedAny = true;
+      return true;
+    };
+
+    for (let q = 0; q < numQuads; q++) {
+      if (!alive[q]) continue;
+      const o = q * 4;
+      const a = quads[o], b = quads[o + 1], c = quads[o + 2], d = quads[o + 3];
+      if (!tryCollapsePair(q, a, c, b, d)) {
+        tryCollapsePair(q, b, d, a, c);
+      }
+    }
+
+    if (!collapsedAny) break;
+  }
+
+  let write = 0;
+  for (let q = 0; q < numQuads; q++) {
+    if (!alive[q]) continue;
+    quads[write++] = quads[q * 4];
+    quads[write++] = quads[q * 4 + 1];
+    quads[write++] = quads[q * 4 + 2];
+    quads[write++] = quads[q * 4 + 3];
+  }
+  quads.length = write;
+}
+
+interface PolychordCandidate {
+  quads: number[];
+  edges: [number, number][];
+  cost: number;
+  centroid: [number, number, number];
+}
+
+/**
+ * Feature-aware Polychord (Quad-Strip) Decimation:
+ * Traces closed quad strips across flat/low-curvature regions and collapses them into clean edges,
+ * reducing triangle & quad count while preserving 100% pure-quad topology, limbs, and symmetry.
+ */
+function decimatePolychords(
+  pos: number[],
+  quads: number[],
+  prims: CompiledSdfPrim[],
+  voxelSize: number,
+  targetRemoveFraction: number,
+  isXSymmetric: boolean
+): void {
+  const initialQuadCount = quads.length / 4;
+  if (initialQuadCount < 48 || targetRemoveFraction <= 0) return;
+
+  const targetFinalQuads = Math.max(
+    32,
+    Math.round(initialQuadCount * (1 - Math.min(0.65, targetRemoveFraction)))
+  );
+  const numVerts = pos.length / 3;
+  const gradEps = voxelSize * 0.35;
+
+  for (let round = 0; round < 4; round++) {
+    const numQuads = quads.length / 4;
+    if (numQuads <= targetFinalQuads) break;
+
+    // Precompute SDF normals for active vertices
+    const vActive = new Uint8Array(numVerts);
+    const vQuadCount = new Int32Array(numVerts);
+    const vertQuads: number[][] = Array.from({ length: numVerts }, () => []);
+    for (let q = 0; q < numQuads; q++) {
+      const o = q * 4;
+      for (let k = 0; k < 4; k++) {
+        const vi = quads[o + k];
+        vActive[vi] = 1;
+        vQuadCount[vi]++;
+        vertQuads[vi].push(q);
+      }
+    }
+
+    const vNorms = new Float32Array(numVerts * 3);
+    for (let v = 0; v < numVerts; v++) {
+      if (!vActive[v]) continue;
+      const [nx, ny, nz] = evaluateSdfNormal(
+        prims,
+        pos[v * 3],
+        pos[v * 3 + 1],
+        pos[v * 3 + 2],
+        gradEps
+      );
+      vNorms[v * 3] = nx;
+      vNorms[v * 3 + 1] = ny;
+      vNorms[v * 3 + 2] = nz;
+    }
+
+    // Build edge -> incident (quad, side) list
+    const edgeMap = new Map<string, { q: number; s: number }[]>();
+    for (let q = 0; q < numQuads; q++) {
+      const o = q * 4;
+      for (let s = 0; s < 4; s++) {
+        const u = quads[o + s];
+        const v = quads[o + ((s + 1) & 3)];
+        const key = edgeKey(u, v);
+        let list = edgeMap.get(key);
+        if (!list) {
+          list = [];
+          edgeMap.set(key, list);
+        }
+        list.push({ q, s });
+      }
+    }
+
+    const visitedStrip = new Uint8Array(numQuads * 2);
+    const candidates: PolychordCandidate[] = [];
+
+    for (let q0 = 0; q0 < numQuads; q0++) {
+      for (let axis = 0; axis < 2; axis++) {
+        if (visitedStrip[q0 * 2 + axis]) continue;
+
+        const stripQuads: number[] = [];
+        const stripEdges: [number, number][] = [];
+        const stripQuadSet = new Set<number>();
+        let curQ = q0;
+        let enterSide = axis;
+        let validClosed = true;
+
+        while (true) {
+          const stripKey = curQ * 2 + (enterSide & 1);
+          if (visitedStrip[stripKey]) {
+            if (curQ === q0 && (enterSide & 1) === axis && stripQuads.length > 0) {
+              break;
+            }
+            validClosed = false;
+            break;
+          }
+          if (stripQuadSet.has(curQ)) {
+            // Self-crossing polychord: abort
+            validClosed = false;
+            break;
+          }
+          visitedStrip[stripKey] = 1;
+          stripQuads.push(curQ);
+          stripQuadSet.add(curQ);
+
+          const exitSide = (enterSide + 2) & 3;
+          const o = curQ * 4;
+          const u = quads[o + enterSide];
+          const v = quads[o + ((enterSide + 1) & 3)];
+          stripEdges.push([u, v]);
+
+          const eu = quads[o + exitSide];
+          const ev = quads[o + ((exitSide + 1) & 3)];
+          const inc = edgeMap.get(edgeKey(eu, ev));
+          if (!inc || inc.length !== 2) {
+            validClosed = false;
+            break;
+          }
+          const next = inc[0].q === curQ ? inc[1] : inc[0];
+          curQ = next.q;
+          enterSide = next.s;
+
+          if (stripQuads.length > numQuads) {
+            validClosed = false;
+            break;
+          }
+        }
+
+        if (!validClosed || stripQuads.length < 4) continue;
+
+        // Validate topological soundness via local Union-Find over stripEdges
+        const uf = new Map<number, number>();
+        const find = (x: number): number => {
+          let r = x;
+          while (uf.has(r) && uf.get(r) !== r) {
+            r = uf.get(r)!;
+          }
+          let curr = x;
+          while (curr !== r) {
+            const nxt = uf.get(curr) ?? curr;
+            uf.set(curr, r);
+            curr = nxt;
+          }
+          return r;
+        };
+        for (const [u, v] of stripEdges) {
+          const ru = find(u);
+          const rv = find(v);
+          if (ru !== rv) {
+            uf.set(rv, ru);
+          }
+        }
+
+        // Check all quads touching strip vertices to ensure no surviving quad degenerates
+        // and no merged vertex drops below valence 3
+        const touchedSurviving = new Set<number>();
+        const repQuadCount = new Map<number, number>();
+        for (const [u, v] of stripEdges) {
+          for (const w of [u, v]) {
+            for (const nq of vertQuads[w]) {
+              if (!stripQuadSet.has(nq)) touchedSurviving.add(nq);
+            }
+          }
+        }
+
+        let topoOk = true;
+        const survivingQuadSigs = new Set<string>();
+        for (const sq of touchedSurviving) {
+          const so = sq * 4;
+          const mapped = [
+            find(quads[so]),
+            find(quads[so + 1]),
+            find(quads[so + 2]),
+            find(quads[so + 3]),
+          ];
+          if (
+            mapped[0] === mapped[1] ||
+            mapped[1] === mapped[2] ||
+            mapped[2] === mapped[3] ||
+            mapped[3] === mapped[0] ||
+            mapped[0] === mapped[2] ||
+            mapped[1] === mapped[3]
+          ) {
+            topoOk = false;
+            break;
+          }
+          const sortedSig = [...mapped].sort((a, b) => a - b).join('_');
+          if (survivingQuadSigs.has(sortedSig)) {
+            topoOk = false;
+            break;
+          }
+          survivingQuadSigs.add(sortedSig);
+          for (const mv of mapped) {
+            repQuadCount.set(mv, (repQuadCount.get(mv) ?? 0) + 1);
+          }
+        }
+        if (!topoOk) continue;
+
+        // Every merged representative on the strip must still have >= 3 surviving incident quads
+        const stripReps = new Set<number>();
+        for (const [u, v] of stripEdges) {
+          stripReps.add(find(u));
+          stripReps.add(find(v));
+        }
+        for (const rep of stripReps) {
+          if ((repQuadCount.get(rep) ?? 0) < 3) {
+            topoOk = false;
+            break;
+          }
+        }
+        if (!topoOk) continue;
+
+        // Evaluate geometric flatness & feature preservation cost
+        let totalCost = 0;
+        let maxNormDiff = 0;
+        let maxSdfErr = 0;
+        let cx = 0, cy = 0, cz = 0;
+
+        for (const [u, v] of stripEdges) {
+          const uo = u * 3;
+          const vo = v * 3;
+          const mx = (pos[uo] + pos[vo]) * 0.5;
+          const my = (pos[uo + 1] + pos[vo + 1]) * 0.5;
+          const mz = (pos[uo + 2] + pos[vo + 2]) * 0.5;
+          cx += mx; cy += my; cz += mz;
+
+          const dotN =
+            vNorms[uo] * vNorms[vo] +
+            vNorms[uo + 1] * vNorms[vo + 1] +
+            vNorms[uo + 2] * vNorms[vo + 2];
+          const normDiff = Math.max(0, 1 - dotN);
+          if (normDiff > maxNormDiff) maxNormDiff = normDiff;
+
+          const edgeLen = Math.hypot(
+            pos[uo] - pos[vo],
+            pos[uo + 1] - pos[vo + 1],
+            pos[uo + 2] - pos[vo + 2]
+          );
+          const sdfErr = Math.abs(evaluateSdfDistance(prims, mx, my, mz));
+          if (sdfErr > maxSdfErr) maxSdfErr = sdfErr;
+
+          totalCost +=
+            normDiff * 2.6 +
+            (sdfErr / voxelSize) * 1.9 +
+            (edgeLen / voxelSize) * 0.14;
+        }
+
+        // Guard high-curvature corners, thin ear tips, and radial leg cross-sections
+        if (maxNormDiff > 0.62 || maxSdfErr > voxelSize * 0.62) continue;
+
+        const avgCost =
+          totalCost / stripEdges.length +
+          (stripEdges.length <= 6 && maxNormDiff > 0.25 ? 0.5 : 0);
+
+        candidates.push({
+          quads: stripQuads,
+          edges: stripEdges,
+          cost: avgCost,
+          centroid: [
+            cx / stripEdges.length,
+            cy / stripEdges.length,
+            cz / stripEdges.length,
+          ],
+        });
+      }
+    }
+
+    if (candidates.length === 0) break;
+    candidates.sort((a, b) => a.cost - b.cost);
+
+    const aliveQuad = new Uint8Array(numQuads).fill(1);
+    const blockedVert = new Uint8Array(numVerts);
+    const globalUf = new Int32Array(numVerts);
+    for (let i = 0; i < numVerts; i++) globalUf[i] = i;
+
+    const findGlobal = (x: number): number => {
+      let r = x;
+      while (globalUf[r] !== r) r = globalUf[r];
+      let c = x;
+      while (c !== r) {
+        const nxt = globalUf[c];
+        globalUf[c] = r;
+        c = nxt;
+      }
+      return r;
+    };
+
+    const canReserve = (cand: PolychordCandidate): boolean => {
+      for (const q of cand.quads) {
+        if (!aliveQuad[q]) return false;
+      }
+      for (const [u, v] of cand.edges) {
+        if (blockedVert[u] || blockedVert[v]) return false;
+      }
+      return true;
+    };
+
+    const applyCandidate = (cand: PolychordCandidate) => {
+      for (const q of cand.quads) {
+        aliveQuad[q] = 0;
+      }
+      for (const [u, v] of cand.edges) {
+        for (const w of [u, v]) {
+          for (const nq of vertQuads[w]) {
+            const no = nq * 4;
+            for (let k = 0; k < 4; k++) blockedVert[quads[no + k]] = 1;
+          }
+        }
+        const ru = findGlobal(u);
+        const rv = findGlobal(v);
+        if (ru !== rv) {
+          globalUf[rv] = ru;
+        }
+      }
+    };
+
+    const usedCand = new Uint8Array(candidates.length);
+    let removedThisRound = 0;
+    const maxRemoveThisRound = Math.max(
+      4,
+      Math.min(numQuads - targetFinalQuads, Math.ceil(numQuads * 0.25))
+    );
+
+    for (let i = 0; i < candidates.length; i++) {
+      if (removedThisRound >= maxRemoveThisRound) break;
+      if (usedCand[i]) continue;
+      const cand = candidates[i];
+      if (!canReserve(cand)) continue;
+
+      if (isXSymmetric && Math.abs(cand.centroid[0]) > voxelSize * 0.45) {
+        // Pair off-center strips with their X-mirror counterpart to preserve left/right symmetry
+        let mirrorIdx = -1;
+        let bestDist = voxelSize * 0.65;
+        for (let j = i + 1; j < candidates.length; j++) {
+          if (usedCand[j]) continue;
+          const other = candidates[j];
+          if (other.quads.length !== cand.quads.length) continue;
+          const d = Math.hypot(
+            cand.centroid[0] + other.centroid[0],
+            cand.centroid[1] - other.centroid[1],
+            cand.centroid[2] - other.centroid[2]
+          );
+          if (d < bestDist) {
+            bestDist = d;
+            mirrorIdx = j;
+          }
+        }
+        if (mirrorIdx === -1 || !canReserve(candidates[mirrorIdx])) continue;
+
+        usedCand[i] = 1;
+        usedCand[mirrorIdx] = 1;
+        applyCandidate(cand);
+        applyCandidate(candidates[mirrorIdx]);
+        removedThisRound += cand.quads.length + candidates[mirrorIdx].quads.length;
+      } else {
+        usedCand[i] = 1;
+        applyCandidate(cand);
+        removedThisRound += cand.quads.length;
+      }
+    }
+
+    if (removedThisRound === 0) break;
+
+    // Average positions of merged vertex groups
+    const sumX = new Float64Array(numVerts);
+    const sumY = new Float64Array(numVerts);
+    const sumZ = new Float64Array(numVerts);
+    const cntG = new Int32Array(numVerts);
+    for (let v = 0; v < numVerts; v++) {
+      if (!vActive[v]) continue;
+      const r = findGlobal(v);
+      sumX[r] += pos[v * 3];
+      sumY[r] += pos[v * 3 + 1];
+      sumZ[r] += pos[v * 3 + 2];
+      cntG[r]++;
+    }
+    for (let v = 0; v < numVerts; v++) {
+      if (cntG[v] > 1) {
+        const inv = 1 / cntG[v];
+        pos[v * 3] = sumX[v] * inv;
+        pos[v * 3 + 1] = sumY[v] * inv;
+        pos[v * 3 + 2] = sumZ[v] * inv;
+      }
+    }
+
+    // Rebuild surviving quads with remapped vertices
+    let write = 0;
+    for (let q = 0; q < numQuads; q++) {
+      if (!aliveQuad[q]) continue;
+      const o = q * 4;
+      quads[write++] = findGlobal(quads[o]);
+      quads[write++] = findGlobal(quads[o + 1]);
+      quads[write++] = findGlobal(quads[o + 2]);
+      quads[write++] = findGlobal(quads[o + 3]);
+    }
+    quads.length = write;
+
+    // Quick 3-pass tangential relaxation + SDF snap so next polychord round sees smooth geometry
+    relaxQuadMeshInPlace(pos, quads, prims, voxelSize, 3, isXSymmetric);
+  }
+}
+
+/**
+ * Tangential valence-aware Laplacian relaxation with Newton d=0 SDF projection
+ * and optional X-symmetry enforcement.
+ */
+function relaxQuadMeshInPlace(
+  pos: number[],
+  quads: number[],
+  prims: CompiledSdfPrim[],
+  voxelSize: number,
+  passes: number,
+  isXSymmetric: boolean
+): void {
+  const numVerts = pos.length / 3;
+  if (numVerts === 0 || quads.length === 0) return;
+
+  const neighbors: number[][] = Array.from({ length: numVerts }, () => []);
+  const addLink = (u: number, v: number) => {
+    if (u === v) return;
+    if (!neighbors[u].includes(v)) neighbors[u].push(v);
+    if (!neighbors[v].includes(u)) neighbors[v].push(u);
+  };
+  for (let q = 0; q < quads.length; q += 4) {
+    const a = quads[q], b = quads[q + 1], c = quads[q + 2], d = quads[q + 3];
+    addLink(a, b);
+    addLink(b, c);
+    addLink(c, d);
+    addLink(d, a);
+  }
+
+  const relaxWeight = new Float32Array(numVerts);
+  for (let v = 0; v < numVerts; v++) {
+    const deg = neighbors[v].length;
+    if (deg === 0) continue;
+    if (deg !== 4) {
+      relaxWeight[v] = 0.66;
+    } else {
+      let hasPoleNb = false;
+      const nb = neighbors[v];
+      for (let k = 0; k < nb.length; k++) {
+        if (neighbors[nb[k]].length !== 4) {
+          hasPoleNb = true;
+          break;
+        }
+      }
+      relaxWeight[v] = hasPoleNb ? 0.56 : 0.44;
+    }
+  }
+
+  let curPos = new Float32Array(pos);
+  let nextPos = new Float32Array(pos.length);
+  const surfNorm = new Float32Array(numVerts * 3);
+  const maxNewtonStep = voxelSize * 0.55;
+  const centerTol = voxelSize * 0.08;
+
+  const updateSurfNormalsFromQuads = (pts: Float32Array) => {
+    surfNorm.fill(0);
+    for (let q = 0; q < quads.length; q += 4) {
+      const i0 = quads[q] * 3;
+      const i1 = quads[q + 1] * 3;
+      const i2 = quads[q + 2] * 3;
+      const i3 = quads[q + 3] * 3;
+      const acx = pts[i2] - pts[i0], acy = pts[i2 + 1] - pts[i0 + 1], acz = pts[i2 + 2] - pts[i0 + 2];
+      const bdx = pts[i3] - pts[i1], bdy = pts[i3 + 1] - pts[i1 + 1], bdz = pts[i3 + 2] - pts[i1 + 2];
+      const qnx = acy * bdz - acz * bdy;
+      const qny = acz * bdx - acx * bdz;
+      const qnz = acx * bdy - acy * bdx;
+      surfNorm[i0] += qnx; surfNorm[i0 + 1] += qny; surfNorm[i0 + 2] += qnz;
+      surfNorm[i1] += qnx; surfNorm[i1 + 1] += qny; surfNorm[i1 + 2] += qnz;
+      surfNorm[i2] += qnx; surfNorm[i2 + 1] += qny; surfNorm[i2 + 2] += qnz;
+      surfNorm[i3] += qnx; surfNorm[i3 + 1] += qny; surfNorm[i3 + 2] += qnz;
+    }
+    for (let v = 0; v < numVerts; v++) {
+      const o = v * 3;
+      const len = Math.hypot(surfNorm[o], surfNorm[o + 1], surfNorm[o + 2]);
+      if (len > 1e-6) {
+        const inv = 1 / len;
+        surfNorm[o] *= inv;
+        surfNorm[o + 1] *= inv;
+        surfNorm[o + 2] *= inv;
+      } else {
+        surfNorm[o + 1] = 1;
+      }
+    }
+  };
+
+  for (let pass = 0; pass < passes; pass++) {
+    updateSurfNormalsFromQuads(curPos);
+
+    for (let v = 0; v < numVerts; v++) {
+      const nb = neighbors[v];
+      const vo = v * 3;
+      if (nb.length === 0) {
+        nextPos[vo] = curPos[vo];
+        nextPos[vo + 1] = curPos[vo + 1];
+        nextPos[vo + 2] = curPos[vo + 2];
+        continue;
+      }
+      let ax = 0, ay = 0, az = 0;
+      for (let k = 0; k < nb.length; k++) {
+        const nk = nb[k] * 3;
+        ax += curPos[nk];
+        ay += curPos[nk + 1];
+        az += curPos[nk + 2];
+      }
+      const inv = 1 / nb.length;
+      const w = relaxWeight[v];
+      let dx = (ax * inv - curPos[vo]) * w;
+      let dy = (ay * inv - curPos[vo + 1]) * w;
+      let dz = (az * inv - curPos[vo + 2]) * w;
+
+      const nxS = surfNorm[vo];
+      const nyS = surfNorm[vo + 1];
+      const nzS = surfNorm[vo + 2];
+      const nDot = dx * nxS + dy * nyS + dz * nzS;
+      dx -= nxS * nDot;
+      dy -= nyS * nDot;
+      dz -= nzS * nDot;
+
+      let px = curPos[vo] + dx;
+      let py = curPos[vo + 1] + dy;
+      let pz = curPos[vo + 2] + dz;
+
+      if (isXSymmetric && Math.abs(curPos[vo]) < centerTol) {
+        px = 0;
+      }
+
+      if (pass < passes - 1) {
+        const dist = evaluateSdfDistance(prims, px, py, pz);
+        if (Math.abs(dist) > 1e-4) {
+          const step = Math.max(-maxNewtonStep, Math.min(maxNewtonStep, dist));
+          px -= nxS * step;
+          py -= nyS * step;
+          pz -= nzS * step;
+          if (isXSymmetric && Math.abs(curPos[vo]) < centerTol) {
+            px = 0;
+          }
+        }
+      }
+
+      nextPos[vo] = px;
+      nextPos[vo + 1] = py;
+      nextPos[vo + 2] = pz;
+    }
+
+    const tmp = curPos;
+    curPos = nextPos;
+    nextPos = tmp;
+  }
+
+  for (let i = 0; i < curPos.length; i++) {
+    pos[i] = curPos[i];
+  }
+}
+
+/**
+ * Dual Surface Nets + Retopo Quad-Topology SDF Surface Extractor:
+ * - Aligns grid around X=0 when symmetric so left/right edge loops match
+ * - Collapses valence-3 diamond doublets for cleaner regular-valence edge flow
+ * - Optional Polychord Quad-Strip Decimation reduces tris by ~45% while staying 100% quad
+ * - Relaxes quad flow tangentially and Newton-snaps vertices to exact d = 0
  */
 export function extractSdfSurfaceMesh(
   prims: CompiledSdfPrim[],
-  resolution = 40
+  resolution = 40,
+  options: SdfMeshOptions = {}
 ): GeneratedMesh {
   if (prims.length === 0) {
     return {
@@ -111,12 +838,24 @@ export function extractSdfSurfaceMesh(
   const spanY = Math.max(0.2, max[1] - min[1]);
   const spanZ = Math.max(0.2, max[2] - min[2]);
 
-  // Uniform cubic voxels produce near-square quads across the entire character
   const voxelSize = Math.max(spanX, spanY, spanZ) / Math.max(16, resolution);
-  const nx = Math.max(8, Math.ceil(spanX / voxelSize) + 2);
+  const isXSymmetric = detectXSymmetry(prims, min, max, voxelSize * 0.08);
+
+  let nx: number;
+  let originX: number;
+  if (isXSymmetric) {
+    // Odd nx with center voxel column straddling x = 0 produces an exact X=0 centerline edge loop
+    const halfAbsX = Math.max(Math.abs(min[0]), Math.abs(max[0]));
+    const halfNx = Math.max(4, Math.ceil(halfAbsX / voxelSize) + 1);
+    nx = halfNx * 2 + 1;
+    originX = -(halfNx + 0.5) * voxelSize;
+  } else {
+    nx = Math.max(8, Math.ceil(spanX / voxelSize) + 2);
+    originX = min[0] - voxelSize;
+  }
+
   const ny = Math.max(8, Math.ceil(spanY / voxelSize) + 2);
   const nz = Math.max(8, Math.ceil(spanZ / voxelSize) + 2);
-  const originX = min[0] - voxelSize;
   const originY = min[1] - voxelSize;
   const originZ = min[2] - voxelSize;
   const voxelDiag = voxelSize * Math.sqrt(3);
@@ -176,7 +915,6 @@ export function extractSdfSurfaceMesh(
               }
               if (mask === 0 || mask === 255) continue;
 
-              // Average all sign-changing edge crossings inside this voxel
               let sumX = 0;
               let sumY = 0;
               let sumZ = 0;
@@ -201,8 +939,12 @@ export function extractSdfSurfaceMesh(
 
               const vi = vertPos.length / 3;
               cellVert[cellIdx(x, y, z)] = vi;
+              let vx = originX + (sumX / count) * voxelSize;
+              if (isXSymmetric && x === (nx - 1) >> 1) {
+                vx = 0;
+              }
               vertPos.push(
-                originX + (sumX / count) * voxelSize,
+                vx,
                 originY + (sumY / count) * voxelSize,
                 originZ + (sumZ / count) * voxelSize
               );
@@ -213,8 +955,7 @@ export function extractSdfSurfaceMesh(
     }
   }
 
-  const numVerts = vertPos.length / 3;
-  if (numVerts === 0) {
+  if (vertPos.length === 0) {
     return {
       positions: new Float32Array(0),
       normals: new Float32Array(0),
@@ -228,12 +969,11 @@ export function extractSdfSurfaceMesh(
 
   // Step 2: Emit dual quads for every sign-changing interior grid edge
   const quads: number[] = [];
-  const pushQuad = (a: number, b: number, c: number, d: number) => {
+  const pushDualQuad = (a: number, b: number, c: number, d: number) => {
     if (a < 0 || b < 0 || c < 0 || d < 0) return;
     quads.push(a, b, c, d);
   };
 
-  // Edges along X
   for (let z = 1; z < nz; z++) {
     for (let y = 1; y < ny; y++) {
       for (let x = 0; x < nx; x++) {
@@ -247,13 +987,12 @@ export function extractSdfSurfaceMesh(
         const c1 = cellVert[cellIdx(x, y, z - 1)];
         const c2 = cellVert[cellIdx(x, y, z)];
         const c3 = cellVert[cellIdx(x, y - 1, z)];
-        if (s0) pushQuad(c0, c1, c2, c3);
-        else pushQuad(c0, c3, c2, c1);
+        if (s0) pushDualQuad(c0, c1, c2, c3);
+        else pushDualQuad(c0, c3, c2, c1);
       }
     }
   }
 
-  // Edges along Y
   for (let z = 1; z < nz; z++) {
     for (let y = 0; y < ny; y++) {
       for (let x = 1; x < nx; x++) {
@@ -267,13 +1006,12 @@ export function extractSdfSurfaceMesh(
         const c1 = cellVert[cellIdx(x - 1, y, z)];
         const c2 = cellVert[cellIdx(x, y, z)];
         const c3 = cellVert[cellIdx(x, y, z - 1)];
-        if (s0) pushQuad(c0, c1, c2, c3);
-        else pushQuad(c0, c3, c2, c1);
+        if (s0) pushDualQuad(c0, c1, c2, c3);
+        else pushDualQuad(c0, c3, c2, c1);
       }
     }
   }
 
-  // Edges along Z
   for (let z = 0; z < nz; z++) {
     for (let y = 1; y < ny; y++) {
       for (let x = 1; x < nx; x++) {
@@ -287,140 +1025,55 @@ export function extractSdfSurfaceMesh(
         const c1 = cellVert[cellIdx(x, y - 1, z)];
         const c2 = cellVert[cellIdx(x, y, z)];
         const c3 = cellVert[cellIdx(x - 1, y, z)];
-        if (s0) pushQuad(c0, c1, c2, c3);
-        else pushQuad(c0, c3, c2, c1);
+        if (s0) pushDualQuad(c0, c1, c2, c3);
+        else pushDualQuad(c0, c3, c2, c1);
       }
     }
   }
 
-  // Step 3: Tangential valence-aware relaxation (10 passes) with SDF surface projection
-  const neighbors: number[][] = Array.from({ length: numVerts }, () => []);
-  const addLink = (u: number, v: number) => {
-    if (!neighbors[u].includes(v)) neighbors[u].push(v);
-    if (!neighbors[v].includes(u)) neighbors[v].push(u);
-  };
-  for (let q = 0; q < quads.length; q += 4) {
-    const a = quads[q], b = quads[q + 1], c = quads[q + 2], d = quads[q + 3];
-    addLink(a, b);
-    addLink(b, c);
-    addLink(c, d);
-    addLink(d, a);
+  // Step 3A: Valence-3 diamond collapse to eliminate staircase poles
+  collapseValence3Diamonds(vertPos, quads, isXSymmetric);
+
+  // Step 3B: Initial tangential relaxation before polychord analysis
+  relaxQuadMeshInPlace(vertPos, quads, prims, voxelSize, 6, isXSymmetric);
+
+  // Step 3C: Feature-aware Polychord Quad-Strip Decimation (when retopo is enabled)
+  if (options.retopo) {
+    decimatePolychords(
+      vertPos,
+      quads,
+      prims,
+      voxelSize,
+      options.retopoRatio ?? 0.45,
+      isXSymmetric
+    );
+    // Clean up any new valence-3 diamonds formed at polychord junctions
+    collapseValence3Diamonds(vertPos, quads, isXSymmetric);
   }
 
-  // Weight relaxation slightly higher on irregular valence stars (3, 5, 6...) and their immediate ring
-  const relaxWeight = new Float32Array(numVerts);
-  for (let v = 0; v < numVerts; v++) {
-    const deg = neighbors[v].length;
-    if (deg === 0) continue;
-    if (deg !== 4) {
-      relaxWeight[v] = 0.64;
-    } else {
-      let hasPoleNb = false;
-      const nb = neighbors[v];
-      for (let k = 0; k < nb.length; k++) {
-        if (neighbors[nb[k]].length !== 4) {
-          hasPoleNb = true;
-          break;
-        }
-      }
-      relaxWeight[v] = hasPoleNb ? 0.54 : 0.42;
+  // Step 3D: Final tangential edge-flow relaxation (12 passes) with SDF snap
+  relaxQuadMeshInPlace(vertPos, quads, prims, voxelSize, 12, isXSymmetric);
+
+  // Compact active vertices & remap quads
+  const oldToNew = new Int32Array(vertPos.length / 3).fill(-1);
+  const compactPosList: number[] = [];
+  for (let i = 0; i < quads.length; i++) {
+    const oldIdx = quads[i];
+    let ni = oldToNew[oldIdx];
+    if (ni === -1) {
+      ni = compactPosList.length / 3;
+      oldToNew[oldIdx] = ni;
+      compactPosList.push(
+        vertPos[oldIdx * 3],
+        vertPos[oldIdx * 3 + 1],
+        vertPos[oldIdx * 3 + 2]
+      );
     }
+    quads[i] = ni;
   }
 
-  let curPos = new Float32Array(vertPos);
-  let nextPos = new Float32Array(vertPos.length);
-  const surfNorm = new Float32Array(numVerts * 3);
-  const maxNewtonStep = voxelSize * 0.55;
-
-  const updateSurfNormalsFromQuads = (pts: Float32Array) => {
-    surfNorm.fill(0);
-    for (let q = 0; q < quads.length; q += 4) {
-      const i0 = quads[q] * 3;
-      const i1 = quads[q + 1] * 3;
-      const i2 = quads[q + 2] * 3;
-      const i3 = quads[q + 3] * 3;
-      // Diagonals cross product gives area-weighted quad normal
-      const acx = pts[i2] - pts[i0], acy = pts[i2 + 1] - pts[i0 + 1], acz = pts[i2 + 2] - pts[i0 + 2];
-      const bdx = pts[i3] - pts[i1], bdy = pts[i3 + 1] - pts[i1 + 1], bdz = pts[i3 + 2] - pts[i1 + 2];
-      const qnx = acy * bdz - acz * bdy;
-      const qny = acz * bdx - acx * bdz;
-      const qnz = acx * bdy - acy * bdx;
-      surfNorm[i0] += qnx; surfNorm[i0 + 1] += qny; surfNorm[i0 + 2] += qnz;
-      surfNorm[i1] += qnx; surfNorm[i1 + 1] += qny; surfNorm[i1 + 2] += qnz;
-      surfNorm[i2] += qnx; surfNorm[i2 + 1] += qny; surfNorm[i2 + 2] += qnz;
-      surfNorm[i3] += qnx; surfNorm[i3 + 1] += qny; surfNorm[i3 + 2] += qnz;
-    }
-    for (let v = 0; v < numVerts; v++) {
-      const o = v * 3;
-      const len = Math.hypot(surfNorm[o], surfNorm[o + 1], surfNorm[o + 2]);
-      if (len > 1e-6) {
-        const inv = 1 / len;
-        surfNorm[o] *= inv;
-        surfNorm[o + 1] *= inv;
-        surfNorm[o + 2] *= inv;
-      } else {
-        surfNorm[o + 1] = 1;
-      }
-    }
-  };
-
-  for (let pass = 0; pass < 10; pass++) {
-    updateSurfNormalsFromQuads(curPos);
-
-    for (let v = 0; v < numVerts; v++) {
-      const nb = neighbors[v];
-      const vo = v * 3;
-      if (nb.length === 0) {
-        nextPos[vo] = curPos[vo];
-        nextPos[vo + 1] = curPos[vo + 1];
-        nextPos[vo + 2] = curPos[vo + 2];
-        continue;
-      }
-      let ax = 0, ay = 0, az = 0;
-      for (let k = 0; k < nb.length; k++) {
-        const nk = nb[k] * 3;
-        ax += curPos[nk];
-        ay += curPos[nk + 1];
-        az += curPos[nk + 2];
-      }
-      const inv = 1 / nb.length;
-      const w = relaxWeight[v];
-      let dx = (ax * inv - curPos[vo]) * w;
-      let dy = (ay * inv - curPos[vo + 1]) * w;
-      let dz = (az * inv - curPos[vo + 2]) * w;
-
-      // Project displacement onto tangent plane so quads slide along skin instead of shrinking inward
-      const nxS = surfNorm[vo];
-      const nyS = surfNorm[vo + 1];
-      const nzS = surfNorm[vo + 2];
-      const nDot = dx * nxS + dy * nyS + dz * nzS;
-      dx -= nxS * nDot;
-      dy -= nyS * nDot;
-      dz -= nzS * nDot;
-
-      let px = curPos[vo] + dx;
-      let py = curPos[vo + 1] + dy;
-      let pz = curPos[vo + 2] + dz;
-
-      // Pull back to exact d = 0 SDF skin along surface normal each pass so curvature & thin sheets never shrink
-      if (pass < 9) {
-        const dist = evaluateSdfDistance(prims, px, py, pz);
-        if (Math.abs(dist) > 1e-4) {
-          const step = Math.max(-maxNewtonStep, Math.min(maxNewtonStep, dist));
-          px -= nxS * step;
-          py -= nyS * step;
-          pz -= nzS * step;
-        }
-      }
-
-      nextPos[vo] = px;
-      nextPos[vo + 1] = py;
-      nextPos[vo + 2] = pz;
-    }
-    const tmp = curPos;
-    curPos = nextPos;
-    nextPos = tmp;
-  }
+  const numVerts = compactPosList.length / 3;
+  const curPos = new Float32Array(compactPosList);
 
   // Step 4: Newton-project relaxed quad vertices onto exact d = 0 SDF skin & sample shading + skin weights
   const rig = extractAnimalRigFromPrims(prims);
@@ -430,13 +1083,15 @@ export function extractSdfSurfaceMesh(
   const vBoneIdx = new Float32Array(numVerts * 4);
   const vBoneWgt = new Float32Array(numVerts * 4);
   const gradEps = voxelSize * 0.35;
+  const centerTol = voxelSize * 0.08;
 
   for (let v = 0; v < numVerts; v++) {
     let px = curPos[v * 3];
     let py = curPos[v * 3 + 1];
     let pz = curPos[v * 3 + 2];
+    const wasCenter = isXSymmetric && Math.abs(px) < centerTol;
 
-    for (let iter = 0; iter < 2; iter++) {
+    for (let iter = 0; iter < 3; iter++) {
       const dist = evaluateSdfDistance(prims, px, py, pz);
       if (Math.abs(dist) < 1e-4) break;
       const [gx, gy, gz] = evaluateSdfNormal(prims, px, py, pz, gradEps);
@@ -444,23 +1099,24 @@ export function extractSdfSurfaceMesh(
       px -= gx * step;
       py -= gy * step;
       pz -= gz * step;
+      if (wasCenter) px = 0;
     }
 
-    curPos[v * 3] = px;
+    curPos[v * 3] = wasCenter ? 0 : px;
     curPos[v * 3 + 1] = py;
     curPos[v * 3 + 2] = pz;
 
-    const [nx, ny, nz] = evaluateSdfNormal(prims, px, py, pz, gradEps);
-    const sample = evaluateSdfFull(prims, px, py, pz);
-    vNorms[v * 3] = nx;
-    vNorms[v * 3 + 1] = ny;
-    vNorms[v * 3 + 2] = nz;
+    const [nxS, nyS, nzS] = evaluateSdfNormal(prims, curPos[v * 3], py, pz, gradEps);
+    const sample = evaluateSdfFull(prims, curPos[v * 3], py, pz);
+    vNorms[v * 3] = wasCenter ? 0 : nxS;
+    vNorms[v * 3 + 1] = nyS;
+    vNorms[v * 3 + 2] = nzS;
     vCols[v * 3] = sample.r;
     vCols[v * 3 + 1] = sample.g;
     vCols[v * 3 + 2] = sample.b;
     vRough[v] = sample.roughness;
 
-    const skin = computePointSkinWeights(px, py, pz, prims, rig);
+    const skin = computePointSkinWeights(curPos[v * 3], py, pz, prims, rig);
     const bOff = v * 4;
     vBoneIdx[bOff] = skin.idx[0];
     vBoneIdx[bOff + 1] = skin.idx[1];
@@ -482,7 +1138,7 @@ export function extractSdfSurfaceMesh(
   const outBoneIdx = new Float32Array(triVertCount * 4);
   const outBoneWgt = new Float32Array(triVertCount * 4);
   const wireVertCount = quadCount * 8;
-  const wirePos = new Float32Array(wireVertCount * 3); // 4 edges * 2 endpoints * 3 floats
+  const wirePos = new Float32Array(wireVertCount * 3);
   const wireBoneIdx = new Float32Array(wireVertCount * 4);
   const wireBoneWgt = new Float32Array(wireVertCount * 4);
 
@@ -542,13 +1198,11 @@ export function extractSdfSurfaceMesh(
     const i2 = quads[q + 2];
     const i3 = quads[q + 3];
 
-    // Quad perimeter wireframe edges (no diagonal lines!)
     writeWirePt(i0); writeWirePt(i1);
     writeWirePt(i1); writeWirePt(i2);
     writeWirePt(i2); writeWirePt(i3);
     writeWirePt(i3); writeWirePt(i0);
 
-    // Split along shorter diagonal for smooth non-faceted curvature
     const d02 =
       (curPos[i0 * 3] - curPos[i2 * 3]) ** 2 +
       (curPos[i0 * 3 + 1] - curPos[i2 * 3 + 1]) ** 2 +

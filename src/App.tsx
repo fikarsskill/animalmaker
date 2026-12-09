@@ -62,13 +62,14 @@ export default function App() {
   const [shading, setShading] = useState<ShadingMode>('clay');
   const [animMode, setAnimMode] = useState<AnimationMode>('idle');
   const [resolution, setResolution] = useState<number>(36);
+  const [retopo, setRetopo] = useState<boolean>(true);
   const [adaptiveChildren, setAdaptiveChildren] = useState<boolean>(true);
 
   const compiled = useMemo(() => compileAnimalScene(root), [root]);
 
   const sdfMesh = useMemo(
-    () => extractSdfSurfaceMesh(compiled.sdfPrims, resolution),
-    [compiled.sdfPrims, resolution]
+    () => extractSdfSurfaceMesh(compiled.sdfPrims, resolution, { retopo, retopoRatio: 0.45 }),
+    [compiled.sdfPrims, resolution, retopo]
   );
 
   const accMesh = useMemo(
@@ -490,9 +491,11 @@ export default function App() {
           shading={shading}
           animMode={animMode}
           resolution={resolution}
+          retopo={retopo}
           onChangeShading={setShading}
           onChangeAnimMode={setAnimMode}
           onChangeResolution={setResolution}
+          onToggleRetopo={() => setRetopo((v) => !v)}
           onPlacerMove={handlePlacerMove}
         />
 

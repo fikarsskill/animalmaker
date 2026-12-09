@@ -258,7 +258,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             {node.shape === 'horn' && (
               <div className="pt-1.5 space-y-1.5">
                 <span className="text-[11px] text-neutral-400 block">
-                  Gaya Tanduk (5 Tipe)
+                  Gaya Tanduk (7 Tipe)
                 </span>
                 <div className="grid grid-cols-2 gap-1 p-1 bg-black/25 rounded-md border border-white/8">
                   {(
@@ -268,8 +268,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       { id: 'lyreCrown', label: 'Harpa Lyre' },
                       { id: 'helixTwist', label: 'Ulir Kudu' },
                       { id: 'royalCrescent', label: 'Bulan Sabit' },
+                      { id: 'kuduFork', label: 'Ulir Y (Kudu)' },
+                      { id: 'bullForward', label: 'Kait Banteng' },
                     ] as { id: HornStyle; label: string }[]
-                  ).map((opt, idx) => {
+                  ).map((opt) => {
                     const activeStyle = node.hornStyle ?? 'default';
                     return (
                       <button
@@ -282,8 +284,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           }))
                         }
                         className={`py-1.5 px-2 text-[10px] font-medium rounded transition-colors whitespace-nowrap ${
-                          idx === 0 ? 'col-span-2' : ''
-                        } ${
                           activeStyle === opt.id
                             ? 'bg-[#E58B49] text-[#141518]'
                             : 'text-neutral-400 hover:text-white'

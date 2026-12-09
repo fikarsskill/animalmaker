@@ -111,7 +111,9 @@ export type HornStyle =
   | 'ramSpiral'
   | 'lyreCrown'
   | 'helixTwist'
-  | 'royalCrescent';
+  | 'royalCrescent'
+  | 'kuduFork'
+  | 'bullForward';
 
 export interface AnimalNode {
   id: string;
@@ -149,6 +151,7 @@ export type AnimationMode =
   | 'run'
   | 'jump'
   | 'eat'
+  | 'moo'
   | 'sleep'
   | 'happy'
   | 'refuse'

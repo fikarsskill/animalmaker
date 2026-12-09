@@ -309,6 +309,7 @@ export interface BonePoseEvalParams {
   runBlend?: number;
   jumpBlend?: number;
   eatBlend?: number;
+  mooBlend?: number;
   sleepBlend?: number;
   happyBlend?: number;
   refuseBlend?: number;
@@ -320,6 +321,7 @@ export interface BonePoseEvalParams {
   runTime?: number;
   jumpTime?: number;
   eatTime?: number;
+  mooTime?: number;
   sleepTime?: number;
   happyTime?: number;
   refuseTime?: number;
@@ -333,11 +335,15 @@ export interface AnimalAnimEvalResult {
   mouthRound: number;
   mouthChew: number;
   mouthWavePhase: number;
+  /** Dynamic secondary skirt/fur lag [dx, dy, dz, radialFlare] in body-local space */
+  furDyn: [number, number, number, number];
+  /** 0..1 floor parting & spreading weight when lying down (Sleep / Faint) */
+  sleepFloorSpread: number;
 }
 
 /**
  * Evaluates all 17 world-space skinning matrices plus mouth morph weights
- * for the current 11-animation blend state.
+ * for the current 12-animation blend state.
  */
 export function evaluateAnimalAnimation(
   rig: AnimalRig,
@@ -349,6 +355,7 @@ export function evaluateAnimalAnimation(
   const runW = clamp01(params.runBlend ?? 0);
   const jmpW = clamp01(params.jumpBlend ?? 0);
   const ew = clamp01(params.eatBlend ?? 0);
+  const mooW = clamp01(params.mooBlend ?? 0);
   const sw = clamp01(params.sleepBlend ?? 0);
   const hw = clamp01(params.happyBlend ?? 0);
   const rw = clamp01(params.refuseBlend ?? 0);
@@ -362,6 +369,7 @@ export function evaluateAnimalAnimation(
     runW < 0.0005 &&
     jmpW < 0.0005 &&
     ew < 0.0005 &&
+    mooW < 0.0005 &&
     sw < 0.0005 &&
     hw < 0.0005 &&
     rw < 0.0005 &&
@@ -378,6 +386,8 @@ export function evaluateAnimalAnimation(
       mouthRound: 0,
       mouthChew: 0,
       mouthWavePhase: 0,
+      furDyn: [0, 0, 0, 0],
+      sleepFloorSpread: 0,
     };
   }
 
@@ -386,6 +396,8 @@ export function evaluateAnimalAnimation(
 
   const pos: Vec3[] = Array.from({ length: MAX_BONES }, () => [0, 0, 0] as Vec3);
   const rot: Vec3[] = Array.from({ length: MAX_BONES }, () => [0, 0, 0] as Vec3);
+  const furDyn: [number, number, number, number] = [0, 0, 0, 0];
+  let sleepFloorSpread = 0;
 
   // --- 1. IDLE ANIMATION (level breathing, 4 feet planted on floor, curious head look, tail swish, ear twitch) ---
   if (iw > 0.0005) {
@@ -432,6 +444,11 @@ export function evaluateAnimalAnimation(
 
     // Brahman hump: gentle breathing rise
     rot[BONE_HUMP][0] += Math.sin(t * 2.4 - 0.9) * 1.6 * iw;
+
+    // Gentle idle skirt sway & breathing flare
+    furDyn[0] += -sway * 0.014 * ms * iw;
+    furDyn[1] += -breath * 0.010 * ms * iw;
+    furDyn[3] += (0.012 + (breath * 0.5 + 0.5) * 0.014) * ms * iw;
   }
 
   // --- 2. WALK ANIMATION (bouncy 4-beat diagonal quadruped walk cycle) ---
@@ -486,6 +503,12 @@ export function evaluateAnimalAnimation(
     // Brahman hump: natural fleshy secondary bounce while walking
     rot[BONE_HUMP][0] += Math.sin(phase * 2 - 1.2) * 3.5 * ww;
     rot[BONE_HUMP][2] += -Math.sin(phase - 0.5) * 2.5 * ww;
+
+    // Skirt swishes side-to-side & trails slightly backward on every walk stride
+    furDyn[0] += -Math.sin(phase) * 0.068 * ms * ww;
+    furDyn[1] += -Math.cos(phase * 2 - 0.4) * 0.030 * ms * ww;
+    furDyn[2] += (-0.045 + Math.cos(phase * 2) * 0.022) * ms * ww;
+    furDyn[3] += (0.024 + Math.abs(Math.sin(phase)) * 0.026) * ms * ww;
   }
 
   // --- 3. EAT ANIMATION (head dips down with small round "O" mouth to grab food, lifts up to chew with wavy mouth) ---
@@ -548,6 +571,12 @@ export function evaluateAnimalAnimation(
     rot[BONE_TAIL][0] += Math.sin(t * 7.6) * 4.0 * ew;
     rot[BONE_TAIL][1] += Math.sin(t * 4.1) * 16.5 * ew;
     rot[BONE_TAIL][2] += Math.sin(t * 4.1) * 16.0 * ew;
+
+    // Subtle forward pitch & chew bounce on skirt/bib
+    furDyn[0] += -chewRoll * 0.008 * ms * ew;
+    furDyn[1] += -Math.sin(mouthWavePhase) * 0.012 * upWeight * ms * ew;
+    furDyn[2] += dip * 0.026 * ms * ew;
+    furDyn[3] += (0.014 + dip * 0.022) * ms * ew;
   }
 
   // --- 4. HAPPY ANIMATION (double joyful hop, upbeat head tilt, rapid tail wag, ∩∩ eyes + pink blush) ---
@@ -594,6 +623,10 @@ export function evaluateAnimalAnimation(
 
     rot[BONE_HUMP][0] -= hop * 3.5 * hw;
     mouthRound += 0.14 * hw * (0.4 + 0.6 * hop);
+
+    furDyn[0] += -sway * 0.055 * ms * hw;
+    furDyn[1] += -Math.cos(p * Math.PI * 4) * hop * 0.058 * ms * hw;
+    furDyn[3] += (0.025 + hop * 0.055) * ms * hw;
   }
 
   // --- 5. REFUSE ANIMATION (recoil step backward, firm left-right head shake, X X cross eyes) ---
@@ -653,6 +686,10 @@ export function evaluateAnimalAnimation(
 
     // Annoyed tail flick
     rot[BONE_TAIL][1] += Math.sin(p * Math.PI * 10) * 12.0 * shakeWin * rw;
+
+    furDyn[0] += -shake * 0.070 * ms * rw;
+    furDyn[2] += backStep * 0.065 * ms * rw;
+    furDyn[3] += backStep * 0.035 * ms * rw;
   }
 
   // --- 5B. RUN ANIMATION (fast quadruped bounding gallop) ---
@@ -701,59 +738,86 @@ export function evaluateAnimalAnimation(
     rot[BONE_TAIL][2] += Math.cos(phase) * 16.0 * runW;
 
     rot[BONE_HUMP][0] += Math.sin(phase * 2 - 0.9) * 5.0 * runW;
+
+    furDyn[0] += -Math.cos(phase) * 0.078 * ms * runW;
+    furDyn[1] += -Math.sin(phase) * 0.048 * ms * runW;
+    furDyn[2] += (-0.115 + Math.cos(phase) * 0.042) * ms * runW;
+    furDyn[3] += (0.048 + Math.abs(Math.sin(phase)) * 0.025) * ms * runW;
   }
 
-  // --- 5C. JUMP ANIMATION (anticipation crouch -> energetic arc leap -> cushioned landing) ---
+  // --- 5C. JUMP ANIMATION (crouch -> launch -> smooth arc -> front-first cushioned landing) ---
+  let jumpGroundDipY = 0;
+  let jumpGroundPitch = 0;
+  let jumpGroundPinW = 0;
   if (jmpW > 0.0005) {
     const t = params.jumpTime ?? 0;
     const cycleSec = 1.6;
     const p = (((t % cycleSec) + cycleSec) % cycleSec) / cycleSec;
 
-    const crouch = Math.sin(clamp01(p / 0.22) * Math.PI);
-    const airT = clamp01((p - 0.20) / 0.54);
-    const air = p >= 0.20 && p <= 0.74 ? Math.sin(airT * Math.PI) : 0;
-    const land = Math.sin(clamp01((p - 0.74) / 0.24) * Math.PI);
+    const crouch = smoothstep(0.0, 0.11, p) * (1 - smoothstep(0.15, 0.21, p));
+    const airT = clamp01((p - 0.21) / 0.53);
+    const air = p >= 0.21 && p <= 0.74 ? Math.sin(airT * Math.PI) : 0;
+    const land = smoothstep(0.74, 0.82, p) * (1 - smoothstep(0.84, 0.99, p));
 
-    const dipY = -(crouch * 0.082 + land * 0.072) * ms;
+    const dipY = -(crouch * 0.075 + land * 0.068) * ms;
     const airY = air * 0.44 * ms;
-    const bodyPitch =
-      crouch * 7.5 +
-      (p >= 0.20 && p <= 0.74 ? Math.cos(airT * Math.PI) * -17.0 : 0) +
-      land * 8.5;
+
+    // Continuous C1 pitch: lean slightly forward on crouch -> nose up on launch -> level at apex -> gentle forward brace into cushioned land
+    const ascendPitch = -14.0 * Math.sin(clamp01(airT / 0.54) * Math.PI) * smoothstep(0.18, 0.26, p);
+    const descendToLandPitch = 6.5 * smoothstep(0.50, 0.74, p) * (1 - smoothstep(0.83, 0.98, p));
+    const bodyPitch = crouch * 5.5 + ascendPitch + descendToLandPitch;
 
     pos[BONE_BODY][1] += (airY + dipY) * jmpW;
     rot[BONE_BODY][0] += bodyPitch * jmpW;
 
-    // Legs compress during crouch/land (staying planted), tuck & extend cleanly mid-air
-    const legCompressY = (crouch * 0.075 + land * 0.068) * ms;
-    const tuckFront = air * -28.0 + (p > 0.48 && p < 0.74 ? smoothstep(0.48, 0.70, p) * 34.0 : 0);
-    const tuckBack = air * 26.0 - (p > 0.50 && p < 0.74 ? smoothstep(0.50, 0.72, p) * 38.0 : 0);
+    jumpGroundDipY = dipY * jmpW;
+    jumpGroundPitch = bodyPitch * jmpW;
+    jumpGroundPinW = (1 - smoothstep(0.0, 0.06, air)) * jmpW;
 
-    pos[BONE_LEG_FL][1] += (legCompressY + air * 0.055 * ms) * jmpW;
-    pos[BONE_LEG_FR][1] += (legCompressY + air * 0.055 * ms) * jmpW;
-    pos[BONE_LEG_BL][1] += (legCompressY + air * 0.048 * ms) * jmpW;
-    pos[BONE_LEG_BR][1] += (legCompressY + air * 0.048 * ms) * jmpW;
+    // Smooth continuous leg arcs (zero step jumps at takeoff or landing):
+    // Crouch bends knees cleanly; ascent tucks front up & drives back legs; descent reaches smoothly to catch landing; landing absorbs cushion
+    const airTuckF = -22.0 * smoothstep(0.18, 0.38, p) * (1 - smoothstep(0.54, 0.75, p));
+    const airReachF = -14.0 * smoothstep(0.56, 0.74, p) * (1 - smoothstep(0.84, 0.98, p));
+    const airPushB = 22.0 * smoothstep(0.19, 0.40, p) * (1 - smoothstep(0.55, 0.75, p));
+    const airReachB = 11.0 * smoothstep(0.56, 0.74, p) * (1 - smoothstep(0.84, 0.98, p));
 
-    rot[BONE_LEG_FL][0] += (tuckFront + crouch * -12.0 + land * -14.0) * jmpW;
-    rot[BONE_LEG_FR][0] += (tuckFront + crouch * -10.0 + land * -14.0) * jmpW;
-    rot[BONE_LEG_BL][0] += (tuckBack + crouch * 12.0 + land * 12.0) * jmpW;
-    rot[BONE_LEG_BR][0] += (tuckBack + crouch * 10.0 + land * 12.0) * jmpW;
+    const airLiftF = air * 0.048 * ms;
+    const airLiftB = air * 0.042 * ms;
 
-    // Neck & head track launch and brace landing
-    rot[BONE_NECK][0] += (crouch * 12.0 - air * 10.0 + land * 11.0) * jmpW;
-    rot[BONE_HEAD][0] += (crouch * 8.0 - air * 8.0 + land * 7.0) * jmpW;
+    pos[BONE_LEG_FL][1] += airLiftF * jmpW;
+    pos[BONE_LEG_FR][1] += airLiftF * jmpW;
+    pos[BONE_LEG_BL][1] += airLiftB * jmpW;
+    pos[BONE_LEG_BR][1] += airLiftB * jmpW;
 
-    // Ears flap inversely with vertical motion
-    const earFlap = -Math.cos(airT * Math.PI) * 16.0 * (air > 0.01 ? 1 : 0) + land * 12.0 - crouch * 6.0;
+    rot[BONE_LEG_FL][0] += (airTuckF + airReachF + crouch * -12.0) * jmpW;
+    rot[BONE_LEG_FR][0] += (airTuckF + airReachF + crouch * -11.0) * jmpW;
+    rot[BONE_LEG_BL][0] += (airPushB + airReachB + crouch * 11.0) * jmpW;
+    rot[BONE_LEG_BR][0] += (airPushB + airReachB + crouch * 10.0) * jmpW;
+
+    // Neck & head track launch and smoothly cushion landing
+    const headPitch = crouch * 9.0 + ascendPitch * 0.55 + descendToLandPitch * 0.85;
+    rot[BONE_NECK][0] += headPitch * 0.7 * jmpW;
+    rot[BONE_HEAD][0] += headPitch * 0.55 * jmpW;
+
+    // Smooth ear flap inversely with vertical motion
+    const earFlap =
+      -14.0 * Math.sin(clamp01(airT / 0.55) * Math.PI) * smoothstep(0.18, 0.28, p) +
+      land * 11.0 -
+      crouch * 5.0;
     rot[BONE_EAR_L][2] += earFlap * jmpW;
     rot[BONE_EAR_R][2] -= earFlap * jmpW;
 
-    // Tail whips up on takeoff
-    rot[BONE_TAIL][0] += (-air * 24.0 + land * 10.0) * jmpW;
-    rot[BONE_TAIL][2] += Math.sin(p * Math.PI * 4) * 10.0 * air * jmpW;
+    // Tail whips smoothly with jump arc & settles on land
+    rot[BONE_TAIL][0] += (-air * 22.0 + land * 8.0) * jmpW;
+    rot[BONE_TAIL][2] += Math.sin(p * Math.PI * 4) * 9.0 * air * jmpW;
 
-    rot[BONE_HUMP][0] += (crouch * 4.0 - air * 4.5 + land * 5.0) * jmpW;
+    rot[BONE_HUMP][0] += (crouch * 4.0 - air * 4.0 + land * 4.5) * jmpW;
     mouthRound += 0.16 * air * jmpW;
+
+    const airVel = airT > 0.001 && airT < 0.999 ? Math.cos(airT * Math.PI) : 0;
+    furDyn[1] += (-airVel * air * 0.095 - land * 0.048) * ms * jmpW;
+    furDyn[2] += -air * 0.052 * ms * jmpW;
+    furDyn[3] += (crouch * 0.042 + land * 0.088 + air * 0.022) * ms * jmpW;
   }
 
   // --- 5D. SLEEP ANIMATION (curled lying down + slow peaceful breathing + closed eyes) ---
@@ -765,29 +829,42 @@ export function evaluateAnimalAnimation(
     const breathLift = (breath * 0.5 + 0.5) * 0.015 * ms;
 
     // Belly rests gently on the floor plane, tilted cozily to the side
-    pos[BONE_BODY][1] += (-0.36 * ms + breathLift) * sw;
+    pos[BONE_BODY][1] += (-0.34 * ms + breathLift) * sw;
     rot[BONE_BODY][0] += 3.5 * sw;
     rot[BONE_BODY][2] += (9.5 + breath * 1.1) * sw;
 
-    // Fold all 4 legs neatly beside the body so hooves never poke under the floor
-    pos[BONE_LEG_FL][1] += 0.31 * ms * sw;
-    pos[BONE_LEG_FR][1] += 0.31 * ms * sw;
-    pos[BONE_LEG_BL][1] += 0.31 * ms * sw;
-    pos[BONE_LEG_BR][1] += 0.31 * ms * sw;
+    // Fold & splay all 4 legs neatly beside the flanks right on floor height so feet/hooves stay visible
+    pos[BONE_LEG_FL][0] += 0.13 * ms * sw;
+    pos[BONE_LEG_FL][1] += 0.145 * ms * sw;
+    pos[BONE_LEG_FL][2] += 0.08 * ms * sw;
 
-    pos[BONE_LEG_FL][0] += 0.05 * ms * sw;
-    pos[BONE_LEG_FR][0] -= 0.05 * ms * sw;
-    pos[BONE_LEG_BL][0] += 0.05 * ms * sw;
-    pos[BONE_LEG_BR][0] -= 0.05 * ms * sw;
+    pos[BONE_LEG_FR][0] -= 0.15 * ms * sw;
+    pos[BONE_LEG_FR][1] += 0.245 * ms * sw;
+    pos[BONE_LEG_FR][2] += 0.08 * ms * sw;
 
-    rot[BONE_LEG_FL][0] += 62.0 * sw;
-    rot[BONE_LEG_FR][0] += 62.0 * sw;
-    rot[BONE_LEG_BL][0] -= 62.0 * sw;
-    rot[BONE_LEG_BR][0] -= 62.0 * sw;
-    rot[BONE_LEG_FL][2] += 14.0 * sw;
-    rot[BONE_LEG_FR][2] -= 14.0 * sw;
-    rot[BONE_LEG_BL][2] += 14.0 * sw;
-    rot[BONE_LEG_BR][2] -= 14.0 * sw;
+    pos[BONE_LEG_BL][0] += 0.22 * ms * sw;
+    pos[BONE_LEG_BL][1] += 0.140 * ms * sw;
+    pos[BONE_LEG_BL][2] += 0.04 * ms * sw;
+
+    pos[BONE_LEG_BR][0] -= 0.26 * ms * sw;
+    pos[BONE_LEG_BR][1] += 0.250 * ms * sw;
+    pos[BONE_LEG_BR][2] += 0.04 * ms * sw;
+
+    rot[BONE_LEG_FL][0] -= 74.0 * sw;
+    rot[BONE_LEG_FL][1] -= 14.0 * sw;
+    rot[BONE_LEG_FL][2] += 24.0 * sw;
+
+    rot[BONE_LEG_FR][0] -= 74.0 * sw;
+    rot[BONE_LEG_FR][1] += 14.0 * sw;
+    rot[BONE_LEG_FR][2] -= 24.0 * sw;
+
+    rot[BONE_LEG_BL][0] -= 74.0 * sw;
+    rot[BONE_LEG_BL][1] -= 22.0 * sw;
+    rot[BONE_LEG_BL][2] += 32.0 * sw;
+
+    rot[BONE_LEG_BR][0] -= 74.0 * sw;
+    rot[BONE_LEG_BR][1] += 22.0 * sw;
+    rot[BONE_LEG_BR][2] -= 32.0 * sw;
 
     // Neck & head curl cozily onto flank/ground with rhythmic sleep breathing nod
     rot[BONE_NECK][0] += (19.0 + breath * 1.8) * sw;
@@ -807,6 +884,9 @@ export function evaluateAnimalAnimation(
     rot[BONE_TAIL][2] += (-12.0 + breath * 2.0) * sw;
 
     rot[BONE_HUMP][0] += breath * 1.5 * sw;
+
+    furDyn[3] += (0.022 + (breath * 0.5 + 0.5) * 0.014) * ms * sw;
+    sleepFloorSpread += sw;
   }
 
   // --- 5E. ATTACK ANIMATION (horn charge / headbutt "Seruduk") ---
@@ -853,6 +933,9 @@ export function evaluateAnimalAnimation(
 
     rot[BONE_HUMP][0] += (aimDown * 10.0 - uppercut * 8.0) * atkW;
     mouthRound += 0.38 * uppercut * atkW;
+
+    furDyn[2] += (-0.125 * lunge + 0.045 * windUp) * ms * atkW;
+    furDyn[3] += 0.055 * lunge * ms * atkW;
   }
 
   // --- 5F. HIT ANIMATION (impact stagger & knockback + X X shock eyes) ---
@@ -891,6 +974,10 @@ export function evaluateAnimalAnimation(
     rot[BONE_TAIL][1] -= 20.0 * shock * hitW;
 
     mouthRound += 0.65 * shock * hitW;
+
+    furDyn[0] += -jitter * 0.06 * ms * hitW;
+    furDyn[2] += 0.095 * shock * ms * hitW;
+    furDyn[3] += 0.05 * shock * ms * hitW;
   }
 
   // --- 5G. FAINT ANIMATION (dizzy stagger -> collapse onto side -> unconscious breath) ---
@@ -942,6 +1029,58 @@ export function evaluateAnimalAnimation(
     rot[BONE_TAIL][2] += 18.0 * fall * fntW;
 
     mouthRound += 0.28 * limp * fntW;
+
+    furDyn[0] += -sway * 0.07 * ms * fntW;
+    furDyn[3] += 0.04 * fall * ms * fntW;
+    sleepFloorSpread += fall * fntW;
+  }
+
+  // --- 5H. MOO ANIMATION (deep inhale -> head & neck stretch up with wide "O" vocalization + vibrato) ---
+  let mooBodyY = 0;
+  let mooBodyPitch = 0;
+  if (mooW > 0.0005) {
+    const t = params.mooTime ?? 0;
+    const cycleSec = 2.6;
+    const p = (((t % cycleSec) + cycleSec) % cycleSec) / cycleSec;
+
+    const inhale = smoothstep(0.0, 0.10, p) * (1 - smoothstep(0.11, 0.22, p));
+    const call = smoothstep(0.13, 0.26, p) * (1 - smoothstep(0.68, 0.89, p));
+    const vibrato = Math.sin(p * Math.PI * 6.0) * call;
+
+    // Chest swells gently upward as the animal stretches into a long "Moooo~"
+    mooBodyY = (-inhale * 0.014 + call * 0.026) * ms * mooW;
+    mooBodyPitch = (inhale * 3.0 - call * 4.8) * mooW;
+    pos[BONE_BODY][1] += mooBodyY;
+    rot[BONE_BODY][0] += mooBodyPitch;
+    rot[BONE_BODY][2] += Math.sin(p * Math.PI * 2) * 1.8 * call * mooW;
+
+    // Neck & head tuck slightly on inhale, then lift up & tilt expressively while mooing
+    rot[BONE_NECK][0] += (inhale * 5.0 - call * 16.5) * mooW;
+    rot[BONE_NECK][1] += Math.sin(p * Math.PI * 2) * 4.0 * call * mooW;
+    rot[BONE_HEAD][0] += (inhale * 6.5 - call * 24.0 + vibrato * 1.4) * mooW;
+    rot[BONE_HEAD][1] += Math.sin(p * Math.PI * 2) * 6.5 * call * mooW;
+    rot[BONE_HEAD][2] += Math.cos(p * Math.PI * 2) * 4.2 * call * mooW;
+
+    // Wide open round "O" mouth with subtle vocal resonance ripple
+    mouthRound += clamp01(call * (0.92 + 0.08 * Math.sin(t * 15.0))) * mooW;
+
+    // Perky ears flare outward during call, tail swings happily
+    rot[BONE_EAR_L][0] -= call * 5.0 * mooW;
+    rot[BONE_EAR_R][0] -= call * 5.0 * mooW;
+    rot[BONE_EAR_L][2] += (11.5 * call + vibrato * 2.5) * mooW;
+    rot[BONE_EAR_R][2] -= (11.5 * call + vibrato * 2.5) * mooW;
+
+    rot[BONE_TAIL][0] += (-8.0 * call + Math.sin(t * 6.0) * 4.0) * mooW;
+    rot[BONE_TAIL][1] += Math.sin(t * 4.2) * 15.0 * mooW;
+    rot[BONE_TAIL][2] += Math.sin(t * 4.2) * 14.0 * mooW;
+
+    rot[BONE_HUMP][0] += (inhale * 2.0 - call * 5.5) * mooW;
+
+    // Chest bib & skirt swell softly with the deep vocalization
+    furDyn[0] += -Math.sin(p * Math.PI * 2) * 0.024 * call * ms * mooW;
+    furDyn[1] += (inhale * 0.014 - call * 0.018) * ms * mooW;
+    furDyn[2] += -call * 0.028 * ms * mooW;
+    furDyn[3] += (0.016 + call * 0.042) * ms * mooW;
   }
 
   // --- 6. RIGID FACIAL EXPRESSION SWAP (Normal Eyes <-> Happy/Sleep ∩∩ + Blush / Refuse/Hit/Faint X X) ---
@@ -1002,6 +1141,45 @@ export function evaluateAnimalAnimation(
       pos[lb][1] += (compensated[1] - lp[1]) * groundPinWeight;
       pos[lb][2] += (compensated[2] - lp[2]) * groundPinWeight;
       rot[lb][0] -= eatDipPitch * groundPinWeight;
+    }
+  }
+
+  // Pin hooves cleanly to floor during Jump crouch & landing impact so front hooves never sink
+  if (jumpGroundPinW > 0.0005) {
+    const bodyJumpOnly = pivotTransform(
+      rig.pivots[BONE_BODY],
+      [0, jumpGroundDipY, 0],
+      [jumpGroundPitch, 0, 0]
+    );
+    const invBodyJump = mat4Invert(bodyJumpOnly);
+    const legBones = [BONE_LEG_FL, BONE_LEG_FR, BONE_LEG_BL, BONE_LEG_BR];
+    for (let i = 0; i < legBones.length; i++) {
+      const lb = legBones[i];
+      const lp = rig.pivots[lb];
+      const compensated = transformPoint(invBodyJump, lp);
+      pos[lb][1] += (compensated[1] - lp[1]) * jumpGroundPinW;
+      pos[lb][2] += (compensated[2] - lp[2]) * jumpGroundPinW;
+      rot[lb][0] -= jumpGroundPitch * jumpGroundPinW;
+    }
+  }
+
+  // Pin all 4 hooves cleanly to floor during Moo proud head/chest lift
+  if (mooW > 0.0005) {
+    const bodyMooOnly = pivotTransform(
+      rig.pivots[BONE_BODY],
+      [0, mooBodyY, 0],
+      [mooBodyPitch, 0, 0]
+    );
+    const invBodyMoo = mat4Invert(bodyMooOnly);
+    const legBones = [BONE_LEG_FL, BONE_LEG_FR, BONE_LEG_BL, BONE_LEG_BR];
+    const mooPinW = mooW * (1 - ww);
+    for (let i = 0; i < legBones.length; i++) {
+      const lb = legBones[i];
+      const lp = rig.pivots[lb];
+      const compensated = transformPoint(invBodyMoo, lp);
+      pos[lb][1] += (compensated[1] - lp[1]) * mooPinW;
+      pos[lb][2] += (compensated[2] - lp[2]) * mooPinW;
+      rot[lb][0] -= mooBodyPitch * mooPinW;
     }
   }
 
@@ -1116,6 +1294,8 @@ export function evaluateAnimalAnimation(
     mouthRound,
     mouthChew,
     mouthWavePhase,
+    furDyn,
+    sleepFloorSpread: clamp01(sleepFloorSpread),
   };
 }
 

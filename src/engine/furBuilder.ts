@@ -36,6 +36,8 @@ export interface FurMeshBuffers {
   meta: Float32Array;
   boneIndices: Float32Array;
   boneWeights: Float32Array;
+  /** 0..1 bobot ayunan/rumbai menggantung per vertex (rok/dada = tinggi, badan = rendah) */
+  hangWeights: Float32Array;
   indices: Uint32Array;
   wireIndices: Uint32Array;
   /** Quads & triangles for clean OBJ export (4th index 0xFFFFFFFF = triangle) */
@@ -227,6 +229,12 @@ interface LockPlan {
   anchor?: Vec3;
   /** permukaan tempat menempel, dan sampai t berapa (1 = seluruhnya) */
   surf: CompiledSdfPrim[];
+  /** primitif untuk menghitung bobot tulang (mencegah bulu punggung/kepala tertarik tulang yang salah) */
+  skinPrims?: CompiledSdfPrim[];
+  /** true = bobot tulang dihitung per-vertex (mulus di perbatasan leher/punuk/badan) */
+  perVertexSkin?: boolean;
+  /** 0..1 intensitas gerak ayun & belah lantai untuk bulu menggantung */
+  hangWeight: number;
   hug: number;
 }
 
@@ -243,6 +251,7 @@ export function generateFurInstances(
     meta: new Float32Array(0),
     boneIndices: new Float32Array(0),
     boneWeights: new Float32Array(0),
+    hangWeights: new Float32Array(0),
     indices: new Uint32Array(0),
     wireIndices: new Uint32Array(0),
     objFaces: new Uint32Array(0),
@@ -308,6 +317,8 @@ export function generateFurInstances(
     (p) => p.id !== 'legs-front' && p.id !== 'legs-back' && p.id !== 'head' && p.id !== 'snout' && p.id !== 'nostrils'
   );
   const headSet = prims.filter((p) => p.id === 'head');
+  const humpPrim = prims.find((p) => p.id === 'zebu-hump');
+  const neckPrim = prims.find((p) => p.id === 'neck');
   const rx = Math.abs(bs[0]);
   const ry = Math.abs(bs[1]);
   const rz = Math.abs(bs[2]);
@@ -363,8 +374,14 @@ export function generateFurInstances(
     }
     return mix(0.04, 0.31, t) * widthScale;
   };
-  const inBib = (p: Vec3) =>
-    bibOn && p[2] > zf && p[1] > bibBottom && p[1] < bibTop + 0.05 && Math.abs(p[0]) < bibHalf(p[1]);
+  const inBib = (p: Vec3, n?: Vec3) => {
+    if (!bibOn || p[2] <= zf || p[1] <= bibBottom || p[1] >= bibTop + 0.05 || Math.abs(p[0]) >= bibHalf(p[1])) {
+      return false;
+    }
+    // Abaikan sisi atas/samping leher; hanya area dada depan tempat bulu dada tumbuh
+    if (n && (n[1] > 0.22 || n[2] < 0.22)) return false;
+    return true;
+  };
 
   const tail = compiled.accessories.find((a) => a.shape === 'tailTip');
   const tailAt: Vec3 | null = tail ? [tail.worldMatrix[12], tail.worldMatrix[13], tail.worldMatrix[14]] : null;
@@ -461,7 +478,10 @@ export function generateFurInstances(
     wave = 0.035,
     surf: CompiledSdfPrim[] = torso,
     hug = 1,
-    usePatterns = true
+    usePatterns = true,
+    skinPrims: CompiledSdfPrim[] = torso,
+    perVertexSkin = false,
+    hangWeight = 0.2
   ) => {
     const finalColor = usePatterns ? applyPatternsToSrgb(anchor, color, compiled) : color;
     const styledHug =
@@ -482,6 +502,9 @@ export function generateFurInstances(
       hang: false,
       anchor,
       surf,
+      skinPrims,
+      perVertexSkin,
+      hangWeight,
       hug: styledHug,
     });
     strokeCount++;
@@ -587,8 +610,8 @@ export function generateFurInstances(
         for (let i = 0; i < per; i++) {
           const z = zf - i * gap + (li % 2 ? gap * 0.5 : 0);
           const c = comb(side, z, angle, len * K * lenAll * styleBodyLen * (0.86 + 0.28 * rnd()), flare);
-          if (!c || inBib(c.root) || nearTail(c.root)) continue;
-          addLock(c, c.root, gap * 0.68, 0.046 * K, coat, 0, 3);
+          if (!c || inBib(c.root) || nearTail(c.root) || (headSet.length > 0 && dist(headSet, c.root) < -0.02)) continue;
+          addLock(c, c.root, gap * 0.68, 0.046 * K, coat, 0, 3, 0.035, torso, 1, true, torso, true, li === 2 ? 0.45 : 0.28);
         }
       }
     });
@@ -606,6 +629,7 @@ export function generateFurInstances(
         const x = side * (-0.028 * K + spread * Math.pow(t, 1.4));
         const h = raymarchSdfSurface(torso, [x, bc[1] + 2.5, z0 - t * length], [0, -1, 0]);
         if (!h.hit) break;
+        if (k === 0 && headSet.length > 0 && dist(headSet, h.point) < -0.02) break;
         path.push(ad(h.point, sc(h.normal, liftAt(t, 0) + (0.016 + (i % 3) * 0.003) * K)));
         nrms.push(h.normal);
       }
@@ -615,7 +639,57 @@ export function generateFurInstances(
         path.push([a[0] + side * 0.008 * K, a[1] - 0.024 * K, a[2] - 0.006 * K]);
         nrms.push(nrms[nrms.length - 1]);
       }
-      addLock({ path, nrms }, path[0], 0.072 * K, 0.04 * K, coat, 0, 3, 0.055);
+      addLock({ path, nrms }, path[0], 0.072 * K, 0.04 * K, coat, 0, 3, 0.055, torso, 1, true, torso, true);
+    }
+
+    // lereng depan punuk & tengkuk: supaya tidak botak saat kepala menunduk makan
+    if (humpPrim || neckPrim) {
+      const topZ = humpPrim ? humpPrim.worldPos[2] - Math.abs(humpPrim.scale[2]) * 0.05 : zf - 0.10 * K;
+      const frontZ = humpPrim
+        ? humpPrim.worldPos[2] + Math.abs(humpPrim.scale[2]) * 0.95
+        : zf + 0.08 * K;
+      const zRows = [
+        mix(topZ, frontZ, 0.15),
+        mix(topZ, frontZ, 0.48),
+        mix(topZ, frontZ, 0.80),
+        mix(topZ, frontZ, 1.0),
+      ];
+      const xCols = [-0.28, -0.15, 0, 0.15, 0.28];
+      for (const zR of zRows) {
+        for (const xFrac of xCols) {
+          const rxPos = xFrac * K;
+          const h = raymarchSdfSurface(torso, [rxPos, bc[1] + 2.5, zR], [0, -1, 0]);
+          if (!h.hit || inBib(h.point, h.normal) || nearTail(h.point)) continue;
+          if (headSet.length > 0 && dist(headSet, h.point) < -0.015) continue;
+          const sideSign = Math.abs(xFrac) < 0.02 ? (zR > mix(topZ, frontZ, 0.5) ? 1 : -1) : Math.sign(xFrac);
+          const flow: Vec3 = [sideSign * 0.58, -0.78, 0.08];
+          const flat = sb(flow, sc(h.normal, dot3(flow, h.normal)));
+          const dir: Vec3 = Math.hypot(flat[0], flat[1], flat[2]) > 0.1 ? normalize3(flat) : [sideSign * 0.5, -0.8, 0];
+          const len = 0.22 * K * lenAll * styleBodyLen * (0.9 + 0.2 * rnd());
+          const root = snap(torso, sb(h.point, sc(dir, len * 0.18)));
+          if (headSet.length > 0 && dist(headSet, root) < -0.02) continue;
+          const path: Vec3[] = [];
+          const nrms: Vec3[] = [];
+          let cur = root;
+          let curDir = dir;
+          let insideHead = false;
+          for (let k = 0; k < NS; k++) {
+            const t = k / (NS - 1);
+            if (headSet.length > 0 && dist(headSet, cur) < -0.025) {
+              insideHead = true;
+              break;
+            }
+            const n = normalAt(torso, cur);
+            const f = sb(flow, sc(n, dot3(flow, n)));
+            if (Math.hypot(f[0], f[1], f[2]) > 0.1) curDir = normalize3(f);
+            path.push(ad(cur, sc(n, liftAt(t, 0) + 0.008 * K)));
+            nrms.push(n);
+            cur = snap(torso, ad(cur, sc(curDir, len / (NS - 1))));
+          }
+          if (insideHead || path.length < NS) continue;
+          addLock({ path, nrms }, root, 0.088 * K, 0.042 * K, coat, 0, 3, 0.025, torso, 1, true, torso, true);
+        }
+      }
     }
   };
 
@@ -628,7 +702,7 @@ export function generateFurInstances(
         const c = hang(torso, 0, zr, [Math.sin(a), 0, -Math.cos(a)], bc[1] + ry * rise,
           0.34 * K * lenAll * styleBodyLen * (0.86 + 0.28 * rnd()), 0.006, (rnd() - 0.5) * 0.08);
         if (!c || nearTail(c.root)) continue;
-        addLock(c, c.root, 0.105 * K, 0.046 * K, coat, 0, 3);
+        addLock(c, c.root, 0.105 * K, 0.046 * K, coat, 0, 3, 0.035, torso, 1, true, torso, true, 0.65);
       }
     }
   };
@@ -654,7 +728,7 @@ export function generateFurInstances(
       const c = hang(torso, 0, az, o, y0 + (rnd() - 0.5) * 0.04 * K,
         0.34 * K * lenAll * skirtMul * styleSkirtLen * (i % 2 ? 0.88 : 1.08), skirtFlare, (rnd() - 0.5) * 0.07);
       if (!c || inBib(c.root)) return;
-      addLock(c, c.root, 0.088 * K, 0.044 * K, skirtColor, 0, 4, 0.035, torso, 0.4);
+      addLock(c, c.root, 0.088 * K, 0.044 * K, skirtColor, 0, 4, 0.035, torso, 0.4, true, torso, false, 1.0);
     });
   };
 
@@ -682,7 +756,7 @@ export function generateFurInstances(
           const radialSweep = furStyle === 'spiky' ? u * 0.26 * length : -u * 0.16 * length;
           const c = hang(torso, u * half, bc[2], [0, 0, 1], startY, length, bibFlare, radialSweep);
           if (!c) continue;
-          addLock(c, c.root, wBase * K, 0.062 * K, bibColor, 0, 2, 0.025, torso, 0.4, false);
+          addLock(c, c.root, wBase * K, 0.062 * K, bibColor, 0, 2, 0.025, torso, 0.4, false, torso, false, 0.88);
         }
       }
       return;
@@ -710,7 +784,7 @@ export function generateFurInstances(
             const sweep = -side * (0.34 + 0.22 * (1 - s)) * length;
             const c = hang(torso, ax, bc[2], [0, 0, 1], startY, length, bibFlare, sweep);
             if (!c) continue;
-            addLock(c, c.root, wBase * K, 0.058 * K, bibColor, 0, 2, 0.025, torso, 0.4, false);
+            addLock(c, c.root, wBase * K, 0.058 * K, bibColor, 0, 2, 0.025, torso, 0.4, false, torso, false, 0.88);
           }
         }
       }
@@ -757,7 +831,7 @@ export function generateFurInstances(
         const wave = bibMul > 1.05 ? 0.04 : 0.022;
         const c = hang(torso, u * half, bc[2], [0, 0, 1], startY, length, flare, u * 0.26 * length);
         if (!c) continue;
-        addLock(c, c.root, wBase * K, 0.055 * K, bibColor, 0, 2, wave, torso, 0.4, false);
+        addLock(c, c.root, wBase * K, 0.055 * K, bibColor, 0, 2, wave, torso, 0.4, false, torso, false, 0.88);
       }
     }
   };
@@ -798,10 +872,11 @@ export function generateFurInstances(
   /** satu arah sisir untuk seluruh kepala: lurus turun mengikuti miringnya kepala */
   const headDown = headDir([0, -1, -0.12]);
   const headLock = (hit: Vec3, length: number, flow: Vec3, raise: number, w: number) => {
+    if (dist(torso, hit) < -0.02) return;
     for (let attempt = 0; attempt < 3; attempt++, length *= 0.7) {
       const shape = trace(hit, length, () => flow, (_p, t) => liftAt(t, 0) + raise * K);
-      if (shape.path.some(isFace)) continue; // dipendekkan sampai tidak menutup muka
-      addLock(shape, hit, w, 0.04 * K, headColor, 0, 1, 0.012, headSet);
+      if (shape.path.some((p) => isFace(p) || dist(torso, p) < -0.025)) continue; // dipendekkan sampai tidak menutup muka atau tembus leher
+      addLock(shape, hit, w, 0.04 * K, headColor, 0, 1, 0.012, headSet, 1, true, headSet, false);
       return;
     }
   };
@@ -874,7 +949,7 @@ export function generateFurInstances(
                 (0.009 * smoothstep(0, 0.3, t) + raise + bangsRaiseBoost) * K +
                 eyeClear(p)
             );
-            addLock(shape, hit.point, w * wm * K, 0.052 * wm * K, color, 3, 0, 0.032, headSet, 0.65, false);
+            addLock(shape, hit.point, w * wm * K, 0.052 * wm * K, color, 3, 0, 0.032, headSet, 0.65, false, headSet, false);
           }
         }
       }
@@ -910,7 +985,7 @@ export function generateFurInstances(
               (0.010 * smoothstep(0, 0.3, t) + raise + bangsRaiseBoost) * K +
               eyeClear(p)
           );
-          addLock(shape, hit.point, w * wm * K, 0.058 * wm * K, color, 3, 0, 0.028, headSet, 0.62, false);
+          addLock(shape, hit.point, w * wm * K, 0.058 * wm * K, color, 3, 0, 0.028, headSet, 0.62, false, headSet, false);
         }
       }
       // Lapisan atas bertumpuk agar terlihat mengembang bulat khas Highland
@@ -932,7 +1007,7 @@ export function generateFurInstances(
             (0.012 * smoothstep(0, 0.3, t) + 0.024 + bangsRaiseBoost) * K +
             eyeClear(p)
         );
-        addLock(shape, hit.point, w * K, 0.056 * K, color, 3, 0, 0.026, headSet, 0.60, false);
+        addLock(shape, hit.point, w * K, 0.056 * K, color, 3, 0, 0.026, headSet, 0.60, false, headSet, false);
       }
       return;
     }
@@ -952,7 +1027,7 @@ export function generateFurInstances(
           (_p, t) => [dir[0] - t * 0.25, dir[1] - t * 0.35, dir[2]],
           (p, t) => liftAt(t, bangsFlare) + (0.008 * smoothstep(0, 0.3, t) + raise + bangsRaiseBoost) * K + eyeClear(p)
         );
-        addLock(shape, hit.point, w * wm * K, 0.052 * wm * K, color, 3, 0, 0.035, headSet, 0.65, false);
+        addLock(shape, hit.point, w * wm * K, 0.052 * wm * K, color, 3, 0, 0.035, headSet, 0.65, false, headSet, false);
       }
     }
   };
@@ -975,7 +1050,7 @@ export function generateFurInstances(
           const c = hang(legPrims, cx, cz, o, top + rise * K, len * legLenMul * K * (0.9 + 0.2 * rnd()), flare);
           if (!c) continue;
           const inner = (cx >= 0 ? 1 : -1) * o[0] < -0.45;
-          addLock(c, c.root, 0.07 * K, 0.034 * K, legColor, inner ? 2 : 1, group, 0.015, legPrims, li === 0 ? 1 : 0.35);
+          addLock(c, c.root, 0.07 * K, 0.034 * K, legColor, inner ? 2 : 1, group, 0.015, legPrims, li === 0 ? 1 : 0.35, true, noHeadPrims, false, li === 1 ? 0.55 : 0.25);
         }
       });
     }
@@ -997,19 +1072,22 @@ export function generateFurInstances(
           nrms.push(h.normal);
         }
         if (path.length < NS) continue;
-        addLock({ path, nrms }, path[0], 0.085 * K, 0.034 * K, coat, 1, 4, 0.02);
+        addLock({ path, nrms }, path[0], 0.085 * K, 0.034 * K, coat, 1, 4, 0.02, torso, 1, true, torso, true);
       }
     }
   };
 
   // ---------- 9. Pengisi: cari kulit yang masih terbuka, tambal ----------
   const allLegs = prims.filter((p) => p.id === 'legs-front' || p.id === 'legs-back');
-  const covered: { p: Vec3; r: number }[] = [];
+  const headCovered: { p: Vec3; r: number }[] = [];
+  const torsoCovered: { p: Vec3; r: number }[] = [];
+  const legCovered: { p: Vec3; r: number }[] = [];
   const mark = (plan: LockPlan) => {
+    const target = plan.group <= 1 ? headCovered : plan.group >= 5 ? legCovered : torsoCovered;
     for (let k = 1; k <= 9; k++) {
       const t = k / (NS - 1);
       const swell = t < 0.35 ? 0.62 + 0.38 * (t / 0.35) : 1 - Math.pow((t - 0.35) / 0.65, 1.7);
-      covered.push({ p: plan.path[k], r: plan.w * swell + 0.018 * K });
+      target.push({ p: plan.path[k], r: plan.w * swell + 0.018 * K });
     }
   };
   const fillGaps = () => {
@@ -1025,15 +1103,17 @@ export function generateFurInstances(
       [gaps[i], gaps[j]] = [gaps[j], gaps[i]];
     }
     for (const { p, n } of gaps) {
-      if (p[1] < floorY + 0.16 * K || inBib(p) || nearTail(p)) continue;
-      if (covered.some((c) => dist3(c.p, p) < c.r)) continue;
+      if (p[1] < floorY + 0.16 * K || inBib(p, n) || nearTail(p)) continue;
       const head = headSet.length > 0 && dist(headSet, p) < 0.03;
       const leg = !head && p[1] < bc[1] - ry * 0.55 && allLegs.length > 0 && dist(allLegs, p) < 0.04;
+      const cov = head ? headCovered : leg ? legCovered : torsoCovered;
+      if (cov.some((c) => dist3(c.p, p) < c.r)) continue;
       if (head && (!has('head', 'crown') || isFace(p))) continue;
       if (leg && !has('legFront', 'legBack')) continue;
       if (!head && !leg && (!has('body', 'skirt') || (!params.underbellyFur && n[1] < -0.42))) continue;
       if (!head && !leg && dist(torso, p) > 0.03) continue; // moncong dll
       const set = head ? headSet : leg ? allLegs : torso;
+      const skinSet = head ? headSet : leg ? noHeadPrims : torso;
       const f: Vec3 = leg ? [0, -1, 0]
         : head ? headDown
           : n[1] > 0.6 || n[1] < -0.42 ? [0, -0.25, -1] : [0, -1, -0.35];
@@ -1053,14 +1133,18 @@ export function generateFurInstances(
               : 1.0
           : styleBodyLen;
       const length = (leg ? 0.17 : head ? 0.21 : 0.27) * gapLenMul * K;
-      // pangkal digeser ke hulu supaya bagian terlebar jatuh di celah
-      const root = snap(set, sb(p, sc(dir, length * 0.35)));
-      if (head && isFace(root)) continue;
+      // pangkal digeser ke hulu supaya bagian terlebar jatuh di celah (jangan masuk volume lain)
+      let root = snap(set, sb(p, sc(dir, length * 0.35)));
+      if (head && dist(torso, root) < -0.02) root = p;
+      if (!head && !leg && headSet.length > 0 && dist(headSet, root) < -0.02) root = p;
+      if (head && (isFace(root) || dist(torso, root) < -0.02)) continue;
+      if (!head && !leg && headSet.length > 0 && dist(headSet, root) < -0.02) continue;
       const shape = trace(root, length, () => f, (_q, t) => liftAt(t, 0) - 0.002 * K, set);
-      if (head && shape.path.some(isFace)) continue;
+      if (head && shape.path.some((q) => isFace(q) || dist(torso, q) < -0.025)) continue;
+      if (!head && !leg && headSet.length > 0 && shape.path.some((q) => dist(headSet, q) < -0.025)) continue;
       const group = head ? 1 : leg ? 5 + (p[2] > bc[2] ? 0 : 2) + (p[0] >= 0 ? 0 : 1) : 4;
       const gapColor = head ? headColor : leg ? legColor : skirtColor;
-      addLock(shape, root, (leg ? 0.066 : 0.085) * K, 0.034 * K, gapColor, 1, group, 0.015, set);
+      addLock(shape, root, (leg ? 0.066 : 0.085) * K, 0.034 * K, gapColor, 1, group, 0.015, set, 1, true, skinSet, !leg && !head);
       mark(plans[plans.length - 1]);
     }
   };
@@ -1084,6 +1168,7 @@ export function generateFurInstances(
   const metaArr: number[] = [];
   const boneIdxArr: number[] = [];
   const boneWgtArr: number[] = [];
+  const hangArr: number[] = [];
   const triIdxArr: number[] = [];
   const wireIdxArr: number[] = [];
   const objFaceArr: number[] = [];
@@ -1137,10 +1222,11 @@ export function generateFurInstances(
       positionsArr.push(p[0], p[1], p[2]);
       colorsArr.push(clamp01(plan.color[0]), clamp01(plan.color[1]), clamp01(plan.color[2]));
       metaArr.push(uvT, across, fur.roughness, plan.phase);
-      const w = plan.anchor ?? p;
-      const sk = computePointSkinWeights(w[0], w[1], w[2], prims, rig);
+      const w = plan.perVertexSkin || !plan.anchor ? p : plan.anchor;
+      const sk = computePointSkinWeights(w[0], w[1], w[2], plan.skinPrims ?? torso, rig);
       boneIdxArr.push(...sk.idx);
       boneWgtArr.push(...sk.wgt);
+      hangArr.push(plan.hangWeight);
     };
 
     for (let i = 0; i < NR; i++) {
@@ -1180,7 +1266,12 @@ export function generateFurInstances(
         center = ad(basePos, sc(B, plan.wave * Math.sin(t * 4.6 + plan.phase) * t));
       }
       if (i === NR - 1) {
-        addVert(center, 1, 0);
+        const wTip = Math.max(0.0008, plan.w * 0.14);
+        const hTip = Math.max(0.0008, plan.h * 0.14);
+        for (const [u, v] of sec) {
+          const q = ad(center, sc(B, u * wTip));
+          addVert(ad(q, sc(N, v * hTip)), 1, u);
+        }
         break;
       }
       const swell =
@@ -1225,7 +1316,30 @@ export function generateFurInstances(
       triIdxArr.push(base + x, base + y, base + z);
       totalTris++;
     };
-    const tip = verts.length - 1;
+    const pushFurQuad = (v0: number, v1: number, v2: number, v3: number) => {
+      tri(v0, v1, v2);
+      tri(v0, v2, v3);
+      objFaceArr.push(base + v0, base + v1, base + v2, base + v3);
+      totalQuads++;
+    };
+    const pushFurCap = (ringStart: number, reverse: boolean) => {
+      const half = Math.floor(NA / 2);
+      const idxAt = (idx: number) =>
+        ringStart + (reverse ? (NA - idx) % NA : idx % NA);
+      for (let k = 0; k < half - 1; k++) {
+        const i0 = k === 0 ? 0 : NA - k;
+        const i1 = k + 1;
+        const i2 = k + 2;
+        const i3 = NA - 1 - k;
+        const v0 = idxAt(i0);
+        const v1 = idxAt(i1);
+        const v2 = idxAt(i2);
+        const v3 = idxAt(i3);
+        pushFurQuad(v0, v1, v2, v3);
+        wireIdxArr.push(base + v0, base + v1, base + v1, base + v2, base + v2, base + v3, base + v3, base + v0);
+      }
+    };
+
     for (let i = 0; i < NR - 1; i++) {
       for (let j = 0; j < NA; j++) {
         const j2 = (j + 1) % NA;
@@ -1233,24 +1347,13 @@ export function generateFurInstances(
         const b = i * NA + j2;
         // sisi bawah di pangkal tertimbun kulit: tidak dibuat
         if (!plan.hang && ts[i + 1] <= 0.46 && (sec[j][1] < 0 || sec[j2][1] < 0)) continue;
-        if (i === NR - 2) {
-          tri(a, b, tip);
-          objFaceArr.push(base + a, base + b, base + tip, 0xffffffff);
-          wireIdxArr.push(base + a, base + tip);
-        } else {
-          tri(a, b, b + NA);
-          tri(a, b + NA, a + NA);
-          objFaceArr.push(base + a, base + b, base + b + NA, base + a + NA);
-          wireIdxArr.push(base + a, base + a + NA, base + a, base + b);
-          totalQuads++;
-        }
+        pushFurQuad(a, b, b + NA, a + NA);
+        wireIdxArr.push(base + a, base + a + NA, base + a, base + b);
       }
     }
+    pushFurCap((NR - 1) * NA, false);
     if (plan.hang) {
-      for (let j = 1; j < NA - 1; j++) {
-        tri(0, j + 1, j);
-        objFaceArr.push(base, base + j + 1, base + j, 0xffffffff);
-      }
+      pushFurCap(0, true);
     }
 
     for (let i = 0; i < verts.length; i++) {
@@ -1269,6 +1372,7 @@ export function generateFurInstances(
     meta: new Float32Array(metaArr),
     boneIndices: new Float32Array(boneIdxArr),
     boneWeights: new Float32Array(boneWgtArr),
+    hangWeights: new Float32Array(hangArr),
     indices: new Uint32Array(triIdxArr),
     wireIndices: new Uint32Array(wireIdxArr),
     objFaces: new Uint32Array(objFaceArr),
