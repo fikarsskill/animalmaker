@@ -26,7 +26,7 @@ import {
   type FurMeshBuffers,
 } from './furBuilder';
 import type { GeneratedMesh } from './marchingCubes';
-import type { Vec3 } from '../types/animal';
+import type { EarStyle, HairCrestStyle, HoofStyle, Vec3 } from '../types/animal';
 
 interface RawMeshData {
   positions: number[];
@@ -93,6 +93,39 @@ function pushQuad(
   mesh.quadFaces.push(base, base + 1, base + 2, base + 5);
 }
 
+function pushQuadColored(
+  mesh: RawMeshData,
+  p0: Vec3,
+  p1: Vec3,
+  p2: Vec3,
+  p3: Vec3,
+  n0: Vec3,
+  n1: Vec3,
+  n2: Vec3,
+  n3: Vec3,
+  c0: Vec3,
+  c1: Vec3,
+  c2: Vec3,
+  c3: Vec3,
+  r0: number,
+  r1: number,
+  r2: number,
+  r3: number
+) {
+  const base = mesh.positions.length / 3;
+  mesh.positions.push(...p0, ...p1, ...p2, ...p0, ...p2, ...p3);
+  mesh.normals.push(...n0, ...n1, ...n2, ...n0, ...n2, ...n3);
+  mesh.colors.push(...c0, ...c1, ...c2, ...c0, ...c2, ...c3);
+  mesh.roughness.push(r0, r1, r2, r0, r2, r3);
+  mesh.wirePairs.push(
+    base, base + 1,
+    base + 1, base + 2,
+    base + 2, base + 5,
+    base + 5, base
+  );
+  mesh.quadFaces.push(base, base + 1, base + 2, base + 5);
+}
+
 function pushRingQuadCap(
   mesh: RawMeshData,
   ring: { p: Vec3; n: Vec3 }[],
@@ -118,6 +151,38 @@ function pushRingQuadCap(
     const v2 = get(i2);
     const v3 = get(i3);
     pushQuad(mesh, v0.p, v1.p, v2.p, v3.p, v0.n, v1.n, v2.n, v3.n, c, rough);
+  }
+}
+
+function pushRingQuadCapColored(
+  mesh: RawMeshData,
+  ring: { p: Vec3; n: Vec3; c: Vec3; r: number }[],
+  reverse: boolean,
+  overrideNormal?: Vec3
+) {
+  const n = ring.length;
+  if (n < 4) return;
+  const get = (idx: number) => {
+    const v = ring[reverse ? (n - idx) % n : idx % n];
+    return { p: v.p, n: overrideNormal ?? v.n, c: v.c, r: v.r };
+  };
+  const half = Math.floor(n / 2);
+  for (let k = 0; k < half - 1; k++) {
+    const i0 = k === 0 ? 0 : n - k;
+    const i1 = k + 1;
+    const i2 = k + 2;
+    const i3 = n - 1 - k;
+    const v0 = get(i0);
+    const v1 = get(i1);
+    const v2 = get(i2);
+    const v3 = get(i3);
+    pushQuadColored(
+      mesh,
+      v0.p, v1.p, v2.p, v3.p,
+      v0.n, v1.n, v2.n, v3.n,
+      v0.c, v1.c, v2.c, v3.c,
+      v0.r, v1.r, v2.r, v3.r
+    );
   }
 }
 
@@ -676,6 +741,764 @@ function appendCurvedHairLock(
   }
 }
 
+function appendSweepLock(
+  mesh: RawMeshData,
+  spine: { p: Vec3; rx: number; rz: number }[],
+  offset: Vec3,
+  tiltY: number,
+  tiltZ: number,
+  scaleLen: number,
+  c: Vec3,
+  rough: number,
+  segs = 8
+) {
+  const cy = Math.cos(tiltY), sy = Math.sin(tiltY);
+  const cz = Math.cos(tiltZ), sz = Math.sin(tiltZ);
+
+  const rotatePt = (v: Vec3): Vec3 => {
+    const x0 = v[0] * scaleLen;
+    const y0 = v[1] * scaleLen;
+    const z0 = v[2] * scaleLen;
+    const x1 = x0 * cz - y0 * sz;
+    const y1 = x0 * sz + y0 * cz;
+    const x2 = x1 * cy + z0 * sy;
+    const z2 = -x1 * sy + z0 * cy;
+    return [x2 + offset[0], y1 + offset[1], z2 + offset[2]];
+  };
+
+  const rotateDir = (v: Vec3): Vec3 => {
+    const x1 = v[0] * cz - v[1] * sz;
+    const y1 = v[0] * sz + v[1] * cz;
+    const x2 = x1 * cy + v[2] * sy;
+    const z2 = -x1 * sy + v[2] * cy;
+    return normalize3([x2, y1, z2]);
+  };
+
+  const rings: { p: Vec3; n: Vec3 }[][] = [];
+  for (let i = 0; i < spine.length; i++) {
+    const cur = spine[i];
+    const prev = spine[Math.max(0, i - 1)];
+    const next = spine[Math.min(spine.length - 1, i + 1)];
+    const tang = normalize3([
+      next.p[0] - prev.p[0],
+      next.p[1] - prev.p[1],
+      next.p[2] - prev.p[2],
+    ]);
+    let side: Vec3 = [1, 0, 0];
+    if (Math.abs(tang[0]) > 0.92) side = [0, 0, 1];
+    const upNorm = normalize3([
+      tang[1] * side[2] - tang[2] * side[1],
+      tang[2] * side[0] - tang[0] * side[2],
+      tang[0] * side[1] - tang[1] * side[0],
+    ]);
+    side = normalize3([
+      upNorm[1] * tang[2] - upNorm[2] * tang[1],
+      upNorm[2] * tang[0] - upNorm[0] * tang[2],
+      upNorm[0] * tang[1] - upNorm[1] * tang[0],
+    ]);
+    const dr = (next.rx - prev.rx) * 0.5;
+    const ds =
+      Math.hypot(
+        next.p[0] - prev.p[0],
+        next.p[1] - prev.p[1],
+        next.p[2] - prev.p[2]
+      ) || 0.1;
+
+    const row: { p: Vec3; n: Vec3 }[] = [];
+    for (let j = 0; j < segs; j++) {
+      const th = (j / segs) * Math.PI * 2;
+      const ct = Math.cos(th), st = Math.sin(th);
+      const px = cur.p[0] + side[0] * ct * cur.rx + upNorm[0] * st * cur.rz;
+      const py = cur.p[1] + side[1] * ct * cur.rx + upNorm[1] * st * cur.rz;
+      const pz = cur.p[2] + side[2] * ct * cur.rx + upNorm[2] * st * cur.rz;
+
+      let localN: Vec3;
+      if (cur.rx < 1e-4) {
+        localN = tang;
+      } else {
+        const nx = (ct / Math.max(0.05, cur.rx)) * ds;
+        const nyz = (st / Math.max(0.05, cur.rz)) * ds;
+        localN = normalize3([
+          side[0] * nx + upNorm[0] * nyz - tang[0] * dr,
+          side[1] * nx + upNorm[1] * nyz - tang[1] * dr,
+          side[2] * nx + upNorm[2] * nyz - tang[2] * dr,
+        ]);
+      }
+
+      row.push({
+        p: rotatePt([px, py, pz]),
+        n: rotateDir(localN),
+      });
+    }
+    rings.push(row);
+  }
+
+  for (let i = 0; i < spine.length - 1; i++) {
+    const r0 = spine[i].rx > 1e-4;
+    const r1 = spine[i + 1].rx > 1e-4;
+    if (r0 && r1) {
+      for (let j = 0; j < segs; j++) {
+        const jn = (j + 1) % segs;
+        const a = rings[i][j];
+        const b = rings[i + 1][j];
+        const d = rings[i + 1][jn];
+        const e = rings[i][jn];
+        pushQuad(mesh, a.p, b.p, d.p, e.p, a.n, b.n, d.n, e.n, c, rough);
+      }
+    } else if (r0 && !r1) {
+      const tipCenter = rings[i + 1][0].p;
+      const tipN = rings[i + 1][0].n;
+      const capRing = rings[i].map((v) => ({
+        p: [
+          v.p[0] * 0.22 + tipCenter[0] * 0.78,
+          v.p[1] * 0.22 + tipCenter[1] * 0.78,
+          v.p[2] * 0.22 + tipCenter[2] * 0.78,
+        ] as Vec3,
+        n: normalize3([v.n[0] + tipN[0], v.n[1] + tipN[1], v.n[2] + tipN[2]]),
+      }));
+      for (let j = 0; j < segs; j++) {
+        const jn = (j + 1) % segs;
+        const a = rings[i][j];
+        const b = capRing[j];
+        const d = capRing[jn];
+        const e = rings[i][jn];
+        pushQuad(mesh, a.p, b.p, d.p, e.p, a.n, b.n, d.n, e.n, c, rough);
+      }
+      pushRingQuadCap(mesh, capRing, c, rough, true, tipN);
+    } else if (!r0 && r1) {
+      const baseCenter = rings[i][0].p;
+      const baseN = rings[i][0].n;
+      const capRing = rings[i + 1].map((v) => ({
+        p: [
+          v.p[0] * 0.22 + baseCenter[0] * 0.78,
+          v.p[1] * 0.22 + baseCenter[1] * 0.78,
+          v.p[2] * 0.22 + baseCenter[2] * 0.78,
+        ] as Vec3,
+        n: normalize3([v.n[0] + baseN[0], v.n[1] + baseN[1], v.n[2] + baseN[2]]),
+      }));
+      for (let j = 0; j < segs; j++) {
+        const jn = (j + 1) % segs;
+        const a = capRing[j];
+        const b = rings[i + 1][j];
+        const d = rings[i + 1][jn];
+        const e = capRing[jn];
+        pushQuad(mesh, a.p, b.p, d.p, e.p, a.n, b.n, d.n, e.n, c, rough);
+      }
+      pushRingQuadCap(mesh, capRing, c, rough, false, baseN);
+    }
+  }
+}
+
+function buildStyledHoofMesh(
+  m: RawMeshData,
+  style: HoofStyle | undefined,
+  c: Vec3,
+  r: number
+) {
+  switch (style) {
+    case 'clovenClassic': {
+      // Twin symmetrical cow hoof toes separated by a clear central cleft + unified pastern collar
+      for (const side of [-1, 1]) {
+        const toeProfile = [
+          { y: -0.46, r: 0.0, xOff: side * 0.44, zOff: 0.04 },
+          { y: -0.46, r: 0.56, xOff: side * 0.46, zOff: 0.05, sx: 0.90, sz: 1.85 },
+          { y: -0.20, r: 0.54, xOff: side * 0.44, zOff: 0.03, sx: 0.90, sz: 1.80 },
+          { y: 0.14, r: 0.49, xOff: side * 0.36, zOff: 0.0, sx: 0.95, sz: 1.65 },
+          { y: 0.34, r: 0.0, xOff: side * 0.30, zOff: 0.0 },
+        ];
+        appendLatheProfile(m, toeProfile, c, r, 10);
+      }
+      const cuff = [
+        { y: 0.06, r: 0.0 },
+        { y: 0.12, r: 0.92, sx: 0.98, sz: 0.96 },
+        { y: 0.36, r: 0.90, sx: 0.96, sz: 0.94 },
+        { y: 0.54, r: 0.84, sx: 0.95, sz: 0.92 },
+        { y: 0.62, r: 0.0 },
+      ];
+      appendLatheProfile(m, cuff, c, r, 12);
+      return;
+    }
+    case 'chiselPoint': {
+      // Sleek angular forward-pointing chisel hoof with tall heel
+      const profile = [
+        { y: -0.46, r: 0.0, zOff: 0.16 },
+        { y: -0.46, r: 0.96, zOff: 0.18, sx: 0.84, sz: 1.24 },
+        { y: -0.24, r: 0.96, zOff: 0.14, sx: 0.86, sz: 1.18 },
+        { y: 0.08, r: 0.92, zOff: 0.06, sx: 0.90, sz: 1.06 },
+        { y: 0.44, r: 0.85, zOff: 0.0, sx: 0.94, sz: 0.96 },
+        { y: 0.62, r: 0.0, zOff: 0.0 },
+      ];
+      appendLatheProfile(m, profile, c, r, 10);
+      return;
+    }
+    case 'flaredDraft': {
+      // Wide heavy flared bell-hoof with sculpted thick sole rim
+      const profile = [
+        { y: -0.46, r: 0.0 },
+        { y: -0.46, r: 1.24, sx: 1.06, sz: 1.08 },
+        { y: -0.32, r: 1.26, sx: 1.06, sz: 1.08 },
+        { y: -0.14, r: 1.10, sx: 1.02, sz: 1.04 },
+        { y: 0.22, r: 0.94, sx: 0.98, sz: 0.98 },
+        { y: 0.48, r: 0.86, sx: 0.95, sz: 0.95 },
+        { y: 0.62, r: 0.0 },
+      ];
+      appendLatheProfile(m, profile, c, r, 12);
+      return;
+    }
+    case 'roundedChubby': {
+      // Plump cushioned rounded hoof with twin front toe puffs
+      const profile = [
+        { y: -0.46, r: 0.0 },
+        { y: -0.45, r: 0.96, sx: 1.04, sz: 1.04 },
+        { y: -0.24, r: 1.14, sx: 1.06, sz: 1.06 },
+        { y: 0.10, r: 1.04, sx: 1.02, sz: 1.02 },
+        { y: 0.44, r: 0.88 },
+        { y: 0.62, r: 0.0 },
+      ];
+      appendLatheProfile(m, profile, c, r, 12);
+      appendSphere(m, -0.42, -0.28, 0.74, 0.34, 0.18, 0.34, c, r, 4, 8);
+      appendSphere(m, 0.42, -0.28, 0.74, 0.34, 0.18, 0.34, c, r, 4, 8);
+      return;
+    }
+    case 'ridgeArmored': {
+      // Faceted 8-sided armored bull hoof with protruding coronet ridge bands
+      const profile = [
+        { y: -0.46, r: 0.0 },
+        { y: -0.46, r: 1.08, sx: 0.98, sz: 1.08 },
+        { y: -0.22, r: 1.02, sx: 0.98, sz: 1.04 },
+        { y: 0.06, r: 0.94, sx: 0.96, sz: 1.00 },
+        { y: 0.16, r: 1.12, sx: 1.04, sz: 1.06 },
+        { y: 0.28, r: 0.94, sx: 0.98, sz: 0.98 },
+        { y: 0.40, r: 1.08, sx: 1.02, sz: 1.02 },
+        { y: 0.52, r: 0.88 },
+        { y: 0.62, r: 0.0 },
+      ];
+      appendLatheProfile(m, profile, c, Math.min(r, 0.32), 8);
+      return;
+    }
+    case 'royalTipped': {
+      // Sculpted booted hoof with upturned curved royal toe tip + coronet cuff
+      const base = [
+        { y: -0.46, r: 0.0 },
+        { y: -0.46, r: 1.04, zOff: 0.04, sx: 0.96, sz: 1.08 },
+        { y: -0.14, r: 0.98, zOff: 0.02, sx: 0.96, sz: 1.02 },
+        { y: 0.22, r: 1.06, zOff: 0.0, sx: 1.04, sz: 1.04 },
+        { y: 0.44, r: 0.88 },
+        { y: 0.62, r: 0.0 },
+      ];
+      appendLatheProfile(m, base, c, r, 12);
+      const curlPts: Vec3[] = [
+        [0, -0.30, 0.55],
+        [0, -0.34, 0.82],
+        [0, -0.30, 1.06],
+        [0, -0.18, 1.24],
+        [0, 0.0, 1.32],
+        [0, 0.14, 1.24],
+      ];
+      const curlR = [0, 0.44, 0.36, 0.24, 0.12, 0];
+      const curlCols = curlPts.map(() => c);
+      appendTaperedBranch(m, curlPts, curlR, curlCols, r, 10);
+      return;
+    }
+    case 'splitStag': {
+      // Sleek elongated split stag hoof + twin rear dewclaws
+      for (const side of [-1, 1]) {
+        const stagToe = [
+          { y: -0.46, r: 0.0, xOff: side * 0.38, zOff: 0.14 },
+          { y: -0.46, r: 0.44, xOff: side * 0.40, zOff: 0.14, sx: 0.88, sz: 2.15 },
+          { y: -0.18, r: 0.44, xOff: side * 0.38, zOff: 0.08, sx: 0.90, sz: 1.95 },
+          { y: 0.16, r: 0.42, xOff: side * 0.32, zOff: 0.02, sx: 0.94, sz: 1.65 },
+          { y: 0.36, r: 0.0, xOff: side * 0.28, zOff: 0.0 },
+        ];
+        appendLatheProfile(m, stagToe, c, r, 10);
+        // Rear dewclaw nub
+        appendSphere(m, side * 0.42, 0.16, -0.74, 0.22, 0.20, 0.24, c, r, 4, 8);
+      }
+      const cuff = [
+        { y: 0.06, r: 0.0 },
+        { y: 0.14, r: 0.88, sx: 0.92, sz: 0.98 },
+        { y: 0.42, r: 0.84, sx: 0.90, sz: 0.94 },
+        { y: 0.62, r: 0.0 },
+      ];
+      appendLatheProfile(m, cuff, c, r, 12);
+      return;
+    }
+    case 'triSprint': {
+      // Three-pronged ("cagak 3") sprint hoof: 3 splayed forward claws + agile rear spur
+      const centerProng = [
+        { y: -0.46, r: 0.0, xOff: 0.0, zOff: 0.36 },
+        { y: -0.46, r: 0.34, xOff: 0.0, zOff: 0.38, sx: 0.78, sz: 2.30 },
+        { y: -0.22, r: 0.35, xOff: 0.0, zOff: 0.28, sx: 0.80, sz: 2.05 },
+        { y: 0.14, r: 0.34, xOff: 0.0, zOff: 0.10, sx: 0.85, sz: 1.60 },
+        { y: 0.36, r: 0.0, xOff: 0.0, zOff: 0.04 },
+      ];
+      appendLatheProfile(m, centerProng, c, r, 10);
+
+      for (const side of [-1, 1]) {
+        const sideProng = [
+          { y: -0.46, r: 0.0, xOff: side * 0.66, zOff: 0.18 },
+          { y: -0.46, r: 0.32, xOff: side * 0.66, zOff: 0.18, sx: 0.78, sz: 2.05 },
+          { y: -0.22, r: 0.33, xOff: side * 0.56, zOff: 0.12, sx: 0.82, sz: 1.85 },
+          { y: 0.14, r: 0.34, xOff: side * 0.38, zOff: 0.02, sx: 0.88, sz: 1.50 },
+          { y: 0.36, r: 0.0, xOff: side * 0.28, zOff: 0.0 },
+        ];
+        appendLatheProfile(m, sideProng, c, r, 10);
+      }
+
+      // Agile rear sprint spur
+      appendSphere(m, 0.0, 0.10, -0.78, 0.20, 0.18, 0.30, c, r, 4, 8);
+
+      const cuff = [
+        { y: 0.08, r: 0.0 },
+        { y: 0.16, r: 0.86, sx: 0.96, sz: 0.94 },
+        { y: 0.44, r: 0.82, sx: 0.94, sz: 0.92 },
+        { y: 0.62, r: 0.0 },
+      ];
+      appendLatheProfile(m, cuff, c, r, 12);
+      return;
+    }
+    case 'sumoPlate': {
+      // Wide, low-slung Wagyu Sumo armored hoof: twin broad shield plates + flared side bumper + anchor heel
+      const armorR = Math.min(r, 0.28);
+      for (const side of [-1, 1]) {
+        const shieldPlate = [
+          { y: -0.46, r: 0.0, xOff: side * 0.48, zOff: 0.14 },
+          { y: -0.46, r: 0.62, xOff: side * 0.50, zOff: 0.16, sx: 1.04, sz: 1.52 },
+          { y: -0.24, r: 0.60, xOff: side * 0.48, zOff: 0.10, sx: 1.02, sz: 1.44 },
+          { y: 0.08, r: 0.52, xOff: side * 0.38, zOff: 0.02, sx: 0.98, sz: 1.28 },
+          { y: 0.32, r: 0.0, xOff: side * 0.30, zOff: 0.0 },
+        ];
+        appendLatheProfile(m, shieldPlate, c, armorR, 8);
+        // Side armor flange bumper
+        appendSphere(m, side * 0.94, -0.24, 0.02, 0.32, 0.24, 0.56, c, armorR, 4, 8);
+      }
+      // Broad rear ground-anchor heel
+      appendSphere(m, 0.0, -0.20, -0.68, 0.48, 0.26, 0.36, c, armorR, 4, 8);
+
+      // Stepped octagonal armor cuff
+      const armorCuff = [
+        { y: 0.04, r: 0.0 },
+        { y: 0.10, r: 1.06, sx: 1.08, sz: 1.02 },
+        { y: 0.24, r: 1.18, sx: 1.10, sz: 1.04 },
+        { y: 0.36, r: 0.98, sx: 1.04, sz: 0.98 },
+        { y: 0.48, r: 1.10, sx: 1.06, sz: 1.00 },
+        { y: 0.58, r: 0.90 },
+        { y: 0.64, r: 0.0 },
+      ];
+      appendLatheProfile(m, armorCuff, c, armorR, 8);
+      return;
+    }
+    case 'cleatCharge': {
+      // Athletic forward-thrusting Limousin charger hoof: twin elongated chisel blades + rear traction cleat
+      for (const side of [-1, 1]) {
+        const bladeToe = [
+          { y: -0.46, r: 0.0, xOff: side * 0.40, zOff: 0.28 },
+          { y: -0.46, r: 0.48, xOff: side * 0.42, zOff: 0.28, sx: 0.86, sz: 2.02 },
+          { y: -0.22, r: 0.48, xOff: side * 0.40, zOff: 0.20, sx: 0.88, sz: 1.88 },
+          { y: 0.14, r: 0.44, xOff: side * 0.34, zOff: 0.06, sx: 0.92, sz: 1.56 },
+          { y: 0.34, r: 0.0, xOff: side * 0.28, zOff: 0.0 },
+        ];
+        appendLatheProfile(m, bladeToe, c, r, 10);
+      }
+      // Athletic rear push-off traction cleat for long-stride bounding
+      appendSphere(m, 0.0, -0.14, -0.74, 0.34, 0.22, 0.38, c, r, 4, 8);
+
+      const cuff = [
+        { y: 0.06, r: 0.0 },
+        { y: 0.14, r: 0.90, sx: 0.94, sz: 1.02 },
+        { y: 0.42, r: 0.86, sx: 0.92, sz: 0.98 },
+        { y: 0.62, r: 0.0 },
+      ];
+      appendLatheProfile(m, cuff, c, r, 12);
+      return;
+    }
+    default: {
+      const profile = [
+        { y: -0.46, r: 0.0 },
+        { y: -0.46, r: 1.06 },
+        { y: -0.22, r: 1.04 },
+        { y: 0.18, r: 0.96 },
+        { y: 0.48, r: 0.88 },
+        { y: 0.62, r: 0.0 },
+      ];
+      appendLatheProfile(m, profile, c, r, 12);
+    }
+  }
+}
+
+function buildStyledHairCrestMesh(
+  m: RawMeshData,
+  style: HairCrestStyle | undefined,
+  c: Vec3,
+  r: number
+) {
+  // Forward brow lock curve helper (drapes from forehead down/forward)
+  const browLock: { p: Vec3; rx: number; rz: number }[] = [
+    { p: [0, -0.10, -0.02], rx: 0.0, rz: 0.0 },
+    { p: [0, 0.02, 0.0], rx: 0.28, rz: 0.18 },
+    { p: [0, 0.28, 0.08], rx: 0.31, rz: 0.20 },
+    { p: [0, 0.50, 0.26], rx: 0.29, rz: 0.18 },
+    { p: [0, 0.58, 0.54], rx: 0.24, rz: 0.15 },
+    { p: [0, 0.50, 0.82], rx: 0.17, rz: 0.11 },
+    { p: [0, 0.34, 1.04], rx: 0.09, rz: 0.06 },
+    { p: [0, 0.16, 1.18], rx: 0.0, rz: 0.0 },
+  ];
+
+  // Swept-back flame/ridge lock (sweeps up and backward -Z, great for Longhorn)
+  const sweptBackLock: { p: Vec3; rx: number; rz: number }[] = [
+    { p: [0, -0.10, 0.04], rx: 0.0, rz: 0.0 },
+    { p: [0, 0.04, 0.02], rx: 0.24, rz: 0.22 },
+    { p: [0, 0.32, -0.08], rx: 0.24, rz: 0.21 },
+    { p: [0, 0.58, -0.28], rx: 0.20, rz: 0.17 },
+    { p: [0, 0.72, -0.56], rx: 0.14, rz: 0.12 },
+    { p: [0, 0.72, -0.84], rx: 0.08, rz: 0.07 },
+    { p: [0, 0.62, -1.06], rx: 0.0, rz: 0.0 },
+  ];
+
+  // Playful Holstein cowlick curl (curls up & hooks forward at the tip)
+  const cowlickCurl: { p: Vec3; rx: number; rz: number }[] = [
+    { p: [0, -0.10, 0.0], rx: 0.0, rz: 0.0 },
+    { p: [0, 0.04, 0.0], rx: 0.26, rz: 0.20 },
+    { p: [0, 0.34, -0.02], rx: 0.27, rz: 0.20 },
+    { p: [0.06, 0.64, 0.06], rx: 0.23, rz: 0.18 },
+    { p: [0.14, 0.84, 0.28], rx: 0.18, rz: 0.15 },
+    { p: [0.18, 0.86, 0.54], rx: 0.12, rz: 0.10 },
+    { p: [0.14, 0.72, 0.70], rx: 0.06, rz: 0.06 },
+    { p: [0.08, 0.58, 0.62], rx: 0.0, rz: 0.0 },
+  ];
+
+  // Heavy rounded shaggy mop lock (broad & plush for Galloway)
+  const shaggyMopLock: { p: Vec3; rx: number; rz: number }[] = [
+    { p: [0, -0.10, -0.02], rx: 0.0, rz: 0.0 },
+    { p: [0, 0.04, 0.02], rx: 0.36, rz: 0.24 },
+    { p: [0, 0.28, 0.16], rx: 0.39, rz: 0.26 },
+    { p: [0, 0.42, 0.42], rx: 0.36, rz: 0.24 },
+    { p: [0, 0.34, 0.72], rx: 0.28, rz: 0.19 },
+    { p: [0, 0.12, 0.94], rx: 0.18, rz: 0.13 },
+    { p: [0, -0.10, 1.04], rx: 0.0, rz: 0.0 },
+  ];
+
+  // Graceful Jersey center-parted doe/fawn curtain wave
+  const fawnCurtainLock: { p: Vec3; rx: number; rz: number }[] = [
+    { p: [0, -0.10, -0.02], rx: 0.0, rz: 0.0 },
+    { p: [0, 0.03, 0.02], rx: 0.22, rz: 0.16 },
+    { p: [0, 0.26, 0.12], rx: 0.25, rz: 0.17 },
+    { p: [0, 0.44, 0.34], rx: 0.22, rz: 0.15 },
+    { p: [0, 0.48, 0.62], rx: 0.17, rz: 0.12 },
+    { p: [0, 0.36, 0.88], rx: 0.11, rz: 0.08 },
+    { p: [0, 0.16, 1.06], rx: 0.05, rz: 0.04 },
+    { p: [0, 0.02, 1.12], rx: 0.0, rz: 0.0 },
+  ];
+
+  // Swept royal tiara plume for Jersey T4-T5
+  const royalPlumeLock: { p: Vec3; rx: number; rz: number }[] = [
+    { p: [0, -0.10, 0.0], rx: 0.0, rz: 0.0 },
+    { p: [0, 0.05, 0.0], rx: 0.21, rz: 0.17 },
+    { p: [0, 0.34, 0.04], rx: 0.23, rz: 0.18 },
+    { p: [0, 0.62, 0.16], rx: 0.19, rz: 0.15 },
+    { p: [0, 0.78, 0.36], rx: 0.13, rz: 0.10 },
+    { p: [0, 0.80, 0.56], rx: 0.07, rz: 0.06 },
+    { p: [0, 0.70, 0.68], rx: 0.0, rz: 0.0 },
+  ];
+
+  // Glossy Wagyu Samurai Chonmage topknot (rises tall, sweeps boldly forward into a lacquered crest)
+  const samuraiTopknotLock: { p: Vec3; rx: number; rz: number }[] = [
+    { p: [0, -0.10, -0.06], rx: 0.0, rz: 0.0 },
+    { p: [0, 0.06, -0.04], rx: 0.28, rz: 0.24 },
+    { p: [0, 0.42, -0.02], rx: 0.25, rz: 0.22 },
+    { p: [0, 0.72, 0.08], rx: 0.30, rz: 0.21 },
+    { p: [0, 0.82, 0.34], rx: 0.26, rz: 0.18 },
+    { p: [0, 0.74, 0.64], rx: 0.16, rz: 0.12 },
+    { p: [0, 0.58, 0.84], rx: 0.0, rz: 0.0 },
+  ];
+
+  // Swept Kabuto side wing flare (sweeps outward & slightly backward over temples)
+  const kabutoWingLock: { p: Vec3; rx: number; rz: number }[] = [
+    { p: [0, -0.08, 0.0], rx: 0.0, rz: 0.0 },
+    { p: [0, 0.05, 0.0], rx: 0.24, rz: 0.17 },
+    { p: [0, 0.28, -0.06], rx: 0.26, rz: 0.18 },
+    { p: [0, 0.48, -0.22], rx: 0.21, rz: 0.15 },
+    { p: [0, 0.54, -0.46], rx: 0.13, rz: 0.10 },
+    { p: [0, 0.46, -0.68], rx: 0.0, rz: 0.0 },
+  ];
+
+  // Limousin French Lion-Pompadour crest (bold forward sweep with lifted flame silhouette)
+  const pompadourLock: { p: Vec3; rx: number; rz: number }[] = [
+    { p: [0, -0.10, -0.04], rx: 0.0, rz: 0.0 },
+    { p: [0, 0.06, 0.0], rx: 0.30, rz: 0.22 },
+    { p: [0, 0.40, 0.10], rx: 0.33, rz: 0.23 },
+    { p: [0, 0.66, 0.34], rx: 0.28, rz: 0.20 },
+    { p: [0, 0.72, 0.66], rx: 0.20, rz: 0.14 },
+    { p: [0, 0.56, 0.94], rx: 0.11, rz: 0.08 },
+    { p: [0, 0.34, 1.12], rx: 0.0, rz: 0.0 },
+  ];
+
+  // Coiled Hereford spiral curl puff
+  const appendCurlPuff = (target: RawMeshData, px: number, py: number, pz: number, rx: number, ry: number, rz: number, yaw = 0) => {
+    appendSphere(target, px, py, pz, rx, ry, rz, c, r, 5, 10);
+    const dx = Math.sin(yaw) * rx * 0.42;
+    const dz = Math.cos(yaw) * rz * 0.42;
+    appendSphere(target, px + dx, py + ry * 0.46, pz + dz, rx * 0.62, ry * 0.58, rz * 0.62, c, r, 4, 8);
+  };
+
+  switch (style) {
+    // --- HOLSTEIN: Asymmetric side-parted wave + playful cowlick curl ---
+    case 'holsteinBase': {
+      appendHemisphere(m, 0.04, 0, 0.02, 0.62, 0.34, 0.48, c, r, 4, 10);
+      appendSweepLock(m, cowlickCurl, [0.06, 0.04, -0.04], -0.18, -0.15, 0.92, c, r, 8);
+      appendSweepLock(m, browLock, [0.16, 0.0, 0.04], 0.48, -0.34, 0.94, c, r, 8);
+      appendSweepLock(m, browLock, [0.36, -0.02, -0.02], 0.68, -0.48, 0.84, c, r, 8);
+      appendSweepLock(m, browLock, [-0.18, -0.01, 0.02], 0.28, -0.12, 0.86, c, r, 8);
+      return;
+    }
+    case 'holsteinMid': {
+      appendHemisphere(m, 0.03, 0, 0.02, 0.70, 0.38, 0.54, c, r, 4, 10);
+      appendSweepLock(m, cowlickCurl, [0.04, 0.05, -0.04], -0.16, -0.12, 1.08, c, r, 8);
+      appendSweepLock(m, cowlickCurl, [-0.14, 0.02, -0.08], -0.42, 0.20, 0.90, c, r, 8);
+      appendSweepLock(m, browLock, [0.18, 0.0, 0.06], 0.50, -0.32, 1.02, c, r, 8);
+      appendSweepLock(m, browLock, [0.40, -0.02, -0.02], 0.72, -0.50, 0.90, c, r, 8);
+      appendSweepLock(m, browLock, [-0.20, -0.01, 0.02], 0.26, -0.10, 0.92, c, r, 8);
+      appendSweepLock(m, browLock, [-0.40, -0.03, -0.04], -0.36, 0.38, 0.78, c, r, 8);
+      return;
+    }
+    case 'holsteinFull': {
+      appendHemisphere(m, 0, 0, 0.0, 0.78, 0.42, 0.58, c, r, 4, 10);
+      appendSweepLock(m, cowlickCurl, [0.0, 0.06, -0.04], -0.12, -0.06, 1.24, c, r, 8);
+      appendSweepLock(m, cowlickCurl, [-0.20, 0.04, -0.10], -0.45, 0.24, 1.05, c, r, 8);
+      appendSweepLock(m, cowlickCurl, [0.22, 0.04, -0.08], 0.36, -0.26, 1.02, c, r, 8);
+      appendSweepLock(m, browLock, [0.20, 0.0, 0.08], 0.48, -0.30, 1.08, c, r, 8);
+      appendSweepLock(m, browLock, [0.44, -0.02, -0.02], 0.72, -0.52, 0.96, c, r, 8);
+      appendSweepLock(m, browLock, [-0.20, -0.01, 0.04], -0.38, 0.28, 0.98, c, r, 8);
+      appendSweepLock(m, browLock, [-0.44, -0.03, -0.04], -0.66, 0.48, 0.88, c, r, 8);
+      return;
+    }
+
+    // --- LONGHORN: Wind-tousled swept-back prairie crest ---
+    case 'longhornBase': {
+      appendHemisphere(m, 0, 0, -0.02, 0.58, 0.32, 0.52, c, r, 4, 10);
+      appendSweepLock(m, sweptBackLock, [0.0, 0.02, 0.0], 0.0, 0.0, 0.95, c, r, 8);
+      appendSweepLock(m, sweptBackLock, [-0.22, 0.0, -0.02], 0.24, 0.20, 0.86, c, r, 8);
+      appendSweepLock(m, sweptBackLock, [0.22, 0.0, -0.02], -0.24, -0.20, 0.86, c, r, 8);
+      appendSweepLock(m, browLock, [0.0, -0.01, 0.08], 0.10, -0.08, 0.68, c, r, 8);
+      return;
+    }
+    case 'longhornMid': {
+      appendHemisphere(m, 0, 0, -0.02, 0.68, 0.36, 0.58, c, r, 4, 10);
+      appendSweepLock(m, sweptBackLock, [0.0, 0.04, 0.0], 0.0, 0.0, 1.12, c, r, 8);
+      appendSweepLock(m, sweptBackLock, [-0.24, 0.02, -0.02], 0.26, 0.22, 1.00, c, r, 8);
+      appendSweepLock(m, sweptBackLock, [0.24, 0.02, -0.02], -0.26, -0.22, 1.00, c, r, 8);
+      appendSweepLock(m, sweptBackLock, [-0.42, -0.02, -0.06], 0.46, 0.38, 0.84, c, r, 8);
+      appendSweepLock(m, sweptBackLock, [0.42, -0.02, -0.06], -0.46, -0.38, 0.84, c, r, 8);
+      appendSweepLock(m, browLock, [-0.14, -0.01, 0.10], -0.18, 0.14, 0.72, c, r, 8);
+      appendSweepLock(m, browLock, [0.14, -0.01, 0.10], 0.18, -0.14, 0.72, c, r, 8);
+      return;
+    }
+    case 'longhornFull': {
+      appendHemisphere(m, 0, 0, -0.04, 0.78, 0.42, 0.66, c, r, 4, 10);
+      appendSweepLock(m, sweptBackLock, [0.0, 0.06, 0.02], 0.0, 0.0, 1.32, c, r, 8);
+      appendSweepLock(m, sweptBackLock, [0.0, 0.02, -0.18], 0.0, 0.0, 1.16, c, r, 8);
+      appendSweepLock(m, sweptBackLock, [-0.26, 0.04, 0.0], 0.28, 0.22, 1.16, c, r, 8);
+      appendSweepLock(m, sweptBackLock, [0.26, 0.04, 0.0], -0.28, -0.22, 1.16, c, r, 8);
+      appendSweepLock(m, sweptBackLock, [-0.46, 0.0, -0.06], 0.48, 0.40, 0.98, c, r, 8);
+      appendSweepLock(m, sweptBackLock, [0.46, 0.0, -0.06], -0.48, -0.40, 0.98, c, r, 8);
+      appendSweepLock(m, browLock, [-0.18, -0.01, 0.12], -0.22, 0.16, 0.82, c, r, 8);
+      appendSweepLock(m, browLock, [0.18, -0.01, 0.12], 0.22, -0.16, 0.82, c, r, 8);
+      return;
+    }
+
+    // --- GALLOWAY: Wide fluffy shaggy mop-top bangs ---
+    case 'gallowayBase': {
+      appendHemisphere(m, 0, 0, 0.04, 0.80, 0.44, 0.58, c, r, 4, 10);
+      appendSweepLock(m, shaggyMopLock, [0.0, 0.02, 0.04], 0.0, 0.0, 0.96, c, r, 8);
+      appendSweepLock(m, shaggyMopLock, [-0.26, 0.0, 0.02], -0.16, 0.16, 0.94, c, r, 8);
+      appendSweepLock(m, shaggyMopLock, [0.26, 0.0, 0.02], 0.16, -0.16, 0.94, c, r, 8);
+      appendSweepLock(m, shaggyMopLock, [-0.50, -0.02, -0.04], -0.34, 0.32, 0.84, c, r, 8);
+      appendSweepLock(m, shaggyMopLock, [0.50, -0.02, -0.04], 0.34, -0.32, 0.84, c, r, 8);
+      return;
+    }
+    case 'gallowayMid': {
+      appendHemisphere(m, 0, 0.02, 0.04, 0.88, 0.50, 0.64, c, r, 4, 10);
+      appendSphere(m, 0, 0.38, 0.0, 0.52, 0.32, 0.42, c, r, 4, 8);
+      appendSweepLock(m, shaggyMopLock, [-0.14, 0.04, 0.06], -0.12, 0.10, 1.04, c, r, 8);
+      appendSweepLock(m, shaggyMopLock, [0.14, 0.04, 0.06], 0.12, -0.10, 1.04, c, r, 8);
+      appendSweepLock(m, shaggyMopLock, [-0.40, 0.0, 0.0], -0.26, 0.24, 0.98, c, r, 8);
+      appendSweepLock(m, shaggyMopLock, [0.40, 0.0, 0.0], 0.26, -0.24, 0.98, c, r, 8);
+      appendSweepLock(m, shaggyMopLock, [-0.62, -0.04, -0.08], -0.44, 0.42, 0.84, c, r, 8);
+      appendSweepLock(m, shaggyMopLock, [0.62, -0.04, -0.08], 0.44, -0.42, 0.84, c, r, 8);
+      return;
+    }
+    case 'gallowayFull': {
+      appendHemisphere(m, 0, 0.02, 0.04, 0.96, 0.56, 0.70, c, r, 4, 10);
+      appendSphere(m, 0, 0.46, 0.02, 0.64, 0.38, 0.50, c, r, 5, 10);
+      appendSphere(m, -0.34, 0.34, 0.10, 0.42, 0.30, 0.38, c, r, 4, 8);
+      appendSphere(m, 0.34, 0.34, 0.10, 0.42, 0.30, 0.38, c, r, 4, 8);
+      appendSweepLock(m, shaggyMopLock, [0.0, 0.06, 0.08], 0.0, 0.0, 1.14, c, r, 8);
+      appendSweepLock(m, shaggyMopLock, [-0.26, 0.04, 0.04], -0.18, 0.14, 1.10, c, r, 8);
+      appendSweepLock(m, shaggyMopLock, [0.26, 0.04, 0.04], 0.18, -0.14, 1.10, c, r, 8);
+      appendSweepLock(m, shaggyMopLock, [-0.54, 0.0, -0.02], -0.36, 0.32, 0.98, c, r, 8);
+      appendSweepLock(m, shaggyMopLock, [0.54, 0.0, -0.02], 0.36, -0.32, 0.98, c, r, 8);
+      appendSweepLock(m, shaggyMopLock, [-0.74, -0.04, -0.10], -0.54, 0.48, 0.84, c, r, 8);
+      appendSweepLock(m, shaggyMopLock, [0.74, -0.04, -0.10], 0.54, -0.48, 0.84, c, r, 8);
+      return;
+    }
+
+    // --- HEREFORD: Sculpted curly bull-forehead rosette curls ---
+    case 'herefordBase': {
+      appendHemisphere(m, 0, 0, 0.02, 0.72, 0.34, 0.54, c, r, 4, 10);
+      appendCurlPuff(m, 0.0, 0.24, 0.12, 0.34, 0.26, 0.30, 0.0);
+      appendCurlPuff(m, -0.34, 0.18, 0.16, 0.28, 0.23, 0.26, -0.35);
+      appendCurlPuff(m, 0.34, 0.18, 0.16, 0.28, 0.23, 0.26, 0.35);
+      appendCurlPuff(m, -0.18, 0.14, 0.42, 0.24, 0.20, 0.24, -0.2);
+      appendCurlPuff(m, 0.18, 0.14, 0.42, 0.24, 0.20, 0.24, 0.2);
+      return;
+    }
+    case 'herefordMid': {
+      appendHemisphere(m, 0, 0, 0.02, 0.80, 0.38, 0.60, c, r, 4, 10);
+      appendCurlPuff(m, 0.0, 0.30, 0.08, 0.38, 0.30, 0.34, 0.0);
+      appendCurlPuff(m, -0.38, 0.24, 0.12, 0.32, 0.26, 0.28, -0.4);
+      appendCurlPuff(m, 0.38, 0.24, 0.12, 0.32, 0.26, 0.28, 0.4);
+      appendCurlPuff(m, -0.20, 0.18, 0.44, 0.27, 0.22, 0.26, -0.22);
+      appendCurlPuff(m, 0.20, 0.18, 0.44, 0.27, 0.22, 0.26, 0.22);
+      appendCurlPuff(m, -0.58, 0.14, 0.22, 0.24, 0.20, 0.22, -0.65);
+      appendCurlPuff(m, 0.58, 0.14, 0.22, 0.24, 0.20, 0.22, 0.65);
+      return;
+    }
+    case 'herefordFull': {
+      appendHemisphere(m, 0, 0, 0.0, 0.90, 0.44, 0.66, c, r, 4, 10);
+      appendCurlPuff(m, 0.0, 0.40, 0.02, 0.44, 0.34, 0.38, 0.0);
+      appendCurlPuff(m, -0.42, 0.32, 0.08, 0.36, 0.30, 0.32, -0.4);
+      appendCurlPuff(m, 0.42, 0.32, 0.08, 0.36, 0.30, 0.32, 0.4);
+      appendCurlPuff(m, 0.0, 0.24, 0.44, 0.32, 0.26, 0.30, 0.0);
+      appendCurlPuff(m, -0.34, 0.20, 0.42, 0.28, 0.24, 0.27, -0.3);
+      appendCurlPuff(m, 0.34, 0.20, 0.42, 0.28, 0.24, 0.27, 0.3);
+      appendCurlPuff(m, -0.66, 0.18, 0.20, 0.28, 0.24, 0.26, -0.7);
+      appendCurlPuff(m, 0.66, 0.18, 0.20, 0.28, 0.24, 0.26, 0.7);
+      appendCurlPuff(m, -0.26, 0.36, -0.24, 0.30, 0.26, 0.28, -2.5);
+      appendCurlPuff(m, 0.26, 0.36, -0.24, 0.30, 0.26, 0.28, 2.5);
+      return;
+    }
+
+    // --- JERSEY: Graceful symmetrical center-parted doe bangs -> royal crown plume ---
+    case 'jerseyBase': {
+      appendHemisphere(m, 0, 0, 0.02, 0.60, 0.30, 0.46, c, r, 4, 10);
+      appendSweepLock(m, fawnCurtainLock, [-0.12, 0.01, 0.04], -0.34, 0.16, 0.90, c, r, 8);
+      appendSweepLock(m, fawnCurtainLock, [0.12, 0.01, 0.04], 0.34, -0.16, 0.90, c, r, 8);
+      appendSweepLock(m, fawnCurtainLock, [-0.30, -0.02, -0.02], -0.58, 0.34, 0.80, c, r, 8);
+      appendSweepLock(m, fawnCurtainLock, [0.30, -0.02, -0.02], 0.58, -0.34, 0.80, c, r, 8);
+      appendSphere(m, 0, 0.24, 0.02, 0.18, 0.14, 0.22, c, r, 4, 8);
+      return;
+    }
+    case 'jerseyMid': {
+      appendHemisphere(m, 0, 0.02, 0.02, 0.68, 0.36, 0.52, c, r, 4, 10);
+      appendSweepLock(m, royalPlumeLock, [0.0, 0.05, -0.02], 0.0, 0.0, 0.95, c, r, 8);
+      appendSweepLock(m, fawnCurtainLock, [-0.14, 0.02, 0.06], -0.32, 0.14, 0.98, c, r, 8);
+      appendSweepLock(m, fawnCurtainLock, [0.14, 0.02, 0.06], 0.32, -0.14, 0.98, c, r, 8);
+      appendSweepLock(m, fawnCurtainLock, [-0.36, -0.01, 0.0], -0.56, 0.32, 0.88, c, r, 8);
+      appendSweepLock(m, fawnCurtainLock, [0.36, -0.01, 0.0], 0.56, -0.32, 0.88, c, r, 8);
+      appendSweepLock(m, fawnCurtainLock, [-0.52, -0.04, -0.08], -0.74, 0.46, 0.74, c, r, 8);
+      appendSweepLock(m, fawnCurtainLock, [0.52, -0.04, -0.08], 0.74, -0.46, 0.74, c, r, 8);
+      return;
+    }
+    case 'jerseyFull': {
+      appendHemisphere(m, 0, 0.02, 0.0, 0.76, 0.42, 0.58, c, r, 4, 10);
+      appendSweepLock(m, royalPlumeLock, [0.0, 0.08, -0.02], 0.0, 0.0, 1.18, c, r, 8);
+      appendSweepLock(m, royalPlumeLock, [-0.18, 0.04, -0.04], -0.26, 0.18, 1.02, c, r, 8);
+      appendSweepLock(m, royalPlumeLock, [0.18, 0.04, -0.04], 0.26, -0.18, 1.02, c, r, 8);
+      appendSweepLock(m, fawnCurtainLock, [-0.16, 0.02, 0.08], -0.34, 0.16, 1.06, c, r, 8);
+      appendSweepLock(m, fawnCurtainLock, [0.16, 0.02, 0.08], 0.34, -0.16, 1.06, c, r, 8);
+      appendSweepLock(m, fawnCurtainLock, [-0.40, 0.0, 0.0], -0.58, 0.34, 0.96, c, r, 8);
+      appendSweepLock(m, fawnCurtainLock, [0.40, 0.0, 0.0], 0.58, -0.34, 0.96, c, r, 8);
+      appendSweepLock(m, fawnCurtainLock, [-0.60, -0.03, -0.08], -0.78, 0.48, 0.82, c, r, 8);
+      appendSweepLock(m, fawnCurtainLock, [0.60, -0.03, -0.08], 0.78, -0.48, 0.82, c, r, 8);
+      return;
+    }
+
+    // --- WAGYU: Lacquered Samurai Chonmage topknot -> Kabuto Shogun Crest ---
+    case 'wagyuBase': {
+      const sleekR = Math.min(r, 0.38);
+      appendHemisphere(m, 0, 0, 0.0, 0.64, 0.30, 0.48, c, sleekR, 4, 10);
+      appendSweepLock(m, samuraiTopknotLock, [0.0, 0.04, -0.04], 0.0, 0.0, 0.92, c, sleekR, 8);
+      // Chonmage tie collar + neat temple locks
+      appendSphere(m, 0.0, 0.36, -0.02, 0.24, 0.11, 0.22, c, sleekR, 4, 8);
+      appendSweepLock(m, browLock, [-0.20, -0.02, 0.04], -0.34, 0.20, 0.72, c, sleekR, 8);
+      appendSweepLock(m, browLock, [0.20, -0.02, 0.04], 0.34, -0.20, 0.72, c, sleekR, 8);
+      return;
+    }
+    case 'wagyuMid': {
+      const sleekR = Math.min(r, 0.34);
+      appendHemisphere(m, 0, 0.02, 0.0, 0.74, 0.36, 0.56, c, sleekR, 4, 10);
+      appendSweepLock(m, samuraiTopknotLock, [0.0, 0.06, -0.04], 0.0, 0.0, 1.08, c, sleekR, 8);
+      appendSphere(m, 0.0, 0.42, -0.02, 0.28, 0.13, 0.25, c, sleekR, 4, 8);
+      appendSweepLock(m, kabutoWingLock, [-0.26, 0.04, -0.02], 0.48, 0.44, 0.92, c, sleekR, 8);
+      appendSweepLock(m, kabutoWingLock, [0.26, 0.04, -0.02], -0.48, -0.44, 0.92, c, sleekR, 8);
+      appendSweepLock(m, browLock, [-0.22, -0.01, 0.06], -0.36, 0.22, 0.80, c, sleekR, 8);
+      appendSweepLock(m, browLock, [0.22, -0.01, 0.06], 0.36, -0.22, 0.80, c, sleekR, 8);
+      return;
+    }
+    case 'wagyuFull': {
+      const sleekR = Math.min(r, 0.28);
+      appendHemisphere(m, 0, 0.02, 0.0, 0.84, 0.42, 0.64, c, sleekR, 4, 10);
+      appendSweepLock(m, samuraiTopknotLock, [0.0, 0.08, -0.04], 0.0, 0.0, 1.24, c, sleekR, 8);
+      appendSphere(m, 0.0, 0.48, -0.02, 0.32, 0.15, 0.28, c, sleekR, 4, 8);
+      appendSweepLock(m, royalPlumeLock, [-0.20, 0.06, -0.06], -0.28, 0.22, 1.04, c, sleekR, 8);
+      appendSweepLock(m, royalPlumeLock, [0.20, 0.06, -0.06], 0.28, -0.22, 1.04, c, sleekR, 8);
+      appendSweepLock(m, kabutoWingLock, [-0.30, 0.04, -0.02], 0.50, 0.46, 1.08, c, sleekR, 8);
+      appendSweepLock(m, kabutoWingLock, [0.30, 0.04, -0.02], -0.50, -0.46, 1.08, c, sleekR, 8);
+      appendSweepLock(m, kabutoWingLock, [-0.48, -0.01, -0.08], 0.68, 0.62, 0.90, c, sleekR, 8);
+      appendSweepLock(m, kabutoWingLock, [0.48, -0.01, -0.08], -0.68, -0.62, 0.90, c, sleekR, 8);
+      appendSweepLock(m, browLock, [-0.24, -0.01, 0.08], -0.38, 0.24, 0.88, c, sleekR, 8);
+      appendSweepLock(m, browLock, [0.24, -0.01, 0.08], 0.38, -0.24, 0.88, c, sleekR, 8);
+      return;
+    }
+
+    // --- LIMOUSIN: Bold athletic French pompadour -> Lion-Mane Crown ---
+    case 'limousinBase': {
+      appendHemisphere(m, 0, 0, 0.02, 0.66, 0.34, 0.50, c, r, 4, 10);
+      appendSweepLock(m, pompadourLock, [0.0, 0.04, 0.0], 0.0, 0.0, 0.94, c, r, 8);
+      appendSweepLock(m, browLock, [-0.22, -0.01, 0.02], -0.28, 0.24, 0.86, c, r, 8);
+      appendSweepLock(m, browLock, [0.22, -0.01, 0.02], 0.28, -0.24, 0.86, c, r, 8);
+      appendSweepLock(m, browLock, [-0.42, -0.03, -0.06], -0.46, 0.42, 0.72, c, r, 8);
+      appendSweepLock(m, browLock, [0.42, -0.03, -0.06], 0.46, -0.42, 0.72, c, r, 8);
+      return;
+    }
+    case 'limousinMid': {
+      appendHemisphere(m, 0, 0.02, 0.02, 0.76, 0.40, 0.58, c, r, 4, 10);
+      appendSweepLock(m, pompadourLock, [0.0, 0.06, 0.02], 0.0, 0.0, 1.08, c, r, 8);
+      appendSweepLock(m, pompadourLock, [-0.20, 0.02, -0.02], -0.24, 0.22, 0.96, c, r, 8);
+      appendSweepLock(m, pompadourLock, [0.20, 0.02, -0.02], 0.24, -0.22, 0.96, c, r, 8);
+      appendSweepLock(m, sweptBackLock, [-0.34, 0.02, -0.06], 0.42, 0.36, 0.86, c, r, 8);
+      appendSweepLock(m, sweptBackLock, [0.34, 0.02, -0.06], -0.42, -0.36, 0.86, c, r, 8);
+      appendSweepLock(m, browLock, [-0.48, -0.03, -0.06], -0.52, 0.46, 0.80, c, r, 8);
+      appendSweepLock(m, browLock, [0.48, -0.03, -0.06], 0.52, -0.46, 0.80, c, r, 8);
+      return;
+    }
+    case 'limousinFull': {
+      appendHemisphere(m, 0, 0.02, 0.0, 0.86, 0.46, 0.66, c, r, 4, 10);
+      appendSphere(m, 0, 0.34, -0.04, 0.56, 0.34, 0.44, c, r, 4, 8);
+      appendSweepLock(m, pompadourLock, [0.0, 0.08, 0.02], 0.0, 0.0, 1.24, c, r, 8);
+      appendSweepLock(m, pompadourLock, [-0.22, 0.04, -0.02], -0.24, 0.22, 1.10, c, r, 8);
+      appendSweepLock(m, pompadourLock, [0.22, 0.04, -0.02], 0.24, -0.22, 1.10, c, r, 8);
+      appendSweepLock(m, sweptBackLock, [-0.36, 0.04, -0.06], 0.40, 0.34, 1.02, c, r, 8);
+      appendSweepLock(m, sweptBackLock, [0.36, 0.04, -0.06], -0.40, -0.34, 1.02, c, r, 8);
+      appendSweepLock(m, sweptBackLock, [-0.54, 0.0, -0.10], 0.58, 0.50, 0.88, c, r, 8);
+      appendSweepLock(m, sweptBackLock, [0.54, 0.0, -0.10], -0.58, -0.50, 0.88, c, r, 8);
+      appendSweepLock(m, browLock, [-0.48, -0.02, -0.04], -0.52, 0.46, 0.90, c, r, 8);
+      appendSweepLock(m, browLock, [0.48, -0.02, -0.04], 0.52, -0.46, 0.90, c, r, 8);
+      return;
+    }
+
+    default: {
+      // Basic jambul (kept for breeds without T1-T5)
+      appendHemisphere(m, 0, 0, 0, 0.56, 0.30, 0.42, c, r, 4, 10);
+      appendCurvedHairLock(m, [0.0, 0.0, 0.02], 0.0, 0.0, 1.0, c, r, 8);
+      appendCurvedHairLock(m, [-0.22, -0.01, -0.01], -0.22, 0.22, 0.92, c, r, 8);
+      appendCurvedHairLock(m, [0.22, -0.01, -0.01], 0.22, -0.22, 0.92, c, r, 8);
+      appendCurvedHairLock(m, [-0.40, -0.03, -0.06], -0.44, 0.40, 0.80, c, r, 8);
+      appendCurvedHairLock(m, [0.40, -0.03, -0.06], 0.44, -0.40, 0.80, c, r, 8);
+    }
+  }
+}
+
 function appendIsoRawToLocal(
   target: RawMeshData,
   iso: RawMeshData,
@@ -1088,6 +1911,108 @@ function buildStyledHornMesh(
   appendIsoRawToLocal(targetMesh, iso, sx, sy, sz);
 }
 
+function appendStyledEyeDome(m: RawMeshData, c: Vec3, rough: number) {
+  const rx = 1.0;
+  const ry = 0.86;
+  const rz = 1.0;
+  const segs = 24;
+  const eyeRough = Math.min(rough, 0.10);
+  const isDarkEye = Math.max(c[0], c[1], c[2]) < 0.14;
+
+  const scleraCol: Vec3 = [0.97, 0.97, 0.96];
+  const limbalCol: Vec3 = isDarkEye
+    ? c
+    : [c[0] * 0.42, c[1] * 0.42, c[2] * 0.42];
+  const irisOuterCol: Vec3 = c;
+  const irisInnerCol: Vec3 = isDarkEye
+    ? c
+    : [
+        Math.min(1, c[0] * 1.14),
+        Math.min(1, c[1] * 1.14),
+        Math.min(1, c[2] * 1.14),
+      ];
+  const pupilCol: Vec3 = [0.04, 0.04, 0.06];
+
+  // Radial ring boundaries (rho = 1.0 at head contact rim -> 0.0 at dome peak)
+  // bandCol is the flat quad-ring color between ring[i] and ring[i + 1]
+  const bands: { rho: number; bandCol: Vec3 }[] = isDarkEye
+    ? [
+        { rho: 1.0, bandCol: scleraCol },
+        { rho: 0.9, bandCol: scleraCol },
+        { rho: 0.78, bandCol: c },
+        { rho: 0.62, bandCol: c },
+        { rho: 0.44, bandCol: pupilCol },
+        { rho: 0.22, bandCol: pupilCol },
+        { rho: 0.0, bandCol: pupilCol },
+      ]
+    : [
+        { rho: 1.0, bandCol: scleraCol },
+        { rho: 0.88, bandCol: scleraCol },
+        { rho: 0.75, bandCol: limbalCol },
+        { rho: 0.7, bandCol: irisOuterCol },
+        { rho: 0.55, bandCol: irisInnerCol },
+        { rho: 0.4, bandCol: pupilCol },
+        { rho: 0.2, bandCol: pupilCol },
+        { rho: 0.0, bandCol: pupilCol },
+      ];
+
+  const verts: { p: Vec3; n: Vec3 }[][] = [];
+  for (let i = 0; i < bands.length; i++) {
+    const rho = bands[i].rho;
+    const py = Math.sqrt(Math.max(0, 1 - rho * rho)) * ry;
+    const row: { p: Vec3; n: Vec3 }[] = [];
+    for (let j = 0; j < segs; j++) {
+      const th = (j / segs) * Math.PI * 2;
+      const px = Math.cos(th) * rho * rx;
+      const pz = Math.sin(th) * rho * rz;
+      const n: Vec3 =
+        rho < 1e-4
+          ? [0, 1, 0]
+          : normalize3([px / (rx * rx), py / (ry * ry), pz / (rz * rz)]);
+      row.push({ p: [px, py, pz], n });
+    }
+    verts.push(row);
+  }
+
+  // Flat closed base cap at y = 0 (sclera color, facing -Y into head)
+  pushRingQuadCap(m, verts[0], scleraCol, eyeRough, false, [0, -1, 0]);
+
+  for (let i = 0; i < bands.length - 1; i++) {
+    const bandCol = bands[i].bandCol;
+    const rhoNext = bands[i + 1].rho;
+    if (rhoNext > 1e-4) {
+      for (let j = 0; j < segs; j++) {
+        const jn = (j + 1) % segs;
+        const a = verts[i][j];
+        const b = verts[i + 1][j];
+        const d = verts[i + 1][jn];
+        const e = verts[i][jn];
+        pushQuad(m, a.p, b.p, d.p, e.p, a.n, b.n, d.n, e.n, bandCol, eyeRough);
+      }
+    } else {
+      const tipCenter: Vec3 = [0, ry, 0];
+      const tipN: Vec3 = [0, 1, 0];
+      const capRing = verts[i].map((v) => ({
+        p: [
+          v.p[0] * 0.25 + tipCenter[0] * 0.75,
+          v.p[1] * 0.25 + tipCenter[1] * 0.75,
+          v.p[2] * 0.25 + tipCenter[2] * 0.75,
+        ] as Vec3,
+        n: normalize3([v.n[0] + tipN[0], v.n[1] + tipN[1], v.n[2] + tipN[2]]),
+      }));
+      for (let j = 0; j < segs; j++) {
+        const jn = (j + 1) % segs;
+        const a = verts[i][j];
+        const b = capRing[j];
+        const d = capRing[jn];
+        const e = verts[i][jn];
+        pushQuad(m, a.p, b.p, d.p, e.p, a.n, b.n, d.n, e.n, bandCol, eyeRough);
+      }
+      pushRingQuadCap(m, capRing, bandCol, eyeRough, true, tipN);
+    }
+  }
+}
+
 function buildLocalAccessoryMesh(acc: CompiledAccessory): RawMeshData {
   const m = createEmptyRaw();
   const c = acc.color;
@@ -1095,8 +2020,8 @@ function buildLocalAccessoryMesh(acc: CompiledAccessory): RawMeshData {
 
   switch (acc.shape) {
     case 'eye': {
-      // True half-sphere (hemisphere cut flat at y = 0) protruding along +Y surface normal
-      appendHemisphere(m, 0, 0, 0, 1.0, 0.86, 1.0, c, Math.min(r, 0.10), 5, 14);
+      // Exact half-sphere dome (rx=1.0, ry=0.86, rz=1.0) with white sclera, custom iris & dark pupil
+      appendStyledEyeDome(m, c, r);
       // Tiny glossy specular catchlight on upper-front quadrant (x=0 keeps left/right mirror symmetric)
       appendSphere(m, 0.0, 0.78, -0.22, 0.16, 0.13, 0.16, [0.99, 0.98, 0.96], 0.06, 4, 8);
       break;
@@ -1203,45 +2128,11 @@ function buildLocalAccessoryMesh(acc: CompiledAccessory): RawMeshData {
       break;
     }
     case 'ear': {
-      // Smooth sculpted floppy ear starting flush at y = 0 (zero inward penetration)
-      const bend = acc.bend || 0.25;
-      const profile = [
-        { y: 0.0, r: 0.0 },
-        { y: 0.0, r: 0.38, sx: 0.78, sz: 0.40 },
-        { y: 0.26, r: 0.48, sx: 0.88, sz: 0.35, zOff: bend * 0.04 },
-        { y: 0.72, r: 0.74, sx: 1.02, sz: 0.30, zOff: bend * 0.11 },
-        { y: 1.24, r: 0.82, sx: 1.08, sz: 0.25, zOff: bend * 0.22 },
-        { y: 1.68, r: 0.66, sx: 1.0, sz: 0.22, zOff: bend * 0.34 },
-        { y: 1.96, r: 0.36, sx: 0.88, sz: 0.18, zOff: bend * 0.42 },
-        { y: 2.12, r: 0.0, zOff: bend * 0.48 },
-      ];
-      appendLatheProfile(m, profile, c, r, 12);
-      // Warm inner ear cup
-      appendSphere(
-        m,
-        0,
-        1.14,
-        0.14 + bend * 0.18,
-        0.52,
-        0.7,
-        0.14,
-        [Math.min(1, c[0] * 1.16 + 0.12), Math.max(0, c[1] * 0.82), Math.max(0, c[2] * 0.72)],
-        r,
-        5,
-        10
-      );
+      buildStyledEarMesh(m, acc, c, r);
       break;
     }
     case 'hoof': {
-      const profile = [
-        { y: -0.46, r: 0.0 },
-        { y: -0.46, r: 1.06 },
-        { y: -0.22, r: 1.04 },
-        { y: 0.18, r: 0.96 },
-        { y: 0.48, r: 0.88 },
-        { y: 0.62, r: 0.0 },
-      ];
-      appendLatheProfile(m, profile, c, r, 12);
+      buildStyledHoofMesh(m, acc.hoofStyle, c, r);
       break;
     }
     case 'bell': {
@@ -1304,13 +2195,7 @@ function buildLocalAccessoryMesh(acc: CompiledAccessory): RawMeshData {
       break;
     }
     case 'hairCrest': {
-      // Soft crown base + 5 naturally curved bangs bending from first third down to tapered tips
-      appendHemisphere(m, 0, 0, 0, 0.56, 0.30, 0.42, c, r, 4, 10);
-      appendCurvedHairLock(m, [0.0, 0.0, 0.02], 0.0, 0.0, 1.0, c, r, 8);
-      appendCurvedHairLock(m, [-0.22, -0.01, -0.01], -0.22, 0.22, 0.92, c, r, 8);
-      appendCurvedHairLock(m, [0.22, -0.01, -0.01], 0.22, -0.22, 0.92, c, r, 8);
-      appendCurvedHairLock(m, [-0.40, -0.03, -0.06], -0.44, 0.40, 0.80, c, r, 8);
-      appendCurvedHairLock(m, [0.40, -0.03, -0.06], 0.44, -0.40, 0.80, c, r, 8);
+      buildStyledHairCrestMesh(m, acc.crestStyle, c, r);
       break;
     }
     case 'smileCurve': {
@@ -1975,6 +2860,578 @@ function buildEyeExpressionRawMeshes(
   return { happyRaw, refuseRaw, tuckOffset };
 }
 
+function mixColor(a: Vec3, b: Vec3, t: number): Vec3 {
+  const u = Math.max(0, Math.min(1, t));
+  return [
+    a[0] * (1 - u) + b[0] * u,
+    a[1] * (1 - u) + b[1] * u,
+    a[2] * (1 - u) + b[2] * u,
+  ];
+}
+
+interface EarStation {
+  y: number;
+  rx: number;
+  rzBack: number;
+  rimZ: number;
+  cupZ: number;
+  xOff?: number;
+  zOff?: number;
+  pitch?: number;
+  innerMix?: number;
+}
+
+function appendSculptedEarShell(
+  m: RawMeshData,
+  stations: EarStation[],
+  c: Vec3,
+  r: number,
+  segs = 16
+) {
+  const rings = stations.length - 1;
+  if (rings < 2) return;
+
+  const innerCol: Vec3 = [
+    Math.min(1, c[0] * 0.52 + 0.46),
+    Math.min(1, c[1] * 0.42 + 0.30),
+    Math.min(1, c[2] * 0.40 + 0.29),
+  ];
+  const deepCanalCol: Vec3 = [
+    innerCol[0] * 0.74,
+    innerCol[1] * 0.68,
+    innerCol[2] * 0.68,
+  ];
+
+  const posGrid: Vec3[][] = [];
+  const colGrid: Vec3[][] = [];
+  const roughGrid: number[][] = [];
+
+  for (let i = 0; i <= rings; i++) {
+    const stn = stations[i];
+    const pRow: Vec3[] = [];
+    const cRow: Vec3[] = [];
+    const rRow: number[] = [];
+    const xOff = stn.xOff ?? 0;
+    const zOff = stn.zOff ?? 0;
+    const pitch = stn.pitch ?? 0;
+    const sinP = Math.sin(pitch);
+    const cosP = Math.cos(pitch);
+    const innerMix = stn.innerMix ?? 0;
+
+    for (let j = 0; j < segs; j++) {
+      const th = (j / segs) * Math.PI * 2;
+      const ct = Math.cos(th);
+      const st = Math.sin(th);
+      const localX = ct * stn.rx;
+      let localZ: number;
+      if (st <= 0) {
+        localZ = st * stn.rzBack;
+      } else {
+        const rimBulge = stn.rimZ * Math.sin(st * Math.PI);
+        const innerScoop = stn.cupZ * Math.pow(st, 1.55);
+        localZ = rimBulge - innerScoop;
+      }
+
+      const px = xOff + localX;
+      const py = stn.y - localZ * sinP;
+      const pz = zOff + localZ * cosP;
+      pRow.push([px, py, pz]);
+
+      let vCol = c;
+      let vRough = r;
+      if (st > 0.30 && innerMix > 0) {
+        const bowlT = Math.pow((st - 0.30) / 0.70, 1.30) * innerMix;
+        const canalDepth = i <= 4 ? 0.35 * (1 - Math.abs(i - 3) * 0.38) : 0;
+        const targetInner = canalDepth > 0 ? mixColor(innerCol, deepCanalCol, canalDepth) : innerCol;
+        vCol = mixColor(c, targetInner, bowlT);
+        vRough = r + bowlT * 0.08;
+      }
+      cRow.push(vCol);
+      rRow.push(Math.min(0.95, vRough));
+    }
+
+    posGrid.push(pRow);
+    colGrid.push(cRow);
+    roughGrid.push(rRow);
+  }
+
+  const normGrid: Vec3[][] = [];
+  for (let i = 0; i <= rings; i++) {
+    const nRow: Vec3[] = [];
+    const stn = stations[i];
+    if (stn.rx < 1e-4) {
+      const pitch = stn.pitch ?? 0;
+      const dirSign = i === 0 ? -1 : 1;
+      const tipN = normalize3([
+        0,
+        dirSign * Math.cos(pitch),
+        dirSign * Math.sin(pitch),
+      ]);
+      for (let j = 0; j < segs; j++) nRow.push(tipN);
+      normGrid.push(nRow);
+      continue;
+    }
+
+    const iPrev = Math.max(0, i - 1);
+    const iNext = Math.min(rings, i + 1);
+    for (let j = 0; j < segs; j++) {
+      const jPrev = (j - 1 + segs) % segs;
+      const jNext = (j + 1) % segs;
+      const pUp = posGrid[iNext][j];
+      const pDn = posGrid[iPrev][j];
+      const pNext = posGrid[i][jNext];
+      const pPrev = posGrid[i][jPrev];
+      const tY: Vec3 = [pUp[0] - pDn[0], pUp[1] - pDn[1], pUp[2] - pDn[2]];
+      const tTh: Vec3 = [pNext[0] - pPrev[0], pNext[1] - pPrev[1], pNext[2] - pPrev[2]];
+      nRow.push(normalize3(cross3(tY, tTh)));
+    }
+    normGrid.push(nRow);
+  }
+
+  for (let i = 0; i < rings; i++) {
+    const r0 = stations[i].rx > 1e-4;
+    const r1 = stations[i + 1].rx > 1e-4;
+    if (r0 && r1) {
+      for (let j = 0; j < segs; j++) {
+        const jn = (j + 1) % segs;
+        pushQuadColored(
+          m,
+          posGrid[i][j],
+          posGrid[i + 1][j],
+          posGrid[i + 1][jn],
+          posGrid[i][jn],
+          normGrid[i][j],
+          normGrid[i + 1][j],
+          normGrid[i + 1][jn],
+          normGrid[i][jn],
+          colGrid[i][j],
+          colGrid[i + 1][j],
+          colGrid[i + 1][jn],
+          colGrid[i][jn],
+          roughGrid[i][j],
+          roughGrid[i + 1][j],
+          roughGrid[i + 1][jn],
+          roughGrid[i][jn]
+        );
+      }
+    } else if (r0 && !r1) {
+      const tipCenter = posGrid[i + 1][0];
+      const tipN = normGrid[i + 1][0];
+      const capRing = posGrid[i].map((vp, j) => ({
+        p: [
+          vp[0] * 0.25 + tipCenter[0] * 0.75,
+          vp[1] * 0.25 + tipCenter[1] * 0.75,
+          vp[2] * 0.25 + tipCenter[2] * 0.75,
+        ] as Vec3,
+        n: normalize3([normGrid[i][j][0] + tipN[0], normGrid[i][j][1] + tipN[1], normGrid[i][j][2] + tipN[2]]),
+        c: colGrid[i][j],
+        r: roughGrid[i][j],
+      }));
+      for (let j = 0; j < segs; j++) {
+        const jn = (j + 1) % segs;
+        pushQuadColored(
+          m,
+          posGrid[i][j],
+          capRing[j].p,
+          capRing[jn].p,
+          posGrid[i][jn],
+          normGrid[i][j],
+          capRing[j].n,
+          capRing[jn].n,
+          normGrid[i][jn],
+          colGrid[i][j],
+          capRing[j].c,
+          capRing[jn].c,
+          colGrid[i][jn],
+          roughGrid[i][j],
+          capRing[j].r,
+          capRing[jn].r,
+          roughGrid[i][jn]
+        );
+      }
+      pushRingQuadCapColored(m, capRing, true, tipN);
+    } else if (!r0 && r1) {
+      const baseCenter = posGrid[i][0];
+      const baseN = normGrid[i][0];
+      const capRing = posGrid[i + 1].map((vp, j) => ({
+        p: [
+          vp[0] * 0.25 + baseCenter[0] * 0.75,
+          vp[1] * 0.25 + baseCenter[1] * 0.75,
+          vp[2] * 0.25 + baseCenter[2] * 0.75,
+        ] as Vec3,
+        n: normalize3([normGrid[i + 1][j][0] + baseN[0], normGrid[i + 1][j][1] + baseN[1], normGrid[i + 1][j][2] + baseN[2]]),
+        c: colGrid[i + 1][j],
+        r: roughGrid[i + 1][j],
+      }));
+      for (let j = 0; j < segs; j++) {
+        const jn = (j + 1) % segs;
+        pushQuadColored(
+          m,
+          capRing[j].p,
+          posGrid[i + 1][j],
+          posGrid[i + 1][jn],
+          capRing[jn].p,
+          capRing[j].n,
+          normGrid[i + 1][j],
+          normGrid[i + 1][jn],
+          capRing[jn].n,
+          capRing[j].c,
+          colGrid[i + 1][j],
+          colGrid[i + 1][jn],
+          capRing[jn].c,
+          capRing[j].r,
+          roughGrid[i + 1][j],
+          roughGrid[i + 1][jn],
+          capRing[jn].r
+        );
+      }
+      pushRingQuadCapColored(m, capRing, false, baseN);
+    }
+  }
+}
+
+function buildStyledEarMesh(
+  m: RawMeshData,
+  acc: CompiledAccessory,
+  c: Vec3,
+  r: number
+) {
+  const style: EarStyle = acc.earStyle ?? 'default';
+  const bend = acc.bend ?? 0.2;
+  const tuftCol = mixColor(c, [0.98, 0.94, 0.88], 0.30);
+
+  switch (style) {
+    case 'floppyBrahman': {
+      // Long graceful pendulous ear with thick folded base collar, wide middle paddle & soft spoon curl
+      const stations: EarStation[] = [
+        { y: -0.24, rx: 0.0, rzBack: 0.0, rimZ: 0.0, cupZ: 0.0, pitch: 0 },
+        { y: -0.10, rx: 0.62, rzBack: 0.44, rimZ: 0.0, cupZ: 0.0, pitch: 0.02, innerMix: 0 },
+        { y: 0.06, rx: 0.58, rzBack: 0.40, rimZ: 0.08, cupZ: 0.02, zOff: 0.02, pitch: 0.06, innerMix: 0.25 },
+        { y: 0.34, rx: 0.64, rzBack: 0.36, rimZ: 0.18, cupZ: 0.06, xOff: 0.04, zOff: 0.06 + bend * 0.08, pitch: 0.12, innerMix: 0.75 },
+        { y: 0.82, rx: 0.90, rzBack: 0.32, rimZ: 0.25, cupZ: 0.11, xOff: 0.08, zOff: 0.10 + bend * 0.18, pitch: 0.14, innerMix: 0.96 },
+        { y: 1.38, rx: 0.96, rzBack: 0.28, rimZ: 0.24, cupZ: 0.11, xOff: 0.04, zOff: 0.14 + bend * 0.26, pitch: 0.10, innerMix: 0.96 },
+        { y: 1.88, rx: 0.78, rzBack: 0.24, rimZ: 0.18, cupZ: 0.08, xOff: -0.03, zOff: 0.16 + bend * 0.30, pitch: 0.04, innerMix: 0.80 },
+        { y: 2.18, rx: 0.44, rzBack: 0.18, rimZ: 0.08, cupZ: 0.02, xOff: -0.06, zOff: 0.14 + bend * 0.28, pitch: -0.04, innerMix: 0.28 },
+        { y: 2.30, rx: 0.0, rzBack: 0.0, rimZ: 0.0, cupZ: 0.0, xOff: -0.07, zOff: 0.10 + bend * 0.25, pitch: -0.08 },
+      ];
+      appendSculptedEarShell(m, stations, c, r, 16);
+      return;
+    }
+    case 'teddyRound': {
+      // Plump rounded chubby bear/calf ear with extra-thick rolled helix cuff & deep dish + inner ear fluff
+      const stations: EarStation[] = [
+        { y: -0.22, rx: 0.0, rzBack: 0.0, rimZ: 0.0, cupZ: 0.0, pitch: 0 },
+        { y: -0.08, rx: 0.68, rzBack: 0.48, rimZ: 0.0, cupZ: 0.0, pitch: 0, innerMix: 0 },
+        { y: 0.08, rx: 0.68, rzBack: 0.46, rimZ: 0.10, cupZ: 0.03, zOff: 0.02, pitch: 0.04, innerMix: 0.35 },
+        { y: 0.42, rx: 0.90, rzBack: 0.42, rimZ: 0.24, cupZ: 0.11, zOff: 0.04 + bend * 0.06, pitch: 0.08, innerMix: 0.90 },
+        { y: 0.88, rx: 1.00, rzBack: 0.38, rimZ: 0.30, cupZ: 0.14, zOff: 0.06 + bend * 0.12, pitch: 0.10, innerMix: 1.0 },
+        { y: 1.32, rx: 0.86, rzBack: 0.32, rimZ: 0.26, cupZ: 0.11, zOff: 0.08 + bend * 0.18, pitch: 0.12, innerMix: 0.88 },
+        { y: 1.58, rx: 0.50, rzBack: 0.22, rimZ: 0.12, cupZ: 0.04, zOff: 0.09 + bend * 0.20, pitch: 0.14, innerMix: 0.35 },
+        { y: 1.70, rx: 0.0, rzBack: 0.0, rimZ: 0.0, cupZ: 0.0, zOff: 0.09 + bend * 0.20, pitch: 0.15 },
+      ];
+      appendSculptedEarShell(m, stations, c, r, 16);
+      // Cute base ear fluff puffs tucked at ear canal
+      appendSphere(m, -0.22, 0.32, 0.14, 0.22, 0.20, 0.15, tuftCol, r, 4, 8);
+      appendSphere(m, 0.18, 0.28, 0.13, 0.20, 0.18, 0.14, tuftCol, r, 4, 8);
+      return;
+    }
+    case 'alertPerky': {
+      // Crisp upright triangular pointed ear with strong back ridge and sculpted concave front
+      const stations: EarStation[] = [
+        { y: -0.24, rx: 0.0, rzBack: 0.0, rimZ: 0.0, cupZ: 0.0, pitch: 0 },
+        { y: -0.10, rx: 0.62, rzBack: 0.44, rimZ: 0.0, cupZ: 0.0, pitch: 0, innerMix: 0 },
+        { y: 0.06, rx: 0.64, rzBack: 0.42, rimZ: 0.08, cupZ: 0.02, zOff: 0.01, pitch: 0.02, innerMix: 0.28 },
+        { y: 0.44, rx: 0.74, rzBack: 0.38, rimZ: 0.22, cupZ: 0.10, zOff: 0.03 + bend * 0.05, pitch: 0.05, innerMix: 0.88 },
+        { y: 0.96, rx: 0.68, rzBack: 0.34, rimZ: 0.24, cupZ: 0.11, zOff: 0.05 + bend * 0.10, pitch: 0.08, innerMix: 0.96 },
+        { y: 1.48, rx: 0.48, rzBack: 0.28, rimZ: 0.18, cupZ: 0.08, zOff: 0.07 + bend * 0.15, pitch: 0.10, innerMix: 0.84 },
+        { y: 1.92, rx: 0.24, rzBack: 0.18, rimZ: 0.08, cupZ: 0.03, zOff: 0.08 + bend * 0.19, pitch: 0.10, innerMix: 0.40 },
+        { y: 2.18, rx: 0.0, rzBack: 0.0, rimZ: 0.0, cupZ: 0.0, zOff: 0.08 + bend * 0.22, pitch: 0.10 },
+      ];
+      appendSculptedEarShell(m, stations, c, r, 16);
+      return;
+    }
+    case 'tuftedLynx': {
+      // Sculpted leaf/pointed ear with fluffy inner-canal locks & curved apex fur plume
+      const stations: EarStation[] = [
+        { y: -0.24, rx: 0.0, rzBack: 0.0, rimZ: 0.0, cupZ: 0.0, pitch: 0 },
+        { y: -0.10, rx: 0.64, rzBack: 0.44, rimZ: 0.0, cupZ: 0.0, pitch: 0, innerMix: 0 },
+        { y: 0.06, rx: 0.62, rzBack: 0.40, rimZ: 0.09, cupZ: 0.02, zOff: 0.02, pitch: 0.04, innerMix: 0.30 },
+        { y: 0.46, rx: 0.78, rzBack: 0.36, rimZ: 0.24, cupZ: 0.10, zOff: 0.05 + bend * 0.07, pitch: 0.08, innerMix: 0.90 },
+        { y: 1.00, rx: 0.78, rzBack: 0.32, rimZ: 0.25, cupZ: 0.11, zOff: 0.08 + bend * 0.14, pitch: 0.10, innerMix: 0.95 },
+        { y: 1.50, rx: 0.54, rzBack: 0.26, rimZ: 0.18, cupZ: 0.07, zOff: 0.11 + bend * 0.20, pitch: 0.12, innerMix: 0.76 },
+        { y: 1.84, rx: 0.26, rzBack: 0.18, rimZ: 0.07, cupZ: 0.02, zOff: 0.13 + bend * 0.24, pitch: 0.12, innerMix: 0.25 },
+        { y: 2.00, rx: 0.0, rzBack: 0.0, rimZ: 0.0, cupZ: 0.0, zOff: 0.14 + bend * 0.26, pitch: 0.12 },
+      ];
+      appendSculptedEarShell(m, stations, c, r, 16);
+      // Curved tip fur plume
+      const tipPts: Vec3[] = [
+        [0, 1.80, 0.10 + bend * 0.22],
+        [0.03, 2.02, 0.15 + bend * 0.26],
+        [0.08, 2.28, 0.24 + bend * 0.30],
+        [0.14, 2.50, 0.32 + bend * 0.34],
+      ];
+      appendTaperedBranch(m, tipPts, [0.18, 0.15, 0.09, 0], [c, c, tuftCol, tuftCol], r, 8);
+      // Soft inner canal hair tufts
+      const canalPts: Vec3[] = [
+        [-0.20, 0.24, 0.12],
+        [-0.04, 0.36, 0.20],
+        [0.18, 0.44, 0.22],
+      ];
+      appendTaperedBranch(m, canalPts, [0.16, 0.12, 0], [tuftCol, tuftCol, tuftCol], r, 8);
+      return;
+    }
+    case 'foldedLop': {
+      // Adorable half-folded ear: sturdy upright root & lower cup that hinges forward + down
+      const tipDrop = 0.26 + Math.max(0, bend) * 0.28;
+      const stations: EarStation[] = [
+        { y: -0.24, rx: 0.0, rzBack: 0.0, rimZ: 0.0, cupZ: 0.0, pitch: 0 },
+        { y: -0.10, rx: 0.62, rzBack: 0.44, rimZ: 0.0, cupZ: 0.0, pitch: 0, innerMix: 0 },
+        { y: 0.08, rx: 0.60, rzBack: 0.40, rimZ: 0.08, cupZ: 0.02, zOff: 0.02, pitch: 0.08, innerMix: 0.30 },
+        { y: 0.46, rx: 0.74, rzBack: 0.34, rimZ: 0.20, cupZ: 0.08, zOff: 0.08, pitch: 0.28, innerMix: 0.85 },
+        { y: 0.88, rx: 0.84, rzBack: 0.29, rimZ: 0.22, cupZ: 0.09, zOff: 0.24, pitch: 0.86, innerMix: 0.94 },
+        { y: 1.00, rx: 0.82, rzBack: 0.26, rimZ: 0.20, cupZ: 0.08, zOff: 0.56, pitch: 1.62, innerMix: 0.94 },
+        { y: 0.84 - tipDrop * 0.45, rx: 0.68, rzBack: 0.22, rimZ: 0.14, cupZ: 0.05, zOff: 0.82, pitch: 2.15, innerMix: 0.76 },
+        { y: 0.56 - tipDrop, rx: 0.40, rzBack: 0.16, rimZ: 0.06, cupZ: 0.02, zOff: 0.92, pitch: 2.38, innerMix: 0.25 },
+        { y: 0.42 - tipDrop, rx: 0.0, rzBack: 0.0, rimZ: 0.0, cupZ: 0.0, zOff: 0.94, pitch: 2.42 },
+      ];
+      appendSculptedEarShell(m, stations, c, r, 16);
+      return;
+    }
+    case 'default':
+    default: {
+      // Classic sculpted cattle leaf-cup ear with tucked flared root collar & true concave bowl
+      const stations: EarStation[] = [
+        { y: -0.24, rx: 0.0, rzBack: 0.0, rimZ: 0.0, cupZ: 0.0, pitch: 0 },
+        { y: -0.10, rx: 0.62, rzBack: 0.44, rimZ: 0.0, cupZ: 0.0, pitch: 0, innerMix: 0 },
+        { y: 0.06, rx: 0.58, rzBack: 0.40, rimZ: 0.08, cupZ: 0.02, zOff: 0.02, pitch: 0.04, innerMix: 0.28 },
+        { y: 0.36, rx: 0.64, rzBack: 0.35, rimZ: 0.19, cupZ: 0.07, zOff: 0.04 + bend * 0.06, pitch: 0.08, innerMix: 0.80 },
+        { y: 0.84, rx: 0.86, rzBack: 0.32, rimZ: 0.26, cupZ: 0.11, zOff: 0.09 + bend * 0.14, pitch: 0.11, innerMix: 0.98 },
+        { y: 1.34, rx: 0.84, rzBack: 0.28, rimZ: 0.25, cupZ: 0.11, zOff: 0.14 + bend * 0.24, pitch: 0.14, innerMix: 0.96 },
+        { y: 1.76, rx: 0.60, rzBack: 0.22, rimZ: 0.16, cupZ: 0.06, zOff: 0.19 + bend * 0.34, pitch: 0.15, innerMix: 0.68 },
+        { y: 1.98, rx: 0.30, rzBack: 0.16, rimZ: 0.06, cupZ: 0.02, zOff: 0.22 + bend * 0.40, pitch: 0.15, innerMix: 0.22 },
+        { y: 2.08, rx: 0.0, rzBack: 0.0, rimZ: 0.0, cupZ: 0.0, zOff: 0.23 + bend * 0.43, pitch: 0.15 },
+      ];
+      appendSculptedEarShell(m, stations, c, r, 16);
+      return;
+    }
+  }
+}
+
+function buildSurfaceNostrilRaw(
+  acc: CompiledAccessory,
+  surfPrims: CompiledSdfPrim[],
+  shouldConform: boolean
+): RawMeshData {
+  const raw = createEmptyRaw();
+  const wm = acc.worldMatrix;
+  const centerW = transformPoint(wm, [0, 0, 0]);
+  const xAxisW = transformDir(wm, [1, 0, 0]);
+  const yAxisW = transformDir(wm, [0, 1, 0]);
+  const zAxisW = transformDir(wm, [0, 0, 1]);
+
+  const baseRx = Math.hypot(xAxisW[0], xAxisW[1], xAxisW[2]) || 0.058;
+  const baseRy = Math.hypot(yAxisW[0], yAxisW[1], yAxisW[2]) || 0.038;
+  const baseRz = Math.hypot(zAxisW[0], zAxisW[1], zAxisW[2]) || 0.034;
+
+  const style = acc.nostrilStyle ?? 'default';
+  let rxMul = 1.0;
+  let ryMul = 1.0;
+  let depthMul = 1.0;
+  let rimLift = 1.0;
+  let taperStrength = 0.22;
+  let archFactor = 0.28;
+  let sWaveFactor = 0.0;
+  let beanPinch = 0.0;
+
+  switch (style) {
+    case 'roundCute':
+      rxMul = 0.88;
+      ryMul = 1.24;
+      depthMul = 0.96;
+      rimLift = 1.12;
+      taperStrength = 0.06;
+      archFactor = 0.04;
+      break;
+    case 'crescent':
+      rxMul = 1.16;
+      ryMul = 0.72;
+      depthMul = 0.92;
+      rimLift = 0.94;
+      taperStrength = 0.28;
+      archFactor = 0.66;
+      break;
+    case 'flaredBull':
+      rxMul = 1.22;
+      ryMul = 1.22;
+      depthMul = 1.32;
+      rimLift = 1.32;
+      taperStrength = 0.30;
+      archFactor = 0.22;
+      break;
+    case 'commaDrop':
+      rxMul = 1.14;
+      ryMul = 0.92;
+      depthMul = 1.08;
+      rimLift = 1.06;
+      taperStrength = 0.36;
+      archFactor = 0.14;
+      sWaveFactor = 0.34;
+      break;
+    case 'snubWide':
+      rxMul = 1.24;
+      ryMul = 0.86;
+      depthMul = 1.0;
+      rimLift = 1.15;
+      taperStrength = 0.10;
+      archFactor = -0.18;
+      beanPinch = 0.20;
+      break;
+    case 'default':
+    default:
+      break;
+  }
+
+  const rx = baseRx * rxMul;
+  const ry = baseRy * ryMul;
+  const rz = baseRz * depthMul;
+
+  const surfCenter = shouldConform
+    ? projectPointToSdfSurface(surfPrims, centerW, acc.normalOffset)
+    : centerW;
+  const outN = shouldConform
+    ? evaluateSdfNormal(surfPrims, surfCenter[0], surfCenter[1], surfCenter[2], 0.006)
+    : normalize3(zAxisW);
+
+  const dxN = dot3(xAxisW, outN);
+  let hAxis: Vec3 = [
+    xAxisW[0] - outN[0] * dxN,
+    xAxisW[1] - outN[1] * dxN,
+    xAxisW[2] - outN[2] * dxN,
+  ];
+  if (Math.hypot(hAxis[0], hAxis[1], hAxis[2]) < 1e-4) {
+    hAxis = cross3([0, 1, 0], outN);
+    if (Math.hypot(hAxis[0], hAxis[1], hAxis[2]) < 1e-4) hAxis = [1, 0, 0];
+  }
+  hAxis = normalize3(hAxis);
+  const uAxis = normalize3(cross3(outN, hAxis));
+
+  const sideSign: 1 | -1 = acc.mirrorSign ?? (centerW[0] >= 0 ? 1 : -1);
+  const bend = acc.bend ?? 0.28;
+
+  const snoutPrim = surfPrims.find((p) => p.id === 'snout') ?? surfPrims[0];
+  const snoutCol: Vec3 = snoutPrim ? snoutPrim.color : [0.92, 0.76, 0.66];
+  const snoutLum =
+    0.299 * snoutCol[0] + 0.587 * snoutCol[1] + 0.114 * snoutCol[2];
+  const c = acc.color;
+  const isDarkSnout = snoutLum < 0.24;
+
+  const pitCol: Vec3 = isDarkSnout
+    ? [0.042, 0.028, 0.030]
+    : [
+        Math.min(0.24, c[0] * 0.30 + 0.025),
+        Math.min(0.16, c[1] * 0.24 + 0.015),
+        Math.min(0.15, c[2] * 0.24 + 0.015),
+      ];
+  const rimCol: Vec3 = isDarkSnout
+    ? [
+        Math.min(1, snoutCol[0] * 1.24 + 0.075),
+        Math.min(1, snoutCol[1] * 1.20 + 0.058),
+        Math.min(1, snoutCol[2] * 1.18 + 0.055),
+      ]
+    : mixColor(c, [snoutCol[0] * 0.78, snoutCol[1] * 0.72, snoutCol[2] * 0.70], 0.34);
+  const midCol = mixColor(pitCol, rimCol, 0.42);
+  const skirtCol = mixColor(snoutCol, rimCol, 0.38);
+
+  const rimRough = Math.min(0.74, acc.roughness);
+  const depth = Math.max(0.0085, Math.min(rz * 0.44, Math.min(rx, ry) * 0.42));
+
+  // Ring profile stays safely above snout d=0 inside pit (+0.0034..+0.012+),
+  // rises to a soft plush nostril flare, then tucks -0.0055 into the snout skin.
+  const ringProfile: {
+    rt: number;
+    h: number;
+    nTilt: number;
+    col: Vec3;
+    rough: number;
+  }[] = [
+    { rt: 0.46, h: 0.0034 + acc.normalOffset, nTilt: -0.22, col: pitCol, rough: 0.94 },
+    { rt: 0.68, h: 0.0040 + depth * 0.38 * rimLift + acc.normalOffset, nTilt: -0.58, col: midCol, rough: 0.86 },
+    { rt: 0.85, h: 0.0040 + depth * 0.58 * rimLift + acc.normalOffset, nTilt: 0.16, col: rimCol, rough: rimRough },
+    { rt: 1.00, h: -0.0055 + acc.normalOffset, nTilt: 0.52, col: skirtCol, rough: Math.min(0.80, rimRough + 0.06) },
+  ];
+
+  const segs = 14;
+  const grid: { p: Vec3; n: Vec3; c: Vec3; r: number }[][] = [];
+
+  for (let ri = 0; ri < ringProfile.length; ri++) {
+    const spec = ringProfile[ri];
+    const row: { p: Vec3; n: Vec3; c: Vec3; r: number }[] = [];
+    for (let j = 0; j < segs; j++) {
+      const a = (j / segs) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const uOuter = ca * sideSign;
+      const taperScale =
+        (1.0 + taperStrength * uOuter) *
+        (1.0 - beanPinch * (1.0 - uOuter * uOuter) * (sa > 0 ? 0.5 : 0.15));
+      const arch = bend * archFactor * ry * (uOuter * uOuter - 0.35);
+      const sWave = sWaveFactor * ry * Math.sin(uOuter * Math.PI * 0.72);
+      const lx = ca * rx * spec.rt;
+      const ly = (sa * ry * taperScale + arch + sWave) * spec.rt;
+
+      const samplePt: Vec3 = [
+        surfCenter[0] + hAxis[0] * lx + uAxis[0] * ly,
+        surfCenter[1] + hAxis[1] * lx + uAxis[1] * ly,
+        surfCenter[2] + hAxis[2] * lx + uAxis[2] * ly,
+      ];
+      const baseSurf = shouldConform
+        ? projectPointToSdfSurface(surfPrims, samplePt, 0)
+        : samplePt;
+      const pN = shouldConform
+        ? evaluateSdfNormal(surfPrims, baseSurf[0], baseSurf[1], baseSurf[2], 0.006)
+        : outN;
+
+      const p: Vec3 = [
+        baseSurf[0] + pN[0] * spec.h,
+        baseSurf[1] + pN[1] * spec.h,
+        baseSurf[2] + pN[2] * spec.h,
+      ];
+      const radDir = normalize3([
+        hAxis[0] * ca + uAxis[0] * sa,
+        hAxis[1] * ca + uAxis[1] * sa,
+        hAxis[2] * ca + uAxis[2] * sa,
+      ]);
+      const n = normalize3([
+        pN[0] + radDir[0] * spec.nTilt,
+        pN[1] + radDir[1] * spec.nTilt,
+        pN[2] + radDir[2] * spec.nTilt,
+      ]);
+      row.push({ p, n, c: spec.col, r: spec.rough });
+    }
+    grid.push(row);
+  }
+
+  pushRingQuadCapColored(raw, grid[0], false);
+  for (let r = 0; r < ringProfile.length - 1; r++) {
+    for (let j = 0; j < segs; j++) {
+      const jn = (j + 1) % segs;
+      const a = grid[r][j];
+      const b = grid[r + 1][j];
+      const d = grid[r + 1][jn];
+      const e = grid[r][jn];
+      pushQuadColored(
+        raw,
+        a.p, b.p, d.p, e.p,
+        a.n, b.n, d.n, e.n,
+        a.c, b.c, d.c, e.c,
+        a.r, b.r, d.r, e.r
+      );
+    }
+  }
+
+  return raw;
+}
+
 export function buildAccessoriesMesh(
   accessories: CompiledAccessory[],
   compiled?: CompiledScene
@@ -2001,13 +3458,16 @@ export function buildAccessoriesMesh(
     : null;
 
   for (const acc of accessories) {
-    const raw = buildLocalAccessoryMesh(acc);
     const wm = acc.worldMatrix;
     const targetPrims =
       acc.flushToSurface && compiled
         ? getTargetSdfPrimsForNode(compiled, acc.id, acc.targetMode)
         : [];
     const shouldConform = acc.flushToSurface && targetPrims.length > 0;
+    const isWorldSpaceRaw = acc.shape === 'nostril';
+    const raw = isWorldSpaceRaw
+      ? buildSurfaceNostrilRaw(acc, targetPrims, shouldConform)
+      : buildLocalAccessoryMesh(acc);
     const conformH = getConformHeight(acc.shape);
 
     const baseVertOffset = outPos.length / 3;
@@ -2116,10 +3576,14 @@ export function buildAccessoriesMesh(
       const ly = raw.positions[i + 1];
       const lz = raw.positions[i + 2];
 
-      let wp = transformPoint(wm, [lx, ly, lz]);
-      let overrideNormal: Vec3 | null = null;
+      let wp: Vec3 = isWorldSpaceRaw
+        ? [lx, ly, lz]
+        : transformPoint(wm, [lx, ly, lz]);
+      let overrideNormal: Vec3 | null = isWorldSpaceRaw
+        ? [raw.normals[i], raw.normals[i + 1], raw.normals[i + 2]]
+        : null;
 
-      if (shouldConform) {
+      if (shouldConform && !isWorldSpaceRaw) {
         if (
           bellPendantBasis &&
           raw.pendantStart !== undefined &&
@@ -2288,12 +3752,14 @@ export function buildAccessoriesMesh(
             ];
           }
 
-          const dv =
-            evaluateSdfDistance(targetPrims, wp[0], wp[1], wp[2]) -
-            acc.normalOffset;
-          if (dv < -0.0002) {
-            const n = evaluateSdfNormal(targetPrims, wp[0], wp[1], wp[2], 0.006);
-            wp = [wp[0] - n[0] * dv, wp[1] - n[1] * dv, wp[2] - n[2] * dv];
+          if (ly > (acc.shape === 'ear' ? 0.06 : -Infinity)) {
+            const dv =
+              evaluateSdfDistance(targetPrims, wp[0], wp[1], wp[2]) -
+              acc.normalOffset;
+            if (dv < -0.0002) {
+              const n = evaluateSdfNormal(targetPrims, wp[0], wp[1], wp[2], 0.006);
+              wp = [wp[0] - n[0] * dv, wp[1] - n[1] * dv, wp[2] - n[2] * dv];
+            }
           }
         }
       }
@@ -2313,8 +3779,8 @@ export function buildAccessoriesMesh(
       outRough.push(raw.roughness[i / 3]);
 
       if (acc.shape === 'ear') {
-        const t = Math.max(0, Math.min(1, ly / 0.25));
-        const headW = (1 - t) * 0.42;
+        const t = Math.max(0, Math.min(1, (ly + 0.16) / 0.42));
+        const headW = (1 - t) * 0.85;
         outBoneIdx.push(acc.boneId, BONE_HEAD, 0, 0);
         outBoneWgt.push(1 - headW, headW, 0, 0);
       } else if (acc.shape === 'udder' && udderCenterSkin) {

@@ -912,7 +912,7 @@ export function generateFurInstances(
   const bangsLocks = () => {
     if (!has('bangs') || headSet.length === 0) return;
     const bangsStyle = params.bangsStyle ?? 'swept';
-    const mul = Math.max(0.7, Math.min(1.4, params.bangsLength / 1.65)) * styleBangsLen;
+    const mul = Math.max(0.48, Math.min(1.4, params.bangsLength / 1.65)) * styleBangsLen;
     const bangsRaiseBoost = furStyle === 'spiky' ? 0.022 : furStyle === 'curly' ? 0.008 : 0;
     const bangsFlare = furStyle === 'spiky' ? 0.044 : furStyle === 'plush' ? 0.012 : 0.022;
     const color = colorOf('bangs');

@@ -2,7 +2,7 @@
   "id": "sapi-limousin",
   "category": "sapi",
   "label": "Sapi Limousin",
-  "subtitle": "Merah Emas Berotot · Lingkar Mata Gandum · Tanduk Lengkung Depan",
+  "subtitle": "Merah Emas Berotot · Badan Panjang Limousine · Lingkar Mata Gandum",
   "defaultSelectedId": "body",
   "tree": {
     "id": "root",
@@ -45,7 +45,7 @@
     "children": [
       {
         "id": "body",
-        "name": "Badan Limousin Kekar",
+        "name": "Badan Limousin Panjang",
         "role": "sdf",
         "shape": "pearBody",
         "op": "smoothUnion",
@@ -57,7 +57,7 @@
         "position": [
           0,
           -0.08,
-          -0.1
+          -0.13
         ],
         "rotation": [
           0,
@@ -65,9 +65,9 @@
           0
         ],
         "scale": [
-          0.47,
+          0.46,
           0.41,
-          0.7
+          0.82
         ],
         "taper": 0.34,
         "bend": 0,
@@ -145,7 +145,7 @@
                 "scale": [
                   0.34,
                   0.24,
-                  0.6
+                  0.72
                 ],
                 "taper": 0,
                 "bend": 0,
@@ -181,7 +181,7 @@
                 "position": [
                   0,
                   -0.06,
-                  0.54
+                  0.64
                 ],
                 "rotation": [
                   0,
@@ -227,7 +227,7 @@
                 "position": [
                   0.22,
                   -0.58,
-                  0.33
+                  0.4
                 ],
                 "rotation": [
                   0,
@@ -273,7 +273,7 @@
                 "position": [
                   0.23,
                   -0.58,
-                  -0.35
+                  -0.42
                 ],
                 "rotation": [
                   0,
@@ -360,7 +360,7 @@
                 "position": [
                   0.22,
                   -0.43,
-                  0.33
+                  0.4
                 ],
                 "rotation": [
                   0,
@@ -441,7 +441,7 @@
                 "position": [
                   0.23,
                   -0.43,
-                  -0.35
+                  -0.42
                 ],
                 "rotation": [
                   0,
@@ -524,7 +524,7 @@
             "position": [
               0,
               0.16,
-              -0.66
+              -0.78
             ],
             "rotation": [
               0,
@@ -564,7 +564,7 @@
             "position": [
               0,
               0.29,
-              0.44
+              0.52
             ],
             "rotation": [
               24,
@@ -581,7 +581,7 @@
             "collapsedChildOffset": [
               0,
               0.24,
-              0.42
+              0.5
             ],
             "placer": {
               "enabled": false,
@@ -760,43 +760,46 @@
                     "children": [
                       {
                         "id": "nostrils",
-                        "name": "Lubang Hidung (Cutter)",
-                        "role": "sdf",
-                        "shape": "ellipsoid",
-                        "op": "smoothSubtract",
+                        "name": "Lubang Hidung",
+                        "role": "accessory",
+                        "shape": "nostril",
+                        "op": "union",
                         "enabled": true,
                         "mirrorX": true,
-                        "blend": 0.035,
-                        "color": "#C97D64",
-                        "roughness": 0.82,
+                        "blend": 0,
+                        "color": "#6E3226",
+                        "roughness": 0.72,
                         "position": [
-                          0.16,
-                          0.1,
-                          0.21
+                          0.138,
+                          0.08,
+                          0.215
                         ],
                         "rotation": [
                           0,
                           0,
-                          0
+                          20
                         ],
                         "scale": [
-                          0.045,
-                          0.045,
-                          0.055
+                          0.058,
+                          0.038,
+                          0.034
                         ],
                         "taper": 0,
-                        "bend": 0,
+                        "bend": 0.28,
                         "placer": {
                           "enabled": true,
                           "alignToNormal": false,
                           "normalOffset": 0,
                           "anchorNormal": [
-                            0.3,
-                            0.2,
+                            0.28,
+                            0.34,
                             0.9
-                          ]
+                          ],
+                          "targetMode": "parentAndSiblings",
+                          "flushToSurface": true
                         },
-                        "children": []
+                        "children": [],
+                        "nostrilStyle": "commaDrop"
                       },
                       {
                         "id": "smile",
@@ -865,7 +868,7 @@
                     ],
                     "scale": [
                       0.072,
-                      0.064,
+                      0.02,
                       0.072
                     ],
                     "taper": 0,
@@ -873,7 +876,7 @@
                     "placer": {
                       "enabled": true,
                       "alignToNormal": true,
-                      "normalOffset": 0,
+                      "normalOffset": -0.18,
                       "anchorNormal": [
                         0.84,
                         0.07,
@@ -924,7 +927,8 @@
                       "targetMode": "parentAndSiblings",
                       "flushToSurface": true
                     },
-                    "children": []
+                    "children": [],
+                    "earStyle": "alertPerky"
                   },
                   {
                     "id": "horns",

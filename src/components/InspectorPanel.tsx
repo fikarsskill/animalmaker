@@ -3,12 +3,16 @@ import { Crosshair, FlipHorizontal2, Magnet, Trash2 } from 'lucide-react';
 import type {
   AccessoryShape,
   AnimalNode,
+  EarStyle,
   FurBangsStyle,
   FurBibStyle,
   FurCoatStyle,
   FurStrokeParams,
   FurZone,
+  HairCrestStyle,
+  HoofStyle,
   HornStyle,
+  NostrilStyle,
   PlacerTargetMode,
   SdfOp,
   SdfShape,
@@ -36,6 +40,82 @@ const SWATCHES = [
   '#D94B43',
   '#E5B24C',
   '#E8C59B',
+];
+
+const EYE_COLOR_VARIANTS: { hex: string; label: string }[] = [
+  { hex: '#19191B', label: 'Obsidian' },
+  { hex: '#362218', label: 'Espresso' },
+  { hex: '#5C3317', label: 'Kastanye' },
+  { hex: '#7A4A24', label: 'Hazelnut' },
+  { hex: '#B87224', label: 'Amber Emas' },
+  { hex: '#E5A823', label: 'Madu Cerah' },
+  { hex: '#B83B1E', label: 'Tembaga' },
+  { hex: '#C9382E', label: 'Rubi Merah' },
+  { hex: '#D9668A', label: 'Rosi Sakura' },
+  { hex: '#8B4BC9', label: 'Kecubung' },
+  { hex: '#355CD6', label: 'Indigo Malam' },
+  { hex: '#2E72C4', label: 'Safir Biru' },
+  { hex: '#4DB8F0', label: 'Langit Es' },
+  { hex: '#2E9E72', label: 'Zamrud' },
+  { hex: '#4DB896', label: 'Giok Mint' },
+  { hex: '#6D7B8D', label: 'Perak Baja' },
+];
+
+const HOOF_STYLE_OPTIONS: { id: HoofStyle; label: string }[] = [
+  { id: 'default', label: 'Bulat Klasik' },
+  { id: 'clovenClassic', label: 'Belah Dua' },
+  { id: 'triSprint', label: 'Cagak 3 (Cepat)' },
+  { id: 'chiselPoint', label: 'Pahat Runcing' },
+  { id: 'flaredDraft', label: 'Lonceng Lebar' },
+  { id: 'roundedChubby', label: 'Chubby Bulat' },
+  { id: 'ridgeArmored', label: 'Lapis Baja' },
+  { id: 'royalTipped', label: 'Sepatu Raja' },
+  { id: 'splitStag', label: 'Belah Rusa' },
+  { id: 'sumoPlate', label: 'Baja Sumo (Tank)' },
+  { id: 'cleatCharge', label: 'Pahat Seruduk' },
+];
+
+const HAIR_CREST_OPTIONS: { id: HairCrestStyle; label: string }[] = [
+  { id: 'default', label: 'Basic (Standar)' },
+  { id: 'holsteinBase', label: 'Holstein T1–T3' },
+  { id: 'holsteinMid', label: 'Holstein T4' },
+  { id: 'holsteinFull', label: 'Holstein Full T5' },
+  { id: 'longhornBase', label: 'Longhorn T1–T3' },
+  { id: 'longhornMid', label: 'Longhorn T4' },
+  { id: 'longhornFull', label: 'Longhorn Full T5' },
+  { id: 'gallowayBase', label: 'Galloway T1–T3' },
+  { id: 'gallowayMid', label: 'Galloway T4' },
+  { id: 'gallowayFull', label: 'Galloway Full T5' },
+  { id: 'herefordBase', label: 'Hereford T1–T3' },
+  { id: 'herefordMid', label: 'Hereford T4' },
+  { id: 'herefordFull', label: 'Hereford Full T5' },
+  { id: 'jerseyBase', label: 'Jersey T1–T3' },
+  { id: 'jerseyMid', label: 'Jersey T4' },
+  { id: 'jerseyFull', label: 'Jersey Full T5' },
+  { id: 'wagyuBase', label: 'Wagyu T1–T3' },
+  { id: 'wagyuMid', label: 'Wagyu T4' },
+  { id: 'wagyuFull', label: 'Wagyu Full T5' },
+  { id: 'limousinBase', label: 'Limousin T1–T3' },
+  { id: 'limousinMid', label: 'Limousin T4' },
+  { id: 'limousinFull', label: 'Limousin Full T5' },
+];
+
+const EAR_STYLE_OPTIONS: { id: EarStyle; label: string }[] = [
+  { id: 'default', label: 'Klasik Daun' },
+  { id: 'floppyBrahman', label: 'Juntai Panjang' },
+  { id: 'teddyRound', label: 'Bulat Beruang' },
+  { id: 'alertPerky', label: 'Tegak Lancip' },
+  { id: 'tuftedLynx', label: 'Ujung Berbulu' },
+  { id: 'foldedLop', label: 'Lipat Manis' },
+];
+
+const NOSTRIL_STYLE_OPTIONS: { id: NostrilStyle; label: string }[] = [
+  { id: 'default', label: 'Tetes Klasik' },
+  { id: 'roundCute', label: 'Bulat Chubby' },
+  { id: 'crescent', label: 'Sabit Ramping' },
+  { id: 'flaredBull', label: 'Mekar Banteng' },
+  { id: 'commaDrop', label: 'Koma Lengkung' },
+  { id: 'snubWide', label: 'Pesek Lebar' },
 ];
 
 const protectedIds = new Set(['root', 'body', 'head', 'neck']);
@@ -252,6 +332,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <option value="furTuft">Bulu Tuft / Surai</option>
               <option value="hairCrest">Jambul Rambut (Spiky)</option>
               <option value="smileCurve">Garis Senyum (Arc)</option>
+              <option value="nostril">Lubang Hidung (Nostril)</option>
               <option value="udder">Ambing Pink (Udder)</option>
             </select>
 
@@ -281,6 +362,169 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           onChange((p) => ({
                             ...p,
                             hornStyle: opt.id === 'default' ? undefined : opt.id,
+                          }))
+                        }
+                        className={`py-1.5 px-2 text-[10px] font-medium rounded transition-colors whitespace-nowrap ${
+                          activeStyle === opt.id
+                            ? 'bg-[#E58B49] text-[#141518]'
+                            : 'text-neutral-400 hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {node.shape === 'eye' && (
+              <div className="pt-1.5 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] text-neutral-400">
+                    Varian Warna Iris (Sklera Putih & Bentuk Tetap)
+                  </span>
+                </div>
+                <div className="grid grid-cols-8 gap-1.5 p-1.5 bg-black/25 rounded-md border border-white/8">
+                  {EYE_COLOR_VARIANTS.map((opt) => {
+                    const active =
+                      node.color.toUpperCase() === opt.hex.toUpperCase();
+                    return (
+                      <button
+                        key={opt.hex}
+                        type="button"
+                        onClick={() =>
+                          onChange((p) => ({ ...p, color: opt.hex }))
+                        }
+                        style={{ backgroundColor: opt.hex }}
+                        className={`w-6 h-6 rounded border transition-transform hover:scale-110 ${
+                          active
+                            ? 'border-[#E58B49] ring-1 ring-[#E58B49] scale-110'
+                            : 'border-white/15'
+                        }`}
+                        title={opt.label}
+                        aria-label={`Warna mata ${opt.label}`}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {node.shape === 'hoof' && (
+              <div className="pt-1.5 space-y-1.5">
+                <span className="text-[11px] text-neutral-400 block">
+                  Bentuk Kuku (Warna Menyesuaikan)
+                </span>
+                <div className="grid grid-cols-2 gap-1 p-1 bg-black/25 rounded-md border border-white/8">
+                  {HOOF_STYLE_OPTIONS.map((opt) => {
+                    const activeStyle = node.hoofStyle ?? 'default';
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          onChange((p) => ({
+                            ...p,
+                            hoofStyle: opt.id === 'default' ? undefined : opt.id,
+                          }))
+                        }
+                        className={`py-1.5 px-2 text-[10px] font-medium rounded transition-colors whitespace-nowrap ${
+                          activeStyle === opt.id
+                            ? 'bg-[#E58B49] text-[#141518]'
+                            : 'text-neutral-400 hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {node.shape === 'hairCrest' && (
+              <div className="pt-1.5 space-y-1.5">
+                <span className="text-[11px] text-neutral-400 block">
+                  Varian Jambul (Per Breed & Tier)
+                </span>
+                <div className="grid grid-cols-2 gap-1 p-1 bg-black/25 rounded-md border border-white/8">
+                  {HAIR_CREST_OPTIONS.map((opt, idx) => {
+                    const activeStyle = node.crestStyle ?? 'default';
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          onChange((p) => ({
+                            ...p,
+                            crestStyle: opt.id === 'default' ? undefined : opt.id,
+                          }))
+                        }
+                        className={`py-1.5 px-2 text-[10px] font-medium rounded transition-colors whitespace-nowrap ${
+                          idx === 0 ? 'col-span-2' : ''
+                        } ${
+                          activeStyle === opt.id
+                            ? 'bg-[#E58B49] text-[#141518]'
+                            : 'text-neutral-400 hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {node.shape === 'ear' && (
+              <div className="pt-1.5 space-y-1.5">
+                <span className="text-[11px] text-neutral-400 block">
+                  Bentuk Telinga (6 Tipe)
+                </span>
+                <div className="grid grid-cols-2 gap-1 p-1 bg-black/25 rounded-md border border-white/8">
+                  {EAR_STYLE_OPTIONS.map((opt) => {
+                    const activeStyle = node.earStyle ?? 'default';
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          onChange((p) => ({
+                            ...p,
+                            earStyle: opt.id === 'default' ? undefined : opt.id,
+                          }))
+                        }
+                        className={`py-1.5 px-2 text-[10px] font-medium rounded transition-colors whitespace-nowrap ${
+                          activeStyle === opt.id
+                            ? 'bg-[#E58B49] text-[#141518]'
+                            : 'text-neutral-400 hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {node.shape === 'nostril' && (
+              <div className="pt-1.5 space-y-1.5">
+                <span className="text-[11px] text-neutral-400 block">
+                  Bentuk Lubang Hidung (6 Tipe)
+                </span>
+                <div className="grid grid-cols-2 gap-1 p-1 bg-black/25 rounded-md border border-white/8">
+                  {NOSTRIL_STYLE_OPTIONS.map((opt) => {
+                    const activeStyle = node.nostrilStyle ?? 'default';
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          onChange((p) => ({
+                            ...p,
+                            nostrilStyle: opt.id === 'default' ? undefined : opt.id,
                           }))
                         }
                         className={`py-1.5 px-2 text-[10px] font-medium rounded transition-colors whitespace-nowrap ${
@@ -583,6 +827,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
             {(node.shape === 'horn' ||
               node.shape === 'ear' ||
+              node.shape === 'nostril' ||
               node.shape === 'smileArc' ||
               node.shape === 'taperedCapsule') && (
               <SliderRow

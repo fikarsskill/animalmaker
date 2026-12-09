@@ -28,6 +28,7 @@ layout(location = 7) in vec3 aMouthFlatDelta;
 layout(location = 8) in vec4 aMouthChewVec;
 
 uniform mat4 uViewProj;
+uniform mat4 uModel;
 uniform mat4 uBones[${MAX_BONES}];
 uniform float uMouthRound;
 uniform float uMouthChew;
@@ -54,12 +55,13 @@ void main() {
     + aMouthFlatDelta * uMouthChew
     + aMouthChewVec.xyz * (chewWave * uMouthChew);
   vec3 animPos = (skinMat * vec4(morphedPos, 1.0)).xyz;
-  vWorldPos = animPos;
+  vec3 worldPos = (uModel * vec4(animPos, 1.0)).xyz;
+  vWorldPos = worldPos;
   vBindPos = aPosition;
-  vNormal = normalize(mat3(skinMat) * aNormal);
+  vNormal = normalize(mat3(uModel) * (mat3(skinMat) * aNormal));
   vColor = aColor;
   vRoughness = aRoughness;
-  gl_Position = uViewProj * vec4(animPos, 1.0);
+  gl_Position = uViewProj * vec4(worldPos, 1.0);
 }
 `;
 
@@ -87,6 +89,7 @@ uniform float uStripeFreq;
 uniform float uStripeContrast;
 uniform float uStripeAngle;
 uniform mat4 uBodyInvMat;
+uniform float uFloorWorldY;
 
 out vec4 outColor;
 
@@ -157,7 +160,7 @@ void main() {
   vec3 ambient = mix(warmBounce, warmSky, hemi);
 
   // Ground contact darkening on lower surfaces
-  float groundOcc = smoothstep(-1.15, -0.25, vWorldPos.y) * 0.24 + 0.76;
+  float groundOcc = smoothstep(uFloorWorldY - 0.15, uFloorWorldY + 0.75, vWorldPos.y) * 0.24 + 0.76;
 
   // Specular controlled by roughness (glossy eyes/bell vs soft matte clay)
   vec3 H = normalize(keyDir + V);
@@ -200,32 +203,62 @@ void main() {
 }
 `;
 
+const MAX_SCENE_SHADOWS = 10;
+
 const FLOOR_FRAG = `#version 300 es
 precision highp float;
 in vec3 vPos;
 uniform float uFloorY;
 uniform vec2 uShadowCenter;
 uniform float uShadowRadius;
-uniform float uDarkStudio;
+uniform int uShadowCount;
+uniform vec2 uShadowCenters[10];
+uniform float uShadowRadii[10];
+uniform float uFloorTheme; // 0.0 = light, 1.0 = dark, 2.0 = meadow
 uniform float uFloorScrollZ;
+uniform float uArenaScale;
 out vec4 outColor;
 
 void main() {
-  vec2 d = vPos.xz - uShadowCenter;
-  float dist = length(d) / max(0.3, uShadowRadius);
-  float shadow = exp(-dist * dist * 2.0) * (uDarkStudio > 0.5 ? 0.45 : 0.24);
+  float shadow = 0.0;
+  float shadowIntensity = uFloorTheme > 1.5 ? 0.34 : (uFloorTheme > 0.5 ? 0.45 : 0.24);
+  if (uShadowCount > 0) {
+    for (int i = 0; i < 10; i++) {
+      if (i >= uShadowCount) break;
+      vec2 d = vPos.xz - uShadowCenters[i];
+      float dist = length(d) / max(0.3, uShadowRadii[i]);
+      shadow = max(shadow, exp(-dist * dist * 2.1) * shadowIntensity);
+    }
+  } else {
+    vec2 d = vPos.xz - uShadowCenter;
+    float dist = length(d) / max(0.3, uShadowRadius);
+    shadow = exp(-dist * dist * 2.0) * shadowIntensity;
+  }
 
-  float ring = length(vPos.xz) / 5.5;
-  float edgeFade = 1.0 - smoothstep(0.65, 1.0, ring);
+  float ring = length(vPos.xz) / max(5.5, uArenaScale);
+  float edgeFade = 1.0 - smoothstep(0.62, 1.0, ring);
 
   // Subtle turntable grid line every 0.5 units (scrolls along -Z when walking)
   vec2 gridUv = vPos.xz - vec2(0.0, uFloorScrollZ);
   vec2 grid = abs(fract(gridUv * 2.0 - 0.5) - 0.5) / fwidth(gridUv * 2.0);
   float line = 1.0 - min(min(grid.x, grid.y), 1.0);
-  float gridAlpha = line * (uDarkStudio > 0.5 ? 0.045 : 0.06) * edgeFade;
 
-  vec3 shadowCol = uDarkStudio > 0.5 ? vec3(0.04, 0.05, 0.06) : vec3(0.45, 0.36, 0.28);
-  vec3 gridCol = uDarkStudio > 0.5 ? vec3(0.65, 0.72, 0.78) : vec3(0.55, 0.48, 0.40);
+  if (uFloorTheme > 1.5) {
+    float meadowPatch = 1.0 - smoothstep(0.45, 0.96, ring);
+    float turfWave = sin(vPos.x * 1.4) * cos(vPos.z * 1.3) * 0.5 + 0.5;
+    vec3 grassBase = mix(vec3(0.24, 0.37, 0.22), vec3(0.30, 0.44, 0.26), turfWave);
+    vec3 meadowShadowCol = vec3(0.08, 0.13, 0.08);
+    vec3 gridCol = vec3(0.46, 0.62, 0.38);
+    float gridAlpha = line * 0.045 * meadowPatch;
+    vec3 col = mix(grassBase, gridCol, gridAlpha);
+    col = mix(col, meadowShadowCol, shadow);
+    outColor = vec4(col, meadowPatch * 0.92);
+    return;
+  }
+
+  float gridAlpha = line * (uFloorTheme > 0.5 ? 0.045 : 0.06) * edgeFade;
+  vec3 shadowCol = uFloorTheme > 0.5 ? vec3(0.04, 0.05, 0.06) : vec3(0.45, 0.36, 0.28);
+  vec3 gridCol = uFloorTheme > 0.5 ? vec3(0.65, 0.72, 0.78) : vec3(0.55, 0.48, 0.40);
   float alpha = clamp(shadow + gridAlpha, 0.0, 0.65) * edgeFade;
   vec3 col = mix(gridCol, shadowCol, shadow / max(alpha, 0.001));
   outColor = vec4(col, alpha);
@@ -241,6 +274,7 @@ layout(location = 3) in vec3 aMouthRoundDelta;
 layout(location = 4) in vec3 aMouthFlatDelta;
 layout(location = 5) in vec4 aMouthChewVec;
 uniform mat4 uViewProj;
+uniform mat4 uModel;
 uniform mat4 uBones[${MAX_BONES}];
 uniform float uMouthRound;
 uniform float uMouthChew;
@@ -259,7 +293,8 @@ void main() {
     + aMouthRoundDelta * uMouthRound
     + aMouthFlatDelta * uMouthChew
     + aMouthChewVec.xyz * (chewWave * uMouthChew);
-  gl_Position = uViewProj * skinMat * vec4(morphedPos, 1.0);
+  vec3 animPos = (skinMat * vec4(morphedPos, 1.0)).xyz;
+  gl_Position = uViewProj * uModel * vec4(animPos, 1.0);
 }
 `;
 
@@ -294,6 +329,7 @@ layout(location = 5) in vec4 aBoneWgt;
 layout(location = 6) in float aHang;
 
 uniform mat4 uViewProj;
+uniform mat4 uModel;
 uniform float uTime;
 uniform float uSwayAmount;
 uniform vec4 uFurDyn;
@@ -352,6 +388,8 @@ void main() {
     wn = normalize(mix(wn, vec3(outXZ.x * 0.4, 0.9, outXZ.y * 0.4), clamp(press * 4.5, 0.0, 0.72)));
   }
 
+  wp = (uModel * vec4(wp, 1.0)).xyz;
+  wn = normalize(mat3(uModel) * wn);
   vWorldPos = wp;
   vNormal = wn;
   vColor = aColor;
@@ -437,6 +475,7 @@ layout(location = 5) in vec4 aBoneWgt;
 layout(location = 6) in float aHang;
 
 uniform mat4 uViewProj;
+uniform mat4 uModel;
 uniform float uTime;
 uniform float uSwayAmount;
 uniform vec4 uFurDyn;
@@ -490,6 +529,8 @@ void main() {
     wn = normalize(mix(wn, vec3(outXZ.x * 0.4, 0.9, outXZ.y * 0.4), clamp(press * 4.5, 0.0, 0.72)));
   }
 
+  wp = (uModel * vec4(wp, 1.0)).xyz;
+  wn = normalize(mat3(uModel) * wn);
   gl_Position = uViewProj * vec4(wp + wn * 0.0018, 1.0);
 }
 `;
@@ -1126,12 +1167,14 @@ export class WebGL2AnimalRenderer {
     if (shading !== 'wireframe') {
       gl.useProgram(this.clayProg);
       gl.uniformMatrix4fv(gl.getUniformLocation(this.clayProg, 'uViewProj'), false, viewProj);
+      gl.uniformMatrix4fv(gl.getUniformLocation(this.clayProg, 'uModel'), false, mat4Identity());
       gl.uniformMatrix4fv(gl.getUniformLocation(this.clayProg, 'uBones'), false, bones);
       gl.uniform1f(gl.getUniformLocation(this.clayProg, 'uMouthRound'), mouthRound);
       gl.uniform1f(gl.getUniformLocation(this.clayProg, 'uMouthChew'), mouthChew);
       gl.uniform1f(gl.getUniformLocation(this.clayProg, 'uMouthWavePhase'), mouthWavePhase);
       gl.uniform3fv(gl.getUniformLocation(this.clayProg, 'uCameraPos'), camPos);
       gl.uniform1f(gl.getUniformLocation(this.clayProg, 'uWireTint'), 0.0);
+      gl.uniform1f(gl.getUniformLocation(this.clayProg, 'uFloorWorldY'), -1.0);
 
       // Pattern uniforms
       const count = Math.min(spots.length, MAX_SPOTS);
@@ -1173,6 +1216,7 @@ export class WebGL2AnimalRenderer {
       if (this.furBuf.indexCount > 0) {
         gl.useProgram(this.furProg);
         gl.uniformMatrix4fv(gl.getUniformLocation(this.furProg, 'uViewProj'), false, viewProj);
+        gl.uniformMatrix4fv(gl.getUniformLocation(this.furProg, 'uModel'), false, mat4Identity());
         gl.uniformMatrix4fv(gl.getUniformLocation(this.furProg, 'uBones'), false, bones);
         gl.uniform3fv(gl.getUniformLocation(this.furProg, 'uCameraPos'), camPos);
         gl.uniform1f(gl.getUniformLocation(this.furProg, 'uTime'), params.timeSec ?? 0);
@@ -1195,6 +1239,7 @@ export class WebGL2AnimalRenderer {
     if (shading === 'wireframe' || shading === 'clayWire') {
       gl.useProgram(this.wireProg);
       gl.uniformMatrix4fv(gl.getUniformLocation(this.wireProg, 'uViewProj'), false, viewProj);
+      gl.uniformMatrix4fv(gl.getUniformLocation(this.wireProg, 'uModel'), false, mat4Identity());
       gl.uniformMatrix4fv(gl.getUniformLocation(this.wireProg, 'uBones'), false, bones);
       gl.uniform1f(gl.getUniformLocation(this.wireProg, 'uMouthRound'), mouthRound);
       gl.uniform1f(gl.getUniformLocation(this.wireProg, 'uMouthChew'), mouthChew);
@@ -1212,6 +1257,7 @@ export class WebGL2AnimalRenderer {
       if (this.furBuf.wireIndexCount > 0) {
         gl.useProgram(this.furWireProg);
         gl.uniformMatrix4fv(gl.getUniformLocation(this.furWireProg, 'uViewProj'), false, viewProj);
+        gl.uniformMatrix4fv(gl.getUniformLocation(this.furWireProg, 'uModel'), false, mat4Identity());
         gl.uniformMatrix4fv(gl.getUniformLocation(this.furWireProg, 'uBones'), false, bones);
         gl.uniform1f(gl.getUniformLocation(this.furWireProg, 'uTime'), params.timeSec ?? 0);
         gl.uniform1f(gl.getUniformLocation(this.furWireProg, 'uSwayAmount'), this.furSwayAmount);
@@ -1239,8 +1285,10 @@ export class WebGL2AnimalRenderer {
     gl.uniform1f(gl.getUniformLocation(this.floorProg, 'uFloorY'), this.floorY);
     gl.uniform2fv(gl.getUniformLocation(this.floorProg, 'uShadowCenter'), this.shadowCenter);
     gl.uniform1f(gl.getUniformLocation(this.floorProg, 'uShadowRadius'), this.shadowRadius);
-    gl.uniform1f(gl.getUniformLocation(this.floorProg, 'uDarkStudio'), studioDark ? 1.0 : 0.0);
+    gl.uniform1i(gl.getUniformLocation(this.floorProg, 'uShadowCount'), 0);
+    gl.uniform1f(gl.getUniformLocation(this.floorProg, 'uFloorTheme'), studioDark ? 1.0 : 0.0);
     gl.uniform1f(gl.getUniformLocation(this.floorProg, 'uFloorScrollZ'), params.floorScrollZ ?? 0);
+    gl.uniform1f(gl.getUniformLocation(this.floorProg, 'uArenaScale'), 5.5);
     gl.bindVertexArray(this.floorVao);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     gl.enable(gl.CULL_FACE);
@@ -1273,3 +1321,673 @@ export class WebGL2AnimalRenderer {
     gl.deleteProgram(this.gizmoProg);
   }
 }
+
+export interface SceneActorDrawCall {
+  id: string;
+  worldX: number;
+  worldZ: number;
+  yawDeg: number;
+  scale: number;
+  spots: CompiledSpot[];
+  stripes: CompiledStripes;
+  boneMatrices: Float32Array;
+  mouthRound: number;
+  mouthChew: number;
+  mouthWavePhase: number;
+  furDyn: [number, number, number, number];
+  sleepFloorSpread: number;
+  bodyCenter: Vec3;
+  selected?: boolean;
+}
+
+interface SceneActorGpuEntry {
+  sdfBuf: MeshBuffers;
+  accBuf: MeshBuffers;
+  furBuf: FurBuffers;
+  furSwayAmount: number;
+  localMinY: number;
+  shadowRadius: number;
+}
+
+/**
+ * Multi-animal WebGL2 renderer for WhimsyScene dioramas.
+ * Caches GPU buffers per actor and renders all actors on a shared y=0 ground plane.
+ */
+export class WebGL2SceneRenderer {
+  private gl: WebGL2RenderingContext;
+  private clayProg: WebGLProgram;
+  private wireProg: WebGLProgram;
+  private furProg: WebGLProgram;
+  private furWireProg: WebGLProgram;
+  private floorProg: WebGLProgram;
+  private gizmoProg: WebGLProgram;
+  private floorVao: WebGLVertexArrayObject;
+  private ringVao: WebGLVertexArrayObject;
+  private ringVertCount = 0;
+  private actors = new Map<string, SceneActorGpuEntry>();
+
+  constructor(canvas: HTMLCanvasElement) {
+    const gl = canvas.getContext('webgl2', {
+      antialias: true,
+      alpha: false,
+      powerPreference: 'high-performance',
+    });
+    if (!gl) {
+      throw new Error('WebGL2 is not supported in this browser.');
+    }
+    this.gl = gl;
+
+    this.clayProg = createProgram(gl, CLAY_VERT, CLAY_FRAG);
+    this.wireProg = createProgram(gl, WIRE_VERT, GIZMO_FRAG);
+    this.furProg = createProgram(gl, FUR_VERT, FUR_FRAG);
+    this.furWireProg = createProgram(gl, FUR_WIRE_VERT, GIZMO_FRAG);
+    this.floorProg = createProgram(gl, FLOOR_VERT, FLOOR_FRAG);
+    this.gizmoProg = createProgram(gl, GIZMO_VERT, GIZMO_FRAG);
+
+    this.floorVao = this.createLargeFloorVao();
+    this.ringVao = this.createSelectionRingVao();
+
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  }
+
+  private createLargeFloorVao(): WebGLVertexArrayObject {
+    const gl = this.gl;
+    const vao = gl.createVertexArray()!;
+    const vbo = gl.createBuffer()!;
+    const size = 16.0;
+    const verts = new Float32Array([
+      -size, 0, -size,
+      -size, 0, size,
+      size, 0, size,
+      -size, 0, -size,
+      size, 0, size,
+      size, 0, -size,
+    ]);
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+    return vao;
+  }
+
+  private createSelectionRingVao(): WebGLVertexArrayObject {
+    const gl = this.gl;
+    const vao = gl.createVertexArray()!;
+    const vbo = gl.createBuffer()!;
+    const lines: number[] = [];
+    const segs = 40;
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i / segs) * Math.PI * 2;
+      const a1 = ((i + 1) / segs) * Math.PI * 2;
+      lines.push(Math.cos(a0), 0.015, Math.sin(a0));
+      lines.push(Math.cos(a1), 0.015, Math.sin(a1));
+    }
+    // Forward direction arrow along +Z
+    lines.push(0, 0.015, 0.85, 0, 0.015, 1.32);
+    lines.push(0, 0.015, 1.32, -0.14, 0.015, 1.14);
+    lines.push(0, 0.015, 1.32, 0.14, 0.015, 1.14);
+    this.ringVertCount = lines.length / 3;
+
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lines), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+    return vao;
+  }
+
+  private allocMeshBuffers(): MeshBuffers {
+    const gl = this.gl;
+    const vao = gl.createVertexArray()!;
+    const posVbo = gl.createBuffer()!;
+    const normVbo = gl.createBuffer()!;
+    const colVbo = gl.createBuffer()!;
+    const roughVbo = gl.createBuffer()!;
+    const boneIdxVbo = gl.createBuffer()!;
+    const boneWgtVbo = gl.createBuffer()!;
+    const mouthRoundVbo = gl.createBuffer()!;
+    const mouthFlatVbo = gl.createBuffer()!;
+    const mouthChewVbo = gl.createBuffer()!;
+    const wireVbo = gl.createBuffer()!;
+    const wireBoneIdxVbo = gl.createBuffer()!;
+    const wireBoneWgtVbo = gl.createBuffer()!;
+    const wireMouthRoundVbo = gl.createBuffer()!;
+    const wireMouthFlatVbo = gl.createBuffer()!;
+    const wireMouthChewVbo = gl.createBuffer()!;
+    const wireVao = gl.createVertexArray()!;
+
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, posVbo);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, normVbo);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, colVbo);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, roughVbo);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, boneIdxVbo);
+    gl.enableVertexAttribArray(4);
+    gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, boneWgtVbo);
+    gl.enableVertexAttribArray(5);
+    gl.vertexAttribPointer(5, 4, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, mouthRoundVbo);
+    gl.enableVertexAttribArray(6);
+    gl.vertexAttribPointer(6, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, mouthFlatVbo);
+    gl.enableVertexAttribArray(7);
+    gl.vertexAttribPointer(7, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, mouthChewVbo);
+    gl.enableVertexAttribArray(8);
+    gl.vertexAttribPointer(8, 4, gl.FLOAT, false, 0, 0);
+
+    gl.bindVertexArray(wireVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, wireVbo);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, wireBoneIdxVbo);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, wireBoneWgtVbo);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, wireMouthRoundVbo);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, wireMouthFlatVbo);
+    gl.enableVertexAttribArray(4);
+    gl.vertexAttribPointer(4, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, wireMouthChewVbo);
+    gl.enableVertexAttribArray(5);
+    gl.vertexAttribPointer(5, 4, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+
+    return {
+      vao,
+      posVbo,
+      normVbo,
+      colVbo,
+      roughVbo,
+      boneIdxVbo,
+      boneWgtVbo,
+      mouthRoundVbo,
+      mouthFlatVbo,
+      mouthChewVbo,
+      wireVbo,
+      wireBoneIdxVbo,
+      wireBoneWgtVbo,
+      wireMouthRoundVbo,
+      wireMouthFlatVbo,
+      wireMouthChewVbo,
+      wireVao,
+      vertexCount: 0,
+      wireVertexCount: 0,
+    };
+  }
+
+  private allocFurBuffers(): FurBuffers {
+    const gl = this.gl;
+    const vao = gl.createVertexArray()!;
+    const wireVao = gl.createVertexArray()!;
+    const posVbo = gl.createBuffer()!;
+    const normVbo = gl.createBuffer()!;
+    const colVbo = gl.createBuffer()!;
+    const metaVbo = gl.createBuffer()!;
+    const boneIdxVbo = gl.createBuffer()!;
+    const boneWgtVbo = gl.createBuffer()!;
+    const hangVbo = gl.createBuffer()!;
+    const ibo = gl.createBuffer()!;
+    const wireIbo = gl.createBuffer()!;
+
+    const bind = (target: WebGLVertexArrayObject, withCol: boolean) => {
+      gl.bindVertexArray(target);
+      gl.bindBuffer(gl.ARRAY_BUFFER, posVbo);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, normVbo);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+      if (withCol) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, colVbo);
+        gl.enableVertexAttribArray(2);
+        gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, metaVbo);
+      gl.enableVertexAttribArray(3);
+      gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, boneIdxVbo);
+      gl.enableVertexAttribArray(4);
+      gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, boneWgtVbo);
+      gl.enableVertexAttribArray(5);
+      gl.vertexAttribPointer(5, 4, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, hangVbo);
+      gl.enableVertexAttribArray(6);
+      gl.vertexAttribPointer(6, 1, gl.FLOAT, false, 0, 0);
+    };
+    bind(vao, true);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+    bind(wireVao, false);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, wireIbo);
+    gl.bindVertexArray(null);
+
+    return {
+      vao,
+      wireVao,
+      posVbo,
+      normVbo,
+      colVbo,
+      metaVbo,
+      boneIdxVbo,
+      boneWgtVbo,
+      hangVbo,
+      ibo,
+      wireIbo,
+      indexCount: 0,
+      wireIndexCount: 0,
+      tipLightness: 0.25,
+    };
+  }
+
+  private uploadMesh(buf: MeshBuffers, mesh: GeneratedMesh, buildWire: boolean) {
+    const gl = this.gl;
+    buf.vertexCount = mesh.vertexCount;
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf.posVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, mesh.positions, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf.normVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, mesh.normals, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf.colVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, mesh.colors, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf.roughVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, mesh.roughness, gl.STATIC_DRAW);
+
+    const boneIdx =
+      mesh.boneIndices && mesh.boneIndices.length === mesh.vertexCount * 4
+        ? mesh.boneIndices
+        : new Float32Array(mesh.vertexCount * 4);
+    let boneWgt = mesh.boneWeights;
+    if (!boneWgt || boneWgt.length !== mesh.vertexCount * 4) {
+      boneWgt = new Float32Array(mesh.vertexCount * 4);
+      for (let i = 0; i < mesh.vertexCount; i++) boneWgt[i * 4] = 1;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf.boneIdxVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, boneIdx, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf.boneWgtVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, boneWgt, gl.STATIC_DRAW);
+
+    const mRound =
+      mesh.mouthRoundDelta && mesh.mouthRoundDelta.length === mesh.vertexCount * 3
+        ? mesh.mouthRoundDelta
+        : new Float32Array(mesh.vertexCount * 3);
+    const mFlat =
+      mesh.mouthFlatDelta && mesh.mouthFlatDelta.length === mesh.vertexCount * 3
+        ? mesh.mouthFlatDelta
+        : new Float32Array(mesh.vertexCount * 3);
+    const mChew =
+      mesh.mouthChewVec && mesh.mouthChewVec.length === mesh.vertexCount * 4
+        ? mesh.mouthChewVec
+        : new Float32Array(mesh.vertexCount * 4);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf.mouthRoundVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, mRound, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf.mouthFlatVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, mFlat, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf.mouthChewVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, mChew, gl.STATIC_DRAW);
+
+    if (buildWire && mesh.wirePositions && mesh.wirePositions.length > 0) {
+      buf.wireVertexCount = mesh.wirePositions.length / 3;
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf.wireVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, mesh.wirePositions, gl.STATIC_DRAW);
+      const wIdx =
+        mesh.wireBoneIndices && mesh.wireBoneIndices.length === buf.wireVertexCount * 4
+          ? mesh.wireBoneIndices
+          : new Float32Array(buf.wireVertexCount * 4);
+      let wWgt = mesh.wireBoneWeights;
+      if (!wWgt || wWgt.length !== buf.wireVertexCount * 4) {
+        wWgt = new Float32Array(buf.wireVertexCount * 4);
+        for (let i = 0; i < buf.wireVertexCount; i++) wWgt[i * 4] = 1;
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf.wireBoneIdxVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, wIdx, gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf.wireBoneWgtVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, wWgt, gl.STATIC_DRAW);
+      const wMRound =
+        mesh.wireMouthRoundDelta && mesh.wireMouthRoundDelta.length === buf.wireVertexCount * 3
+          ? mesh.wireMouthRoundDelta
+          : new Float32Array(buf.wireVertexCount * 3);
+      const wMFlat =
+        mesh.wireMouthFlatDelta && mesh.wireMouthFlatDelta.length === buf.wireVertexCount * 3
+          ? mesh.wireMouthFlatDelta
+          : new Float32Array(buf.wireVertexCount * 3);
+      const wMChew =
+        mesh.wireMouthChewVec && mesh.wireMouthChewVec.length === buf.wireVertexCount * 4
+          ? mesh.wireMouthChewVec
+          : new Float32Array(buf.wireVertexCount * 4);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf.wireMouthRoundVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, wMRound, gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf.wireMouthFlatVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, wMFlat, gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf.wireMouthChewVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, wMChew, gl.STATIC_DRAW);
+    } else {
+      buf.wireVertexCount = 0;
+    }
+  }
+
+  public syncActorMeshes(
+    entries: {
+      id: string;
+      sdfMesh: GeneratedMesh;
+      accMesh: GeneratedMesh;
+      furInstances: FurMeshBuffers;
+      furSwayAmount: number;
+    }[],
+    buildWire: boolean
+  ) {
+    const gl = this.gl;
+    const aliveIds = new Set(entries.map((e) => e.id));
+    for (const [id] of this.actors) {
+      if (!aliveIds.has(id)) {
+        this.actors.delete(id);
+      }
+    }
+
+    for (const item of entries) {
+      let gpu = this.actors.get(item.id);
+      if (!gpu) {
+        gpu = {
+          sdfBuf: this.allocMeshBuffers(),
+          accBuf: this.allocMeshBuffers(),
+          furBuf: this.allocFurBuffers(),
+          furSwayAmount: item.furSwayAmount,
+          localMinY: -0.8,
+          shadowRadius: 0.9,
+        };
+        this.actors.set(item.id, gpu);
+      }
+
+      this.uploadMesh(gpu.sdfBuf, item.sdfMesh, buildWire);
+      this.uploadMesh(gpu.accBuf, item.accMesh, buildWire);
+
+      gpu.furBuf.indexCount = item.furInstances.indices.length;
+      gpu.furBuf.wireIndexCount = item.furInstances.wireIndices.length;
+      gpu.furBuf.tipLightness = item.furInstances.tipLightness;
+      gpu.furSwayAmount = item.furSwayAmount;
+
+      if (item.furInstances.vertexCount > 0 && item.furInstances.indices.length > 0) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, gpu.furBuf.posVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, item.furInstances.positions, gl.STATIC_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER, gpu.furBuf.normVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, item.furInstances.normals, gl.STATIC_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER, gpu.furBuf.colVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, item.furInstances.colors, gl.STATIC_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER, gpu.furBuf.metaVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, item.furInstances.meta, gl.STATIC_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER, gpu.furBuf.boneIdxVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, item.furInstances.boneIndices, gl.STATIC_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER, gpu.furBuf.boneWgtVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, item.furInstances.boneWeights, gl.STATIC_DRAW);
+        const hangData =
+          item.furInstances.hangWeights &&
+          item.furInstances.hangWeights.length === item.furInstances.vertexCount
+            ? item.furInstances.hangWeights
+            : new Float32Array(item.furInstances.vertexCount);
+        gl.bindBuffer(gl.ARRAY_BUFFER, gpu.furBuf.hangVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, hangData, gl.STATIC_DRAW);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gpu.furBuf.ibo);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, item.furInstances.indices, gl.STATIC_DRAW);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gpu.furBuf.wireIbo);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, item.furInstances.wireIndices, gl.STATIC_DRAW);
+      }
+
+      let minY = Infinity;
+      let minX = Infinity, maxX = -Infinity;
+      let minZ = Infinity, maxZ = -Infinity;
+      const scan = (m: GeneratedMesh) => {
+        for (let i = 0; i < m.positions.length; i += 3) {
+          const x = m.positions[i];
+          const y = m.positions[i + 1];
+          const z = m.positions[i + 2];
+          if (y < minY) minY = y;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (z < minZ) minZ = z;
+          if (z > maxZ) maxZ = z;
+        }
+      };
+      scan(item.sdfMesh);
+      scan(item.accMesh);
+      if (Number.isFinite(minY)) {
+        gpu.localMinY = minY;
+        gpu.shadowRadius = Math.max(0.6, Math.hypot(maxX - minX, maxZ - minZ) * 0.42);
+      }
+    }
+  }
+
+  public renderScene(params: {
+    width: number;
+    height: number;
+    yaw: number;
+    pitch: number;
+    distance: number;
+    target: Vec3;
+    shading: ShadingMode;
+    floorTheme: 'dark' | 'light' | 'meadow';
+    timeSec: number;
+    actors: SceneActorDrawCall[];
+  }): { viewProj: Float32Array; invViewProj: Float32Array } {
+    const gl = this.gl;
+    const { width, height, yaw, pitch, distance, target, shading, floorTheme, actors } = params;
+
+    gl.viewport(0, 0, width, height);
+    if (floorTheme === 'dark') {
+      gl.clearColor(0.188, 0.216, 0.247, 1.0);
+    } else if (floorTheme === 'light') {
+      gl.clearColor(0.937, 0.898, 0.831, 1.0);
+    } else {
+      gl.clearColor(0.19, 0.26, 0.24, 1.0);
+    }
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    const cosP = Math.cos(pitch);
+    const camPos: Vec3 = [
+      target[0] + distance * cosP * Math.sin(yaw),
+      target[1] + distance * Math.sin(pitch),
+      target[2] + distance * cosP * Math.cos(yaw),
+    ];
+
+    const aspect = width / Math.max(1, height);
+    const proj = mat4Perspective((38 * Math.PI) / 180, aspect, 0.1, 80.0);
+    const view = mat4LookAt(camPos, target, [0, 1, 0]);
+    const viewProj = mat4Multiply(proj, view);
+    const invViewProj = mat4Invert(viewProj);
+
+    const shadowCenters = new Float32Array(MAX_SCENE_SHADOWS * 2);
+    const shadowRadii = new Float32Array(MAX_SCENE_SHADOWS);
+    let shadowCount = 0;
+
+    // 1. Render shared ground floor FIRST (so meadow turf sits cleanly behind/below)
+    for (let i = 0; i < actors.length && shadowCount < MAX_SCENE_SHADOWS; i++) {
+      const a = actors[i];
+      const gpu = this.actors.get(a.id);
+      if (!gpu) continue;
+      shadowCenters[shadowCount * 2] = a.worldX;
+      shadowCenters[shadowCount * 2 + 1] = a.worldZ;
+      shadowRadii[shadowCount] = gpu.shadowRadius * a.scale;
+      shadowCount++;
+    }
+
+    gl.depthMask(false);
+    gl.disable(gl.CULL_FACE);
+    gl.useProgram(this.floorProg);
+    const floorMat = mat4FromTRS([0, 0, 0], [0, 0, 0], [1, 1, 1]);
+    const floorVP = mat4Multiply(viewProj, floorMat);
+    gl.uniformMatrix4fv(gl.getUniformLocation(this.floorProg, 'uViewProj'), false, floorVP);
+    gl.uniform1f(gl.getUniformLocation(this.floorProg, 'uFloorY'), 0);
+    gl.uniform2fv(gl.getUniformLocation(this.floorProg, 'uShadowCenter'), [0, 0]);
+    gl.uniform1f(gl.getUniformLocation(this.floorProg, 'uShadowRadius'), 1.0);
+    gl.uniform1i(gl.getUniformLocation(this.floorProg, 'uShadowCount'), shadowCount);
+    if (shadowCount > 0) {
+      gl.uniform2fv(gl.getUniformLocation(this.floorProg, 'uShadowCenters'), shadowCenters);
+      gl.uniform1fv(gl.getUniformLocation(this.floorProg, 'uShadowRadii'), shadowRadii);
+    }
+    const themeNum = floorTheme === 'meadow' ? 2.0 : floorTheme === 'dark' ? 1.0 : 0.0;
+    gl.uniform1f(gl.getUniformLocation(this.floorProg, 'uFloorTheme'), themeNum);
+    gl.uniform1f(gl.getUniformLocation(this.floorProg, 'uFloorScrollZ'), 0);
+    gl.uniform1f(gl.getUniformLocation(this.floorProg, 'uArenaScale'), 11.5);
+    gl.bindVertexArray(this.floorVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.enable(gl.CULL_FACE);
+    gl.depthMask(true);
+
+    // 2. Render each actor in the scene
+    for (const a of actors) {
+      const gpu = this.actors.get(a.id);
+      if (!gpu) continue;
+
+      const groundAlignY = -gpu.localMinY * a.scale;
+      const modelMat = mat4FromTRS(
+        [a.worldX, groundAlignY, a.worldZ],
+        [0, a.yawDeg, 0],
+        [a.scale, a.scale, a.scale]
+      );
+
+      if (shading !== 'wireframe') {
+        gl.useProgram(this.clayProg);
+        gl.uniformMatrix4fv(gl.getUniformLocation(this.clayProg, 'uViewProj'), false, viewProj);
+        gl.uniformMatrix4fv(gl.getUniformLocation(this.clayProg, 'uModel'), false, modelMat);
+        gl.uniformMatrix4fv(gl.getUniformLocation(this.clayProg, 'uBones'), false, a.boneMatrices);
+        gl.uniform1f(gl.getUniformLocation(this.clayProg, 'uMouthRound'), a.mouthRound);
+        gl.uniform1f(gl.getUniformLocation(this.clayProg, 'uMouthChew'), a.mouthChew);
+        gl.uniform1f(gl.getUniformLocation(this.clayProg, 'uMouthWavePhase'), a.mouthWavePhase);
+        gl.uniform3fv(gl.getUniformLocation(this.clayProg, 'uCameraPos'), camPos);
+        gl.uniform1f(gl.getUniformLocation(this.clayProg, 'uWireTint'), 0.0);
+        gl.uniform1f(gl.getUniformLocation(this.clayProg, 'uFloorWorldY'), 0.0);
+
+        const count = Math.min(a.spots.length, MAX_SPOTS);
+        gl.uniform1i(gl.getUniformLocation(this.clayProg, 'uSpotCount'), count);
+        if (count > 0) {
+          const flatMats = new Float32Array(count * 16);
+          const flatCols = new Float32Array(count * 3);
+          const flatSoft = new Float32Array(count);
+          for (let i = 0; i < count; i++) {
+            flatMats.set(a.spots[i].invMatrix, i * 16);
+            flatCols.set(a.spots[i].color, i * 3);
+            flatSoft[i] = a.spots[i].softness;
+          }
+          gl.uniformMatrix4fv(gl.getUniformLocation(this.clayProg, 'uSpotInvMats'), false, flatMats);
+          gl.uniform3fv(gl.getUniformLocation(this.clayProg, 'uSpotColors'), flatCols);
+          gl.uniform1fv(gl.getUniformLocation(this.clayProg, 'uSpotSoftness'), flatSoft);
+        }
+
+        gl.uniform1f(gl.getUniformLocation(this.clayProg, 'uStripesEnabled'), a.stripes.enabled ? 1.0 : 0.0);
+        gl.uniform3fv(gl.getUniformLocation(this.clayProg, 'uStripeColor'), a.stripes.color);
+        gl.uniform1f(gl.getUniformLocation(this.clayProg, 'uStripeFreq'), a.stripes.frequency);
+        gl.uniform1f(gl.getUniformLocation(this.clayProg, 'uStripeContrast'), a.stripes.contrast);
+        gl.uniform1f(gl.getUniformLocation(this.clayProg, 'uStripeAngle'), a.stripes.angle);
+        gl.uniformMatrix4fv(gl.getUniformLocation(this.clayProg, 'uBodyInvMat'), false, a.stripes.invBodyMatrix);
+
+        if (gpu.sdfBuf.vertexCount > 0) {
+          gl.uniform1f(gl.getUniformLocation(this.clayProg, 'uAllowPatterns'), 1.0);
+          gl.bindVertexArray(gpu.sdfBuf.vao);
+          gl.drawArrays(gl.TRIANGLES, 0, gpu.sdfBuf.vertexCount);
+        }
+        if (gpu.accBuf.vertexCount > 0) {
+          gl.uniform1f(gl.getUniformLocation(this.clayProg, 'uAllowPatterns'), 0.0);
+          gl.bindVertexArray(gpu.accBuf.vao);
+          gl.drawArrays(gl.TRIANGLES, 0, gpu.accBuf.vertexCount);
+        }
+
+        if (gpu.furBuf.indexCount > 0) {
+          gl.useProgram(this.furProg);
+          gl.uniformMatrix4fv(gl.getUniformLocation(this.furProg, 'uViewProj'), false, viewProj);
+          gl.uniformMatrix4fv(gl.getUniformLocation(this.furProg, 'uModel'), false, modelMat);
+          gl.uniformMatrix4fv(gl.getUniformLocation(this.furProg, 'uBones'), false, a.boneMatrices);
+          gl.uniform3fv(gl.getUniformLocation(this.furProg, 'uCameraPos'), camPos);
+          gl.uniform1f(gl.getUniformLocation(this.furProg, 'uTime'), params.timeSec);
+          gl.uniform1f(gl.getUniformLocation(this.furProg, 'uSwayAmount'), gpu.furSwayAmount);
+          gl.uniform4fv(gl.getUniformLocation(this.furProg, 'uFurDyn'), a.furDyn);
+          gl.uniform2f(gl.getUniformLocation(this.furProg, 'uSleepFloor'), gpu.localMinY - 0.015, a.sleepFloorSpread);
+          gl.uniform3fv(gl.getUniformLocation(this.furProg, 'uBodyCenter'), a.bodyCenter);
+          gl.uniform1f(gl.getUniformLocation(this.furProg, 'uTipLightness'), gpu.furBuf.tipLightness);
+          gl.bindVertexArray(gpu.furBuf.vao);
+          gl.drawElements(gl.TRIANGLES, gpu.furBuf.indexCount, gl.UNSIGNED_INT, 0);
+        }
+      }
+
+      if (shading === 'wireframe' || shading === 'clayWire') {
+        gl.useProgram(this.wireProg);
+        gl.uniformMatrix4fv(gl.getUniformLocation(this.wireProg, 'uViewProj'), false, viewProj);
+        gl.uniformMatrix4fv(gl.getUniformLocation(this.wireProg, 'uModel'), false, modelMat);
+        gl.uniformMatrix4fv(gl.getUniformLocation(this.wireProg, 'uBones'), false, a.boneMatrices);
+        gl.uniform1f(gl.getUniformLocation(this.wireProg, 'uMouthRound'), a.mouthRound);
+        gl.uniform1f(gl.getUniformLocation(this.wireProg, 'uMouthChew'), a.mouthChew);
+        gl.uniform1f(gl.getUniformLocation(this.wireProg, 'uMouthWavePhase'), a.mouthWavePhase);
+        gl.uniform3fv(gl.getUniformLocation(this.wireProg, 'uColor'), [0.35, 0.27, 0.22]);
+
+        if (gpu.sdfBuf.wireVertexCount > 0) {
+          gl.bindVertexArray(gpu.sdfBuf.wireVao);
+          gl.drawArrays(gl.LINES, 0, gpu.sdfBuf.wireVertexCount);
+        }
+        if (gpu.accBuf.wireVertexCount > 0) {
+          gl.bindVertexArray(gpu.accBuf.wireVao);
+          gl.drawArrays(gl.LINES, 0, gpu.accBuf.wireVertexCount);
+        }
+        if (gpu.furBuf.wireIndexCount > 0) {
+          gl.useProgram(this.furWireProg);
+          gl.uniformMatrix4fv(gl.getUniformLocation(this.furWireProg, 'uViewProj'), false, viewProj);
+          gl.uniformMatrix4fv(gl.getUniformLocation(this.furWireProg, 'uModel'), false, modelMat);
+          gl.uniformMatrix4fv(gl.getUniformLocation(this.furWireProg, 'uBones'), false, a.boneMatrices);
+          gl.uniform1f(gl.getUniformLocation(this.furWireProg, 'uTime'), params.timeSec);
+          gl.uniform1f(gl.getUniformLocation(this.furWireProg, 'uSwayAmount'), gpu.furSwayAmount);
+          gl.uniform4fv(gl.getUniformLocation(this.furWireProg, 'uFurDyn'), a.furDyn);
+          gl.uniform2f(gl.getUniformLocation(this.furWireProg, 'uSleepFloor'), gpu.localMinY - 0.015, a.sleepFloorSpread);
+          gl.uniform3fv(gl.getUniformLocation(this.furWireProg, 'uBodyCenter'), a.bodyCenter);
+          gl.uniform3fv(gl.getUniformLocation(this.furWireProg, 'uColor'), [0.35, 0.27, 0.22]);
+          gl.bindVertexArray(gpu.furBuf.wireVao);
+          gl.drawElements(gl.LINES, gpu.furBuf.wireIndexCount, gl.UNSIGNED_INT, 0);
+        }
+      }
+
+      if (a.selected) {
+        gl.useProgram(this.gizmoProg);
+        gl.uniformMatrix4fv(gl.getUniformLocation(this.gizmoProg, 'uViewProj'), false, viewProj);
+        const ringRad = Math.max(0.65, gpu.shadowRadius * 0.95 * a.scale);
+        const ringMat = mat4FromTRS(
+          [a.worldX, 0, a.worldZ],
+          [0, a.yawDeg, 0],
+          [ringRad, 1, ringRad]
+        );
+        gl.uniformMatrix4fv(gl.getUniformLocation(this.gizmoProg, 'uModel'), false, ringMat);
+        gl.uniform3fv(gl.getUniformLocation(this.gizmoProg, 'uColor'), [0.9, 0.54, 0.28]);
+        gl.bindVertexArray(this.ringVao);
+        gl.drawArrays(gl.LINES, 0, this.ringVertCount);
+      }
+    }
+
+    gl.bindVertexArray(null);
+    return { viewProj, invViewProj };
+  }
+
+  public dispose() {
+    const gl = this.gl;
+    gl.deleteProgram(this.clayProg);
+    gl.deleteProgram(this.wireProg);
+    gl.deleteProgram(this.furProg);
+    gl.deleteProgram(this.furWireProg);
+    gl.deleteProgram(this.floorProg);
+    gl.deleteProgram(this.gizmoProg);
+  }
+}
+

@@ -27,7 +27,8 @@ export type AccessoryShape =
   | 'furTuft'
   | 'smileCurve'
   | 'hairCrest'
-  | 'udder';
+  | 'udder'
+  | 'nostril';
 
 export type PatternShape = 'spot' | 'stripes';
 
@@ -115,6 +116,59 @@ export type HornStyle =
   | 'kuduFork'
   | 'bullForward';
 
+export type HoofStyle =
+  | 'default'
+  | 'clovenClassic'
+  | 'chiselPoint'
+  | 'flaredDraft'
+  | 'roundedChubby'
+  | 'ridgeArmored'
+  | 'royalTipped'
+  | 'splitStag'
+  | 'triSprint'
+  | 'sumoPlate'
+  | 'cleatCharge';
+
+export type HairCrestStyle =
+  | 'default'
+  | 'holsteinBase'
+  | 'holsteinMid'
+  | 'holsteinFull'
+  | 'longhornBase'
+  | 'longhornMid'
+  | 'longhornFull'
+  | 'gallowayBase'
+  | 'gallowayMid'
+  | 'gallowayFull'
+  | 'herefordBase'
+  | 'herefordMid'
+  | 'herefordFull'
+  | 'jerseyBase'
+  | 'jerseyMid'
+  | 'jerseyFull'
+  | 'wagyuBase'
+  | 'wagyuMid'
+  | 'wagyuFull'
+  | 'limousinBase'
+  | 'limousinMid'
+  | 'limousinFull';
+
+export type EarStyle =
+  | 'default'
+  | 'floppyBrahman'
+  | 'teddyRound'
+  | 'alertPerky'
+  | 'tuftedLynx'
+  | 'foldedLop';
+
+export type NostrilStyle =
+  | 'default'
+  | 'roundCute'
+  | 'crescent'
+  | 'flaredBull'
+  | 'commaDrop'
+  | 'snubWide';
+
 export interface AnimalNode {
   id: string;
   name: string;
@@ -132,6 +186,10 @@ export interface AnimalNode {
   taper: number;
   bend: number;
   hornStyle?: HornStyle;
+  hoofStyle?: HoofStyle;
+  crestStyle?: HairCrestStyle;
+  earStyle?: EarStyle;
+  nostrilStyle?: NostrilStyle;
   antlerStyle?: 'ironStag' | 'crystalStag';
   placer: PlacerConfig;
   patternParams?: PatternParams;

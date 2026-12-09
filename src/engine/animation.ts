@@ -29,9 +29,25 @@ import {
   type CompiledScene,
   type CompiledSdfPrim,
 } from './sdf';
-import type { Vec3 } from '../types/animal';
+import type { AnimationMode, Vec3 } from '../types/animal';
 
 export const MAX_BONES = 17;
+
+export const ANIMATION_CYCLE_SEC: Record<AnimationMode, number> = {
+  off: 0.5,
+  idle: (Math.PI * 2) / 2.4,
+  walk: (Math.PI * 2) / 5.2,
+  run: (Math.PI * 2) / 9.2,
+  jump: 1.6,
+  eat: 3.4,
+  moo: 2.6,
+  sleep: 4.0,
+  happy: 1.8,
+  refuse: 2.2,
+  attack: 1.4,
+  hit: 0.95,
+  faint: 2.4,
+};
 
 export interface AnimalRig {
   pivots: Vec3[];
@@ -328,6 +344,10 @@ export interface BonePoseEvalParams {
   attackTime?: number;
   hitTime?: number;
   faintTime?: number;
+  /** Additive head & neck look-at turn in actor-local degrees (+Y turns toward +X) */
+  headLookYawDeg?: number;
+  /** Additive head & neck look-at pitch in actor-local degrees (+X looks down, -X looks up) */
+  headLookPitchDeg?: number;
 }
 
 export interface AnimalAnimEvalResult {
@@ -363,6 +383,10 @@ export function evaluateAnimalAnimation(
   const hitW = clamp01(params.hitBlend ?? 0);
   const fntW = clamp01(params.faintBlend ?? 0);
 
+  const lookYawRaw = params.headLookYawDeg ?? 0;
+  const lookPitchRaw = params.headLookPitchDeg ?? 0;
+  const hasLookAt = Math.abs(lookYawRaw) > 0.05 || Math.abs(lookPitchRaw) > 0.05;
+
   if (
     iw < 0.0005 &&
     ww < 0.0005 &&
@@ -375,7 +399,8 @@ export function evaluateAnimalAnimation(
     rw < 0.0005 &&
     atkW < 0.0005 &&
     hitW < 0.0005 &&
-    fntW < 0.0005
+    fntW < 0.0005 &&
+    !hasLookAt
   ) {
     const id = mat4Identity();
     for (let b = 0; b < MAX_BONES; b++) {
@@ -1081,6 +1106,27 @@ export function evaluateAnimalAnimation(
     furDyn[1] += (inhale * 0.014 - call * 0.018) * ms * mooW;
     furDyn[2] += -call * 0.028 * ms * mooW;
     furDyn[3] += (0.016 + call * 0.042) * ms * mooW;
+  }
+
+  // --- 5I. ADDITIVE HEAD & NECK LOOK-AT (curious turn toward target actor) ---
+  if (hasLookAt) {
+    // Suppress neck twist while lying asleep/fainted or deeply grazing
+    const lookSuppressed = clamp01(sw + fntW + ew * 0.75);
+    const lookFactor = 1 - lookSuppressed;
+    if (lookFactor > 0.001) {
+      const clampedYaw = Math.max(-72, Math.min(72, lookYawRaw)) * lookFactor;
+      const clampedPitch = Math.max(-28, Math.min(28, lookPitchRaw)) * lookFactor;
+
+      rot[BONE_NECK][1] += clampedYaw * 0.38;
+      rot[BONE_HEAD][1] += clampedYaw * 0.62;
+      rot[BONE_NECK][0] += clampedPitch * 0.35;
+      rot[BONE_HEAD][0] += clampedPitch * 0.65;
+      // Gentle inquisitive head tilt when turning sideways
+      rot[BONE_HEAD][2] += -clampedYaw * 0.08;
+      // Subtle ear perk toward attention
+      rot[BONE_EAR_L][0] -= Math.min(8, Math.abs(clampedYaw) * 0.1);
+      rot[BONE_EAR_R][0] -= Math.min(8, Math.abs(clampedYaw) * 0.1);
+    }
   }
 
   // --- 6. RIGID FACIAL EXPRESSION SWAP (Normal Eyes <-> Happy/Sleep ∩∩ + Blush / Refuse/Hit/Faint X X) ---

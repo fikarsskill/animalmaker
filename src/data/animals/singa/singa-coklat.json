@@ -1010,43 +1010,46 @@
                     "children": [
                       {
                         "id": "nostrils",
-                        "name": "Lubang Hidung (Cutter)",
-                        "role": "sdf",
-                        "shape": "ellipsoid",
-                        "op": "smoothSubtract",
+                        "name": "Lubang Hidung",
+                        "role": "accessory",
+                        "shape": "nostril",
+                        "op": "union",
                         "enabled": true,
                         "mirrorX": true,
-                        "blend": 0.035,
-                        "color": "#D48A70",
-                        "roughness": 0.82,
+                        "blend": 0,
+                        "color": "#6E3226",
+                        "roughness": 0.72,
                         "position": [
-                          0.16,
-                          0.1,
-                          0.21
+                          0.138,
+                          0.08,
+                          0.215
                         ],
                         "rotation": [
                           0,
                           0,
-                          0
+                          20
                         ],
                         "scale": [
-                          0.045,
-                          0.045,
-                          0.055
+                          0.058,
+                          0.038,
+                          0.034
                         ],
                         "taper": 0,
-                        "bend": 0,
+                        "bend": 0.28,
                         "placer": {
                           "enabled": true,
                           "alignToNormal": false,
                           "normalOffset": 0,
                           "anchorNormal": [
-                            0.3,
-                            0.2,
+                            0.28,
+                            0.34,
                             0.9
-                          ]
+                          ],
+                          "targetMode": "parentAndSiblings",
+                          "flushToSurface": true
                         },
-                        "children": []
+                        "children": [],
+                        "nostrilStyle": "roundCute"
                       },
                       {
                         "id": "smile",
@@ -1115,7 +1118,7 @@
                     ],
                     "scale": [
                       0.072,
-                      0.064,
+                      0.02,
                       0.072
                     ],
                     "taper": 0,
@@ -1123,7 +1126,7 @@
                     "placer": {
                       "enabled": true,
                       "alignToNormal": true,
-                      "normalOffset": 0,
+                      "normalOffset": -0.18,
                       "anchorNormal": [
                         0.84,
                         0.07,
@@ -1174,7 +1177,8 @@
                       "targetMode": "parentAndSiblings",
                       "flushToSurface": true
                     },
-                    "children": []
+                    "children": [],
+                    "earStyle": "teddyRound"
                   },
                   {
                     "id": "horns",

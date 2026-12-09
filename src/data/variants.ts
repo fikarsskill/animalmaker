@@ -82,8 +82,13 @@ function scaleHeadDescendants(
       nextPosForChildren = mulVec3(nextPosForChildren, snMult);
     }
   } else if (insideSnout && isBaby) {
-    // Keep nostrils & smile curve flush on shorter baby muzzle
-    const childScl = node.shape === 'smileCurve' ? 0.95 : 0.94;
+    // Keep nostrils & smile curve flush and legible on shorter baby muzzle
+    const childScl =
+      node.shape === 'smileCurve'
+        ? 0.95
+        : node.shape === 'nostril'
+          ? 1.04
+          : 0.94;
     scl = mulVec3(scl, [childScl, childScl, childScl]);
   }
 
@@ -115,8 +120,14 @@ function scaleHeadDescendants(
       pos = [pos[0] * 0.96, pos[1] * 0.98, pos[2]];
     }
   } else if (node.shape === 'hairCrest') {
-    if (isBaby) {
-      scl = mulVec3(scl, [1.05, 0.95, 1.05]);
+    if (variant === 'male') {
+      scl = mulVec3(scl, [1.05, 1.06, 1.05]);
+    } else if (variant === 'female') {
+      scl = mulVec3(scl, [0.92, 0.90, 0.92]);
+    } else if (variant === 'babyMale') {
+      scl = mulVec3(scl, [0.54, 0.44, 0.54]);
+    } else if (variant === 'babyFemale') {
+      scl = mulVec3(scl, [0.46, 0.38, 0.46]);
     }
   }
 
@@ -268,22 +279,25 @@ export function applyAnimalVariant(
       enabled =
         variant === 'female' && presetId.startsWith('sapi-');
       if (enabled) {
+        const hasCustomScale = node.role === 'accessory' && node.shape === 'udder';
         return {
           ...node,
-          name: 'Ambing Pink (Udder)',
+          name: hasCustomScale && node.name ? node.name : 'Ambing Pink (Udder)',
           role: 'accessory',
           shape: 'udder',
           op: 'union',
           enabled: true,
           mirrorX: false,
           blend: 0,
-          color: '#F4A6BA',
+          color: hasCustomScale && node.color ? node.color : '#F4A6BA',
           roughness: 0.72,
-          scale: [
-            0.132 * baseUniformScale,
-            0.088 * baseUniformScale,
-            0.148 * baseUniformScale,
-          ],
+          scale: hasCustomScale
+            ? [...node.scale]
+            : [
+                0.132 * baseUniformScale,
+                0.088 * baseUniformScale,
+                0.148 * baseUniformScale,
+              ],
           taper: 0,
           bend: 0,
           placer: {
@@ -328,10 +342,10 @@ export function applyAnimalVariant(
       } else if (variant === 'female') {
         furParams.length *= 0.96;
       } else {
-        // Extra fluffy teddy-bear calf fur
-        furParams.length *= 0.90;
-        furParams.bangsLength *= 0.94;
-        furParams.skirtLength *= 0.78;
+        // Extra fluffy teddy-bear calf fur with shorter baby bangs
+        furParams.length *= 0.88;
+        furParams.bangsLength *= variant === 'babyFemale' ? 0.66 : 0.72;
+        furParams.skirtLength *= 0.76;
       }
     }
 
@@ -343,7 +357,12 @@ export function applyAnimalVariant(
     if (node.id === 'body') {
       const showFemaleUdder =
         variant === 'female' && presetId.startsWith('sapi-') && !hasFurCoat(node);
-      const udderPos: Vec3 = [0, -scl[1] * 0.90, -scl[2] * 0.24];
+      const udderNode = nextChildren.find((ch) => ch.id === 'udder');
+      const udderExtraLen = udderNode
+        ? Math.max(0, udderNode.scale[2] / Math.max(0.01, baseUniformScale) - 0.148)
+        : 0;
+      const udderZFactor = Math.max(0.18, 0.24 - udderExtraLen * 0.55);
+      const udderPos: Vec3 = [0, -scl[1] * 0.90, -scl[2] * udderZFactor];
 
       if (hasNodeId(node, 'udder')) {
         nextChildren = nextChildren.map((ch) =>

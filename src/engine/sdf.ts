@@ -12,9 +12,13 @@ import {
 } from './math';
 import type {
   AnimalNode,
+  EarStyle,
   FurParams,
   FurStrokeParams,
+  HairCrestStyle,
+  HoofStyle,
   HornStyle,
+  NostrilStyle,
   PlacerTargetMode,
   SdfOp,
   SdfShape,
@@ -69,6 +73,10 @@ export interface CompiledAccessory {
   boneId: number;
   mirrorSign?: 1 | -1;
   hornStyle?: HornStyle;
+  hoofStyle?: HoofStyle;
+  crestStyle?: HairCrestStyle;
+  earStyle?: EarStyle;
+  nostrilStyle?: NostrilStyle;
   antlerStyle?: 'ironStag' | 'crystalStag';
 }
 
@@ -346,6 +354,10 @@ export function compileAnimalScene(root: AnimalNode): CompiledScene {
             boneId: sideBoneId,
             mirrorSign: side,
             hornStyle: node.hornStyle,
+            hoofStyle: node.hoofStyle,
+            crestStyle: node.crestStyle,
+            earStyle: node.earStyle,
+            nostrilStyle: node.nostrilStyle,
             antlerStyle: node.antlerStyle,
           });
           if (node.shape === 'eye') {
@@ -750,9 +762,9 @@ export function evaluateSdfFull(
       const ndp = -dp;
       const h = Math.max(0, Math.min(1, 0.5 - (0.5 * (d - ndp)) / k));
       d = d * (1 - h) + ndp * h + k * h * (1 - h);
-      // Tint inner cavity slightly toward cutter color (e.g. deeper warm nostril tone)
+      // Tint inner cavity toward cutter color (e.g. deeper warm cavity tone)
       const cutTint = Math.max(0, Math.min(1, 1 - Math.abs(dp) / (k * 1.4)));
-      const mixFactor = cutTint * 0.55;
+      const mixFactor = cutTint * 0.85;
       r = r * (1 - mixFactor) + p.color[0] * mixFactor;
       g = g * (1 - mixFactor) + p.color[1] * mixFactor;
       b = b * (1 - mixFactor) + p.color[2] * mixFactor;
