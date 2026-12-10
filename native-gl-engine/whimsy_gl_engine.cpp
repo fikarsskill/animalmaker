@@ -1129,6 +1129,225 @@ static void submitGlJob(GlJob& job) {
 }
 
 // ============================================================================
+// Local JSON File Storage Helpers (Pure Win32 + C stdio, no extra libs)
+// ============================================================================
+static bool winDirExists(const std::string& p) {
+  DWORD attr = GetFileAttributesA(p.c_str());
+  return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) != 0;
+}
+
+static void ensureDirRecursive(const std::string& rawPath) {
+  if (rawPath.empty()) return;
+  std::string path = rawPath;
+  for (char& c : path) {
+    if (c == '/') c = '\\';
+  }
+  for (size_t i = 0; i < path.size(); i++) {
+    if (path[i] == '\\' && i > 0) {
+      // Skip drive root like "C:\"
+      if (i == 2 && path[1] == ':') continue;
+      std::string sub = path.substr(0, i);
+      CreateDirectoryA(sub.c_str(), nullptr);
+    }
+  }
+  CreateDirectoryA(path.c_str(), nullptr);
+}
+
+static std::string getExeDirPath() {
+  char buf[MAX_PATH] = {};
+  DWORD len = GetModuleFileNameA(nullptr, buf, MAX_PATH);
+  if (len == 0 || len >= MAX_PATH) return ".";
+  std::string full(buf, len);
+  size_t pos = full.find_last_of("\\/");
+  return pos == std::string::npos ? "." : full.substr(0, pos);
+}
+
+static std::string getCurrentDirPath() {
+  char buf[MAX_PATH] = {};
+  DWORD len = GetCurrentDirectoryA(MAX_PATH, buf);
+  if (len == 0 || len >= MAX_PATH) return ".";
+  return std::string(buf, len);
+}
+
+static std::string joinWinPath(const std::string& a, const std::string& b) {
+  if (a.empty()) return b;
+  char last = a.back();
+  if (last == '\\' || last == '/') return a + b;
+  return a + "\\" + b;
+}
+
+static std::string resolveJsonStorageRoot() {
+  // 1. If running inside or near the project repo, write directly to src/data
+  std::string bases[2] = {getCurrentDirPath(), getExeDirPath()};
+  for (int b = 0; b < 2; b++) {
+    std::string cur = bases[b];
+    for (int depth = 0; depth < 4; depth++) {
+      std::string candidate = joinWinPath(cur, "src\\data");
+      if (winDirExists(joinWinPath(candidate, "animals"))) {
+        return candidate;
+      }
+      size_t pos = cur.find_last_of("\\/");
+      if (pos == std::string::npos || (pos == 2 && cur[1] == ':')) break;
+      cur = cur.substr(0, pos);
+    }
+  }
+
+  // 2. Installed .exe anywhere on Windows: use %USERPROFILE%\Documents\WhimsySculpt\json
+  char envBuf[MAX_PATH] = {};
+  if (GetEnvironmentVariableA("USERPROFILE", envBuf, MAX_PATH) > 0) {
+    std::string docs = joinWinPath(envBuf, "Documents");
+    if (winDirExists(docs)) {
+      std::string root = joinWinPath(joinWinPath(docs, "WhimsySculpt"), "json");
+      ensureDirRecursive(joinWinPath(root, "animals"));
+      return root;
+    }
+  }
+  if (GetEnvironmentVariableA("LOCALAPPDATA", envBuf, MAX_PATH) > 0) {
+    std::string root = joinWinPath(joinWinPath(envBuf, "WhimsySculpt"), "json");
+    ensureDirRecursive(joinWinPath(root, "animals"));
+    return root;
+  }
+
+  std::string fallback = joinWinPath(getExeDirPath(), "WhimsySculpt_JSON");
+  ensureDirRecursive(joinWinPath(fallback, "animals"));
+  return fallback;
+}
+
+static std::string sanitizeSlug(const std::string& raw, const char* fallback) {
+  std::string out;
+  out.reserve(raw.size());
+  for (char c : raw) {
+    unsigned char uc = static_cast<unsigned char>(c);
+    if (std::isalnum(uc) || c == '-' || c == '_') {
+      out += c;
+    }
+  }
+  return out.empty() ? std::string(fallback) : out;
+}
+
+static std::string urlDecodeSimple(const std::string& in) {
+  std::string out;
+  out.reserve(in.size());
+  for (size_t i = 0; i < in.size(); i++) {
+    if (in[i] == '%' && i + 2 < in.size()) {
+      char hex[3] = {in[i + 1], in[i + 2], '\0'};
+      char* endp = nullptr;
+      long val = std::strtol(hex, &endp, 16);
+      if (endp == hex + 2) {
+        out += static_cast<char>(val);
+        i += 2;
+        continue;
+      }
+    } else if (in[i] == '+') {
+      out += ' ';
+      continue;
+    }
+    out += in[i];
+  }
+  return out;
+}
+
+static std::string getQueryParam(const std::string& query, const std::string& key) {
+  size_t pos = 0;
+  while (pos < query.size()) {
+    size_t amp = query.find('&', pos);
+    std::string pair = amp == std::string::npos ? query.substr(pos) : query.substr(pos, amp - pos);
+    size_t eq = pair.find('=');
+    if (eq != std::string::npos) {
+      std::string k = urlDecodeSimple(pair.substr(0, eq));
+      if (k == key) return urlDecodeSimple(pair.substr(eq + 1));
+    }
+    if (amp == std::string::npos) break;
+    pos = amp + 1;
+  }
+  return "";
+}
+
+static bool readTextFile(const std::string& filePath, std::string& out) {
+  std::FILE* fp = std::fopen(filePath.c_str(), "rb");
+  if (!fp) return false;
+  std::fseek(fp, 0, SEEK_END);
+  long sz = std::ftell(fp);
+  std::fseek(fp, 0, SEEK_SET);
+  if (sz <= 0 || sz > 32 * 1024 * 1024) {
+    std::fclose(fp);
+    return false;
+  }
+  out.resize(static_cast<size_t>(sz));
+  size_t got = std::fread(&out[0], 1, static_cast<size_t>(sz), fp);
+  std::fclose(fp);
+  out.resize(got);
+  return got > 0;
+}
+
+static bool writeTextFileAtomic(const std::string& filePath, const char* data, size_t len) {
+  std::string tmpPath = filePath + ".tmp";
+  std::FILE* fp = std::fopen(tmpPath.c_str(), "wb");
+  if (!fp) return false;
+  size_t written = len > 0 ? std::fwrite(data, 1, len, fp) : 0;
+  std::fclose(fp);
+  if (written != len) {
+    DeleteFileA(tmpPath.c_str());
+    return false;
+  }
+  if (!MoveFileExA(tmpPath.c_str(), filePath.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+    DeleteFileA(filePath.c_str());
+    if (!MoveFileExA(tmpPath.c_str(), filePath.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+      DeleteFileA(tmpPath.c_str());
+      return false;
+    }
+  }
+  return true;
+}
+
+static std::string trimLeftWhitespace(const std::string& s) {
+  size_t i = 0;
+  while (i < s.size() && static_cast<unsigned char>(s[i]) <= ' ') i++;
+  return s.substr(i);
+}
+
+static bool looksLikeJsonObject(const std::string& s) {
+  std::string t = trimLeftWhitespace(s);
+  return !t.empty() && t[0] == '{';
+}
+
+static void collectJsonPresetsInDir(const std::string& dir,
+                                    std::vector<std::pair<std::string, std::string>>& outEntries) {
+  WIN32_FIND_DATAA fd{};
+  HANDLE hFind = FindFirstFileA(joinWinPath(dir, "*").c_str(), &fd);
+  if (hFind == INVALID_HANDLE_VALUE) return;
+  do {
+    std::string name = fd.cFileName;
+    if (name == "." || name == "..") continue;
+    std::string full = joinWinPath(dir, name);
+    if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+      collectJsonPresetsInDir(full, outEntries);
+    } else if (name.size() > 5 && name.substr(name.size() - 5) == ".json") {
+      std::string slug = name.substr(0, name.size() - 5);
+      std::string content;
+      if (readTextFile(full, content) && looksLikeJsonObject(content)) {
+        outEntries.push_back({slug, content});
+      }
+    }
+  } while (FindNextFileA(hFind, &fd));
+  FindClose(hFind);
+}
+
+static void openFolderInExplorer(const std::string& folderPath) {
+  typedef HINSTANCE(WINAPI* PFN_ShellExecuteA)(HWND, LPCSTR, LPCSTR, LPCSTR, LPCSTR, INT);
+  HMODULE hShell = LoadLibraryA("shell32.dll");
+  if (!hShell) return;
+  void* rawFn = reinterpret_cast<void*>(GetProcAddress(hShell, "ShellExecuteA"));
+  auto pShellExec = reinterpret_cast<PFN_ShellExecuteA>(rawFn);
+  if (pShellExec) {
+    pShellExec(nullptr, "open", folderPath.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+  }
+  FreeLibrary(hShell);
+}
+
+static std::mutex g_storageMtx;
+
+// ============================================================================
 // Lightweight Loopback HTTP/Binary Server (127.0.0.1:39420)
 // ============================================================================
 static std::string jsonEscape(const std::string& s) {
@@ -1198,8 +1417,12 @@ static void handleClient(SOCKET client) {
   size_t firstLineEnd = header.find("\r\n");
   std::string reqLine = firstLineEnd == std::string::npos ? header : header.substr(0, firstLineEnd);
   std::istringstream rl(reqLine);
-  std::string method, path;
-  rl >> method >> path;
+  std::string method, rawPath;
+  rl >> method >> rawPath;
+
+  size_t qPos = rawPath.find('?');
+  std::string path = qPos == std::string::npos ? rawPath : rawPath.substr(0, qPos);
+  std::string query = qPos == std::string::npos ? "" : rawPath.substr(qPos + 1);
 
   if (method == "OPTIONS") {
     sendHttpResponse(client, 204, "No Content", "text/plain", "", 0);
@@ -1238,6 +1461,7 @@ static void handleClient(SOCKET client) {
   }
 
   if (method == "GET" && path == "/health") {
+    std::string storageDir = resolveJsonStorageRoot();
     std::ostringstream js;
     js << "{"
        << "\"ok\":true,"
@@ -1246,7 +1470,8 @@ static void handleClient(SOCKET client) {
        << "\"vendor\":\"" << jsonEscape(g_gl.glVendor) << "\","
        << "\"gpu\":\"" << jsonEscape(g_gl.glRenderer) << "\","
        << "\"glVersion\":\"" << jsonEscape(g_gl.glVersion) << "\","
-       << "\"note\":\"" << jsonEscape(g_gl.initNote) << "\""
+       << "\"note\":\"" << jsonEscape(g_gl.initNote) << "\","
+       << "\"storageDir\":\"" << jsonEscape(storageDir) << "\""
        << "}";
     std::string s = js.str();
     sendHttpResponse(client, 200, "OK", "application/json", s.data(), s.size());
@@ -1331,6 +1556,80 @@ static void handleClient(SOCKET client) {
     sendHttpResponse(client, 200, "OK", "application/octet-stream",
                      reinterpret_cast<const char*>(job.outFloats.data()),
                      job.outFloats.size() * sizeof(float));
+  } else if (method == "GET" && path == "/storage/snapshot") {
+    std::lock_guard<std::mutex> lk(g_storageMtx);
+    std::string storageDir = resolveJsonStorageRoot();
+    std::vector<std::pair<std::string, std::string>> presetFiles;
+    collectJsonPresetsInDir(joinWinPath(storageDir, "animals"), presetFiles);
+
+    std::string specialsRaw;
+    bool hasSpecials = readTextFile(joinWinPath(storageDir, "specialOverrides.json"), specialsRaw) &&
+                       looksLikeJsonObject(specialsRaw);
+
+    std::ostringstream js;
+    js << "{\"ok\":true,\"storageDir\":\"" << jsonEscape(storageDir) << "\",\"presets\":{";
+    for (size_t i = 0; i < presetFiles.size(); i++) {
+      if (i > 0) js << ",";
+      js << "\"" << jsonEscape(presetFiles[i].first) << "\":" << presetFiles[i].second;
+    }
+    js << "},\"specialFile\":" << (hasSpecials ? specialsRaw : "null") << "}";
+    std::string s = js.str();
+    sendHttpResponse(client, 200, "OK", "application/json", s.data(), s.size());
+  } else if (method == "POST" && path == "/storage/save-preset") {
+    std::string cat = sanitizeSlug(getQueryParam(query, "category"), "lainnya");
+    std::string id = sanitizeSlug(getQueryParam(query, "id"), "");
+    std::string bodyStr(bodyPtr, contentLength);
+    if (id.empty() || !looksLikeJsonObject(bodyStr)) {
+      std::string err = "{\"ok\":false,\"error\":\"Invalid id or JSON payload\"}";
+      sendHttpResponse(client, 400, "Bad Request", "application/json", err.data(), err.size());
+    } else {
+      std::lock_guard<std::mutex> lk(g_storageMtx);
+      std::string storageDir = resolveJsonStorageRoot();
+      std::string targetDir = joinWinPath(joinWinPath(storageDir, "animals"), cat);
+      ensureDirRecursive(targetDir);
+      std::string filePath = joinWinPath(targetDir, id + ".json");
+      if (bodyStr.back() != '\n') bodyStr.push_back('\n');
+      if (writeTextFileAtomic(filePath, bodyStr.data(), bodyStr.size())) {
+        std::ostringstream js;
+        js << "{\"ok\":true,\"filePath\":\"" << jsonEscape(filePath)
+           << "\",\"storageDir\":\"" << jsonEscape(storageDir) << "\"}";
+        std::string s = js.str();
+        sendHttpResponse(client, 200, "OK", "application/json", s.data(), s.size());
+      } else {
+        std::string err = "{\"ok\":false,\"error\":\"Failed to write JSON file\"}";
+        sendHttpResponse(client, 500, "Internal Server Error", "application/json", err.data(), err.size());
+      }
+    }
+  } else if (method == "POST" && path == "/storage/save-specials") {
+    std::string bodyStr(bodyPtr, contentLength);
+    if (!looksLikeJsonObject(bodyStr)) {
+      std::string err = "{\"ok\":false,\"error\":\"Invalid JSON payload\"}";
+      sendHttpResponse(client, 400, "Bad Request", "application/json", err.data(), err.size());
+    } else {
+      std::lock_guard<std::mutex> lk(g_storageMtx);
+      std::string storageDir = resolveJsonStorageRoot();
+      ensureDirRecursive(storageDir);
+      std::string filePath = joinWinPath(storageDir, "specialOverrides.json");
+      if (bodyStr.back() != '\n') bodyStr.push_back('\n');
+      if (writeTextFileAtomic(filePath, bodyStr.data(), bodyStr.size())) {
+        std::ostringstream js;
+        js << "{\"ok\":true,\"filePath\":\"" << jsonEscape(filePath)
+           << "\",\"storageDir\":\"" << jsonEscape(storageDir) << "\"}";
+        std::string s = js.str();
+        sendHttpResponse(client, 200, "OK", "application/json", s.data(), s.size());
+      } else {
+        std::string err = "{\"ok\":false,\"error\":\"Failed to write specialOverrides.json\"}";
+        sendHttpResponse(client, 500, "Internal Server Error", "application/json", err.data(), err.size());
+      }
+    }
+  } else if (method == "POST" && path == "/storage/open-folder") {
+    std::string storageDir = resolveJsonStorageRoot();
+    ensureDirRecursive(joinWinPath(storageDir, "animals"));
+    openFolderInExplorer(storageDir);
+    std::ostringstream js;
+    js << "{\"ok\":true,\"storageDir\":\"" << jsonEscape(storageDir) << "\"}";
+    std::string s = js.str();
+    sendHttpResponse(client, 200, "OK", "application/json", s.data(), s.size());
   } else {
     sendHttpResponse(client, 404, "Not Found", "text/plain", "Not Found", 9);
   }

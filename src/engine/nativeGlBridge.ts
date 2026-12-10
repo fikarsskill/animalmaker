@@ -8,6 +8,7 @@ export interface NativeGlStatus {
   computeShader: boolean;
   gpu: string;
   glVersion: string;
+  storageDir: string;
 }
 
 const DEFAULT_STATUS: NativeGlStatus = {
@@ -16,6 +17,7 @@ const DEFAULT_STATUS: NativeGlStatus = {
   computeShader: false,
   gpu: '',
   glVersion: '',
+  storageDir: '',
 };
 
 let cachedStatus: NativeGlStatus = { ...DEFAULT_STATUS };
@@ -138,6 +140,7 @@ export async function probeNativeGlEngine(timeoutMs = 350): Promise<NativeGlStat
       computeShader?: boolean;
       gpu?: string;
       glVersion?: string;
+      storageDir?: string;
     };
     if (data.ok) {
       const next: NativeGlStatus = {
@@ -146,11 +149,13 @@ export async function probeNativeGlEngine(timeoutMs = 350): Promise<NativeGlStat
         computeShader: Boolean(data.computeShader),
         gpu: data.gpu ?? '',
         glVersion: data.glVersion ?? '',
+        storageDir: data.storageDir ?? '',
       };
       const changed =
         cachedStatus.available !== next.available ||
         cachedStatus.engine !== next.engine ||
-        cachedStatus.gpu !== next.gpu;
+        cachedStatus.gpu !== next.gpu ||
+        cachedStatus.storageDir !== next.storageDir;
       cachedStatus = next;
       if (changed) notifyListeners();
       return cachedStatus;
@@ -184,6 +189,19 @@ export function startNativeGlDiscovery(): void {
       });
     }, 500);
   });
+}
+
+export async function openNativeStorageFolder(): Promise<string | null> {
+  try {
+    const res = await fetch(`${NATIVE_GL_BASE_URL}/storage/open-folder`, {
+      method: 'POST',
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { ok?: boolean; storageDir?: string };
+    return data.ok ? data.storageDir ?? null : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function evalSdfGridNativeGl(

@@ -1,5 +1,6 @@
 import type {
   AnimalNode,
+  AnimalPresetFile,
   BodyCurveParams,
   FurParams,
   FurStrokeParams,
@@ -7,6 +8,7 @@ import type {
   PlacerConfig,
   Vec3,
 } from '../types/animal';
+import { NATIVE_GL_BASE_URL } from '../engine/nativeGlBridge';
 import { applyAnimalHybrid } from './hybrids';
 import {
   bumpPresetDataRevision,
@@ -1538,7 +1540,103 @@ function clearLocalSpecialsFallback() {
   }
 }
 
+function readLocalFallbackIntoStore(): boolean {
+  let updated = false;
+  try {
+    const rawBase = localStorage.getItem(LS_BASE_PRESETS_KEY);
+    if (rawBase) {
+      const map = JSON.parse(rawBase) as Record<string, unknown>;
+      if (hydratePresetsFromSnapshot(map)) updated = true;
+    }
+    const rawSpecials = localStorage.getItem(LS_SPECIALS_KEY);
+    if (rawSpecials) {
+      const parsed = JSON.parse(rawSpecials) as SpecialOverrideEntry[];
+      if (Array.isArray(parsed)) {
+        specialEntries = parsed;
+        bumpPresetDataRevision();
+        updated = true;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return updated;
+}
+
+export function buildPresetFileObject(
+  presetId: string,
+  tree?: AnimalNode,
+  overrideTier1PartRules?: boolean
+): AnimalPresetFile {
+  const base = createPresetTree(presetId);
+  const resolvedTree = tree ?? base.tree;
+  const resolvedOverride =
+    overrideTier1PartRules !== undefined
+      ? overrideTier1PartRules
+      : Boolean(base.meta.overrideTier1PartRules);
+  const out: AnimalPresetFile = {
+    id: base.meta.id,
+    category: base.meta.category,
+    label: base.meta.label,
+    subtitle: base.meta.subtitle,
+    defaultSelectedId: base.meta.defaultSelectedId,
+    tree: resolvedTree,
+  };
+  if (resolvedOverride) {
+    out.overrideTier1PartRules = true;
+  }
+  return out;
+}
+
+export function serializePresetJson(
+  presetId: string,
+  tree?: AnimalNode,
+  overrideTier1PartRules?: boolean
+): string {
+  return JSON.stringify(
+    buildPresetFileObject(presetId, tree, overrideTier1PartRules),
+    null,
+    2
+  ) + '\n';
+}
+
+export function serializeSpecialOverridesJson(): string {
+  return JSON.stringify({ version: 1, entries: specialEntries }, null, 2) + '\n';
+}
+
+export async function hydrateFromNativeStorage(): Promise<{
+  hydrated: boolean;
+  storageDir?: string;
+}> {
+  try {
+    const res = await fetch(`${NATIVE_GL_BASE_URL}/storage/snapshot`, {
+      cache: 'no-store',
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = (await res.json()) as {
+      ok?: boolean;
+      storageDir?: string;
+      presets?: Record<string, unknown>;
+      specialFile?: { entries?: SpecialOverrideEntry[] } | null;
+    };
+    if (!data.ok) return { hydrated: false };
+    let updated = false;
+    if (data.presets && hydratePresetsFromSnapshot(data.presets)) {
+      updated = true;
+    }
+    if (data.specialFile && Array.isArray(data.specialFile.entries)) {
+      specialEntries = data.specialFile.entries;
+      bumpPresetDataRevision();
+      updated = true;
+    }
+    return { hydrated: updated, storageDir: data.storageDir };
+  } catch {
+    return { hydrated: false };
+  }
+}
+
 export async function hydratePersistedPresetsFromServer(): Promise<boolean> {
+  // 1. Try Vite/Express dev server
   try {
     const res = await fetch('/api/presets/snapshot', { cache: 'no-store' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -1557,27 +1655,60 @@ export async function hydratePersistedPresetsFromServer(): Promise<boolean> {
     }
     return updated;
   } catch {
-    // Static / offline fallback from localStorage
-    let updated = false;
-    try {
-      const rawBase = localStorage.getItem(LS_BASE_PRESETS_KEY);
-      if (rawBase) {
-        const map = JSON.parse(rawBase) as Record<string, unknown>;
-        if (hydratePresetsFromSnapshot(map)) updated = true;
-      }
-      const rawSpecials = localStorage.getItem(LS_SPECIALS_KEY);
-      if (rawSpecials) {
-        const parsed = JSON.parse(rawSpecials) as SpecialOverrideEntry[];
-        if (Array.isArray(parsed)) {
-          specialEntries = parsed;
-          bumpPresetDataRevision();
-          updated = true;
-        }
-      }
-    } catch {
-      // ignore
+    // 2. Try native C++ .exe sidecar disk storage (Documents\WhimsySculpt\json)
+    const nativeRes = await hydrateFromNativeStorage();
+    if (nativeRes.hydrated) {
+      return true;
     }
-    return updated;
+    // 3. Fallback to localStorage if neither backend nor native disk storage exists yet
+    return readLocalFallbackIntoStore();
+  }
+}
+
+async function savePresetToNativeSidecar(params: {
+  presetId: string;
+  tree: AnimalNode;
+  overrideTier1PartRules: boolean;
+}): Promise<{ ok: boolean; filePath?: string }> {
+  try {
+    const payloadObj = buildPresetFileObject(
+      params.presetId,
+      params.tree,
+      params.overrideTier1PartRules
+    );
+    const category = encodeURIComponent(payloadObj.category || 'lainnya');
+    const id = encodeURIComponent(payloadObj.id || params.presetId);
+    const res = await fetch(
+      `${NATIVE_GL_BASE_URL}/storage/save-preset?category=${category}&id=${id}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payloadObj, null, 2) + '\n',
+      }
+    );
+    if (!res.ok) return { ok: false };
+    const data = (await res.json()) as { ok?: boolean; filePath?: string };
+    return { ok: Boolean(data.ok), filePath: data.filePath };
+  } catch {
+    return { ok: false };
+  }
+}
+
+async function saveSpecialsToNativeSidecar(): Promise<{
+  ok: boolean;
+  filePath?: string;
+}> {
+  try {
+    const res = await fetch(`${NATIVE_GL_BASE_URL}/storage/save-specials`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: serializeSpecialOverridesJson(),
+    });
+    if (!res.ok) return { ok: false };
+    const data = (await res.json()) as { ok?: boolean; filePath?: string };
+    return { ok: Boolean(data.ok), filePath: data.filePath };
+  } catch {
+    return { ok: false };
   }
 }
 
@@ -1600,6 +1731,15 @@ export async function saveBasePresetPermanent(params: {
     clearLocalBaseFallback(presetId);
     return { persistedToDisk: true, filePath: data.filePath };
   } catch {
+    const nativeSave = await savePresetToNativeSidecar({
+      presetId,
+      tree,
+      overrideTier1PartRules,
+    });
+    if (nativeSave.ok) {
+      clearLocalBaseFallback(presetId);
+      return { persistedToDisk: true, filePath: nativeSave.filePath };
+    }
     writeLocalBaseFallback(presetId, tree, overrideTier1PartRules);
     return { persistedToDisk: false };
   }
@@ -1607,7 +1747,7 @@ export async function saveBasePresetPermanent(params: {
 
 export async function saveSpecialOverridePermanent(
   entry: SpecialOverrideEntry
-): Promise<{ persistedToDisk: boolean }> {
+): Promise<{ persistedToDisk: boolean; filePath?: string }> {
   const idx = specialEntries.findIndex((e) => e.id === entry.id);
   const cloned = JSON.parse(JSON.stringify(entry)) as SpecialOverrideEntry;
   if (idx >= 0) {
@@ -1630,8 +1770,13 @@ export async function saveSpecialOverridePermanent(
       bumpPresetDataRevision();
     }
     clearLocalSpecialsFallback();
-    return { persistedToDisk: true };
+    return { persistedToDisk: true, filePath: 'src/data/specialOverrides.json' };
   } catch {
+    const nativeSave = await saveSpecialsToNativeSidecar();
+    if (nativeSave.ok) {
+      clearLocalSpecialsFallback();
+      return { persistedToDisk: true, filePath: nativeSave.filePath };
+    }
     writeLocalSpecialsFallback(specialEntries);
     return { persistedToDisk: false };
   }
@@ -1639,7 +1784,7 @@ export async function saveSpecialOverridePermanent(
 
 export async function deleteSpecialOverridePermanent(
   id: string
-): Promise<{ persistedToDisk: boolean }> {
+): Promise<{ persistedToDisk: boolean; filePath?: string }> {
   specialEntries = specialEntries.filter((e) => e.id !== id);
   bumpPresetDataRevision();
 
@@ -1656,9 +1801,87 @@ export async function deleteSpecialOverridePermanent(
       bumpPresetDataRevision();
     }
     clearLocalSpecialsFallback();
-    return { persistedToDisk: true };
+    return { persistedToDisk: true, filePath: 'src/data/specialOverrides.json' };
   } catch {
+    const nativeSave = await saveSpecialsToNativeSidecar();
+    if (nativeSave.ok) {
+      clearLocalSpecialsFallback();
+      return { persistedToDisk: true, filePath: nativeSave.filePath };
+    }
     writeLocalSpecialsFallback(specialEntries);
     return { persistedToDisk: false };
   }
+}
+
+export async function importPresetOrSpecialJson(
+  rawText: string,
+  fallbackPresetId: string
+): Promise<
+  | { kind: 'preset'; presetId: string; persistedToDisk: boolean; filePath?: string }
+  | { kind: 'specials'; count: number; persistedToDisk: boolean; filePath?: string }
+> {
+  const parsed = JSON.parse(rawText) as Record<string, unknown>;
+  if (Array.isArray(parsed.entries)) {
+    const incoming = parsed.entries as SpecialOverrideEntry[];
+    specialEntries = JSON.parse(JSON.stringify(incoming)) as SpecialOverrideEntry[];
+    bumpPresetDataRevision();
+    let persisted = false;
+    let filePath: string | undefined;
+    // Try Express server entry-by-entry if available
+    try {
+      for (const entry of specialEntries) {
+        const res = await fetch('/api/specials/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ entry }),
+        });
+        if (!res.ok) throw new Error('HTTP');
+      }
+      persisted = true;
+      filePath = 'src/data/specialOverrides.json';
+      clearLocalSpecialsFallback();
+    } catch {
+      const nativeSave = await saveSpecialsToNativeSidecar();
+      if (nativeSave.ok) {
+        persisted = true;
+        filePath = nativeSave.filePath;
+        clearLocalSpecialsFallback();
+      } else {
+        writeLocalSpecialsFallback(specialEntries);
+      }
+    }
+    return {
+      kind: 'specials',
+      count: specialEntries.length,
+      persistedToDisk: persisted,
+      filePath,
+    };
+  }
+
+  const targetPresetId =
+    typeof parsed.id === 'string' && parsed.id.trim()
+      ? parsed.id.trim()
+      : fallbackPresetId;
+  const candidateTree =
+    parsed.tree && typeof parsed.tree === 'object'
+      ? (parsed.tree as AnimalNode)
+      : typeof parsed.id === 'string' && Array.isArray(parsed.children)
+      ? (parsed as unknown as AnimalNode)
+      : null;
+
+  if (!candidateTree || !Array.isArray(candidateTree.children)) {
+    throw new Error('File JSON tidak cocok dengan format preset hewan atau specialOverrides.json.');
+  }
+
+  const res = await saveBasePresetPermanent({
+    presetId: targetPresetId,
+    tree: candidateTree,
+    overrideTier1PartRules: Boolean(parsed.overrideTier1PartRules),
+  });
+  return {
+    kind: 'preset',
+    presetId: targetPresetId,
+    persistedToDisk: res.persistedToDisk,
+    filePath: res.filePath,
+  };
 }

@@ -8,9 +8,13 @@ import {
   getActiveAutoSpecialsForSelection,
   getCustomSpecialsForPreset,
   getSpecialOverrideById,
+  hydrateFromNativeStorage,
   hydratePersistedPresetsFromServer,
+  importPresetOrSpecialJson,
   saveBasePresetPermanent,
   saveSpecialOverridePermanent,
+  serializePresetJson,
+  serializeSpecialOverridesJson,
   summarizePatch,
   type SpecialOverrideEntry,
 } from './data/presetPersistence';
@@ -60,6 +64,7 @@ import { normalize3, transformPoint } from './engine/math';
 import { buildAccessoriesMesh, exportMeshesToObj } from './engine/meshBuilder';
 import {
   getNativeGlStatus,
+  openNativeStorageFolder,
   startNativeGlDiscovery,
   subscribeNativeGlStatus,
 } from './engine/nativeGlBridge';
@@ -228,12 +233,33 @@ export default function App() {
   const [nativeGlAvailable, setNativeGlAvailable] = useState<boolean>(
     () => getNativeGlStatus().available
   );
+  const [nativeStorageDir, setNativeStorageDir] = useState<string>(
+    () => getNativeGlStatus().storageDir
+  );
 
   useEffect(() => {
     startNativeGlDiscovery();
     return subscribeNativeGlStatus(() => {
-      setNativeGlAvailable(getNativeGlStatus().available);
+      const st = getNativeGlStatus();
+      setNativeGlAvailable(st.available);
+      setNativeStorageDir(st.storageDir);
+      if (st.available) {
+        void hydrateFromNativeStorage().then((res) => {
+          if (res.storageDir) setNativeStorageDir(res.storageDir);
+          if (res.hydrated && !hasEditedRef.current) {
+            setRoot(
+              buildResolvedAnimalTree({
+                presetId: activePresetId,
+                hybridId: activeHybrid,
+                variant: activeVariant,
+                specialId: activeSpecialId || undefined,
+              })
+            );
+          }
+        });
+      }
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const compiled = useMemo(() => compileAnimalScene(root), [root]);
@@ -531,12 +557,29 @@ export default function App() {
           specialId: activeSpecialId || undefined,
         })
       );
-      setSculptNotice({
-        kind: 'ok',
-        text: result.persistedToDisk
-          ? `JSON ${activePresetMeta.label} tersimpan permanen (${result.filePath ?? 'disk'}). Semua Special otomatis ikut settingan terbaru.`
-          : `JSON ${activePresetMeta.label} tersimpan di browser (offline fallback).`,
-      });
+      if (result.persistedToDisk) {
+        setSculptNotice({
+          kind: 'ok',
+          text: `JSON ${activePresetMeta.label} tersimpan ke file: ${result.filePath ?? 'disk'}.`,
+        });
+      } else {
+        const jsonText = serializePresetJson(
+          activePresetId,
+          nextBaseTree,
+          overrideTier1PartRules
+        );
+        const blob = new Blob([jsonText], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${activePresetId}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        setSculptNotice({
+          kind: 'err',
+          text: `Tidak ada akses tulis disk langsung — file ${activePresetId}.json otomatis didownload ke Downloads.`,
+        });
+      }
     } catch (err) {
       setSculptNotice({
         kind: 'err',
@@ -567,16 +610,125 @@ export default function App() {
         Object.keys(entry.patch.nodeOverrides).length +
         entry.patch.addedNodes.length +
         entry.patch.removedNodeIds.length;
-      setSculptNotice({
-        kind: 'ok',
-        text: result.persistedToDisk
-          ? `Special "${entry.name}" tersimpan permanen (${overrideCount} part override, sisanya ikut ${activePresetMeta.label}).`
-          : `Special "${entry.name}" tersimpan di browser (${overrideCount} part override).`,
-      });
+      if (result.persistedToDisk) {
+        setSculptNotice({
+          kind: 'ok',
+          text: `Special "${entry.name}" (${overrideCount} override) tersimpan ke: ${result.filePath ?? 'specialOverrides.json'}.`,
+        });
+      } else {
+        const blob = new Blob([serializeSpecialOverridesJson()], {
+          type: 'application/json',
+        });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'specialOverrides.json';
+        a.click();
+        URL.revokeObjectURL(url);
+        setSculptNotice({
+          kind: 'err',
+          text: `Special "${entry.name}" tidak bisa ditulis ke disk langsung — specialOverrides.json otomatis didownload.`,
+        });
+      }
     } catch (err) {
       setSculptNotice({
         kind: 'err',
         text: err instanceof Error ? err.message : 'Gagal menyimpan Special Override.',
+      });
+    }
+  };
+
+  const handleExportPresetJson = () => {
+    const { nextBaseTree, overrideTier1PartRules } = computeBasePresetUpdateTree({
+      presetId: activePresetId,
+      hybridId: activeHybrid,
+      variant: activeVariant,
+      specialId: activeSpecialId || undefined,
+      editedVariantTree: root,
+    });
+    const presetJson = serializePresetJson(
+      activePresetId,
+      nextBaseTree,
+      overrideTier1PartRules
+    );
+    const downloadBlob = (filename: string, content: string) => {
+      const blob = new Blob([content], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    };
+    downloadBlob(`${activePresetId}.json`, presetJson);
+    const specialsText = serializeSpecialOverridesJson();
+    if (customSpecials.length > 0 || activeAutoSpecialIds.length > 0) {
+      window.setTimeout(() => downloadBlob('specialOverrides.json', specialsText), 250);
+    }
+    setSculptNotice({
+      kind: 'ok',
+      text: `Exported ${activePresetId}.json${customSpecials.length > 0 || activeAutoSpecialIds.length > 0 ? ' + specialOverrides.json' : ''} ke folder Downloads.`,
+    });
+  };
+
+  const handleImportJsonFile = async (file: File) => {
+    try {
+      const raw = await file.text();
+      const res = await importPresetOrSpecialJson(raw, activePresetId);
+      hasEditedRef.current = false;
+      if (res.kind === 'preset') {
+        if (res.presetId !== activePresetId) {
+          setActivePresetId(res.presetId);
+        }
+        setRoot(
+          buildResolvedAnimalTree({
+            presetId: res.presetId,
+            hybridId: activeHybrid,
+            variant: activeVariant,
+            specialId: activeSpecialId || undefined,
+          })
+        );
+        setSculptNotice({
+          kind: 'ok',
+          text: res.persistedToDisk
+            ? `Import ${res.presetId}.json berhasil & tersimpan ke ${res.filePath ?? 'disk'}.`
+            : `Import ${res.presetId}.json berhasil dimuat ke workspace.`,
+        });
+      } else {
+        setRoot(
+          buildResolvedAnimalTree({
+            presetId: activePresetId,
+            hybridId: activeHybrid,
+            variant: activeVariant,
+            specialId: activeSpecialId || undefined,
+          })
+        );
+        setSculptNotice({
+          kind: 'ok',
+          text: res.persistedToDisk
+            ? `Import ${res.count} Special Override tersimpan ke ${res.filePath ?? 'disk'}.`
+            : `Import ${res.count} Special Override berhasil dimuat.`,
+        });
+      }
+    } catch (err) {
+      setSculptNotice({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Gagal membaca file JSON.',
+      });
+    }
+  };
+
+  const handleOpenJsonFolder = async () => {
+    const dir = await openNativeStorageFolder();
+    if (dir) {
+      setSculptNotice({
+        kind: 'ok',
+        text: `Folder JSON dibuka: ${dir}`,
+      });
+    } else {
+      setSculptNotice({
+        kind: 'err',
+        text: 'Sidecar native belum aktif untuk membuka folder otomatis.',
       });
     }
   };
@@ -1356,6 +1508,7 @@ export default function App() {
             activeAutoSpecialIds={activeAutoSpecialIds}
             dirtyCount={dirtyCount}
             savingBase={savingBase}
+            nativeStorageDir={nativeStorageDir}
             onSelect={setSelectedId}
             onToggleEnabled={handleToggleEnabled}
             onAddNode={handleAddNode}
@@ -1363,6 +1516,9 @@ export default function App() {
             onDeleteSpecial={handleDeleteSpecial}
             onSaveBaseJson={handleSaveBaseJson}
             onOpenSpecialModal={() => setSpecialModalOpen(true)}
+            onExportJson={handleExportPresetJson}
+            onImportJsonFile={handleImportJsonFile}
+            onOpenJsonFolder={handleOpenJsonFolder}
           />
 
           <ViewportCanvas

@@ -1,12 +1,14 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
   Crosshair,
+  Download,
   Eye,
   EyeOff,
   FlipHorizontal2,
   Folder,
+  FolderOpen,
   Layers,
   Minus,
   Paintbrush,
@@ -15,6 +17,7 @@ import {
   Scissors,
   Sparkles,
   Trash2,
+  Upload,
   Wind,
 } from 'lucide-react';
 import type { SpecialOverrideEntry } from '../data/presetPersistence';
@@ -29,6 +32,7 @@ interface TreePanelProps {
   activeAutoSpecialIds: string[];
   dirtyCount: number;
   savingBase: boolean;
+  nativeStorageDir?: string;
   onSelect: (id: string) => void;
   onToggleEnabled: (id: string) => void;
   onAddNode: (
@@ -39,6 +43,9 @@ interface TreePanelProps {
   onDeleteSpecial: (id: string) => void;
   onSaveBaseJson: () => void;
   onOpenSpecialModal: () => void;
+  onExportJson: () => void;
+  onImportJsonFile: (file: File) => void;
+  onOpenJsonFolder?: () => void;
 }
 
 function getRoleIcon(node: AnimalNode) {
@@ -84,6 +91,7 @@ export const TreePanel: React.FC<TreePanelProps> = ({
   activeAutoSpecialIds,
   dirtyCount,
   savingBase,
+  nativeStorageDir,
   onSelect,
   onToggleEnabled,
   onAddNode,
@@ -91,9 +99,13 @@ export const TreePanel: React.FC<TreePanelProps> = ({
   onDeleteSpecial,
   onSaveBaseJson,
   onOpenSpecialModal,
+  onExportJson,
+  onImportJsonFile,
+  onOpenJsonFolder,
 }) => {
   const [collapsedIds, setCollapsedIds] = useState<Record<string, boolean>>({});
   const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const jsonImportRef = useRef<HTMLInputElement | null>(null);
 
   const toggleCollapse = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -288,6 +300,50 @@ export const TreePanel: React.FC<TreePanelProps> = ({
             <Sparkles className="w-3 h-3 text-[#E58B49]" />
             <span>Update Special</span>
           </button>
+        </div>
+
+        <input
+          ref={jsonImportRef}
+          type="file"
+          accept=".json,application/json"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (file) onImportJsonFile(file);
+          }}
+        />
+
+        <div className={`grid gap-1.5 ${nativeStorageDir ? 'grid-cols-3' : 'grid-cols-2'}`}>
+          <button
+            type="button"
+            onClick={onExportJson}
+            className="py-1 px-2 rounded bg-white/5 hover:bg-white/12 border border-white/8 text-[10px] font-medium text-neutral-300 flex items-center justify-center gap-1 transition-colors whitespace-nowrap"
+            title="Download file .json preset aktif & specialOverrides.json untuk backup / push GitHub"
+          >
+            <Download className="w-3 h-3 text-[#E58B49]" />
+            <span>Export JSON</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => jsonImportRef.current?.click()}
+            className="py-1 px-2 rounded bg-white/5 hover:bg-white/12 border border-white/8 text-[10px] font-medium text-neutral-300 flex items-center justify-center gap-1 transition-colors whitespace-nowrap"
+            title="Muat ulang file .json preset hewan atau specialOverrides.json"
+          >
+            <Upload className="w-3 h-3 text-neutral-300" />
+            <span>Import JSON</span>
+          </button>
+          {nativeStorageDir && onOpenJsonFolder && (
+            <button
+              type="button"
+              onClick={onOpenJsonFolder}
+              className="py-1 px-2 rounded bg-white/5 hover:bg-white/12 border border-white/8 text-[10px] font-medium text-neutral-300 flex items-center justify-center gap-1 transition-colors whitespace-nowrap"
+              title={`Buka folder JSON di Windows Explorer: ${nativeStorageDir}`}
+            >
+              <FolderOpen className="w-3 h-3 text-emerald-400" />
+              <span>Folder</span>
+            </button>
+          )}
         </div>
       </div>
 
