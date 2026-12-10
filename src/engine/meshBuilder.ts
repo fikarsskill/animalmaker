@@ -26,7 +26,7 @@ import {
   type FurMeshBuffers,
 } from './furBuilder';
 import type { GeneratedMesh } from './marchingCubes';
-import type { EarStyle, HairCrestStyle, HoofStyle, Vec3 } from '../types/animal';
+import type { EarStyle, HairCrestStyle, HoofStyle, TailStyle, Vec3 } from '../types/animal';
 
 interface RawMeshData {
   positions: number[];
@@ -2173,18 +2173,7 @@ function buildLocalAccessoryMesh(acc: CompiledAccessory): RawMeshData {
       break;
     }
     case 'tailTip': {
-      const stem = [
-        { y: 0.0, r: 0.0, zOff: 0.0 },
-        { y: 0.06, r: 0.13, zOff: -0.04 },
-        { y: 0.10, r: 0.11, zOff: -0.22 },
-        { y: -0.12, r: 0.10, zOff: -0.34 },
-        { y: -0.65, r: 0.09, zOff: -0.36 },
-        { y: -1.12, r: 0.08, zOff: -0.33 },
-        { y: -1.35, r: 0.0, zOff: -0.32 },
-      ];
-      const stemCol: Vec3 = [0.96, 0.89, 0.82];
-      appendLatheProfile(m, stem, stemCol, 0.72, 8);
-      appendSphere(m, 0, -1.42, -0.31, 0.22, 0.42, 0.20, c, r, 6, 10);
+      buildStyledTailMesh(m, acc, c, r);
       break;
     }
     case 'furTuft': {
@@ -3212,6 +3201,178 @@ function buildStyledEarMesh(
         { y: 2.08, rx: 0.0, rzBack: 0.0, rimZ: 0.0, cupZ: 0.0, zOff: 0.23 + bend * 0.43, pitch: 0.15 },
       ];
       appendSculptedEarShell(m, stations, c, r, 16);
+      return;
+    }
+  }
+}
+
+function buildStyledTailMesh(
+  m: RawMeshData,
+  acc: CompiledAccessory,
+  c: Vec3,
+  r: number
+) {
+  const style: TailStyle = acc.tailStyle ?? 'default';
+  const stemCol: Vec3 = [0.96, 0.89, 0.82];
+  const tuftHi = mixColor(c, [0.98, 0.94, 0.88], 0.28);
+  const tuftShade = mixColor(c, [0.12, 0.08, 0.06], 0.18);
+  const bendBias = Math.max(-0.5, Math.min(1.0, acc.bend ?? 0.3));
+
+  switch (style) {
+    case 'fluffyPlume': {
+      // Plush Highland/Lion-inspired tail: sturdy curved stem + lush multi-lobed cloud plume
+      const stem = [
+        { y: 0.0, r: 0.0, zOff: 0.0 },
+        { y: 0.07, r: 0.16, zOff: -0.05 },
+        { y: 0.12, r: 0.14, zOff: -0.24 },
+        { y: -0.14, r: 0.12, zOff: -0.36 },
+        { y: -0.62, r: 0.11, zOff: -0.38 },
+        { y: -1.04, r: 0.12, zOff: -0.36 },
+        { y: -1.24, r: 0.0, zOff: -0.35 },
+      ];
+      appendLatheProfile(m, stem, stemCol, 0.76, 10);
+      // Root fluff collar
+      appendSphere(m, 0, 0.06, -0.10, 0.18, 0.14, 0.18, stemCol, 0.82, 4, 8);
+      // Multi-layered plush plume tassel
+      appendSphere(m, 0, -1.32, -0.35, 0.30, 0.44, 0.30, c, r, 6, 10);
+      appendSphere(m, -0.16, -1.24, -0.30, 0.21, 0.30, 0.21, tuftHi, r, 5, 8);
+      appendSphere(m, 0.16, -1.24, -0.30, 0.21, 0.30, 0.21, tuftHi, r, 5, 8);
+      appendSphere(m, 0, -1.28, -0.49, 0.22, 0.32, 0.20, tuftShade, r, 5, 8);
+      appendSphere(m, 0, -1.62, -0.34, 0.19, 0.26, 0.19, tuftHi, r, 5, 8);
+      return;
+    }
+
+    case 'curvedWhip': {
+      // Expressive S-curved tail swinging dynamically with sleek pointed brush tip
+      const swing = 0.24 + bendBias * 0.34;
+      const pts: Vec3[] = [
+        [0, 0.0, 0.0],
+        [0, 0.08, -0.12],
+        [swing * 0.32, 0.02, -0.30],
+        [swing * 0.92, -0.34, -0.40],
+        [swing * 0.72, -0.82, -0.38],
+        [swing * 0.08, -1.18, -0.32],
+        [-swing * 0.36, -1.34, -0.26],
+      ];
+      const radii = [0.13, 0.12, 0.11, 0.095, 0.085, 0.075, 0.06];
+      const cols = [stemCol, stemCol, stemCol, stemCol, stemCol, stemCol, c];
+      appendTaperedBranch(m, pts, radii, cols, 0.72, 10);
+
+      // Flame-brush curved tip extending along tangent
+      const tipX = -swing * 0.36;
+      const tipY = -1.34;
+      const tipZ = -0.26;
+      const brushPts: Vec3[] = [
+        [tipX, tipY, tipZ],
+        [tipX - swing * 0.24, tipY - 0.14, tipZ + 0.04],
+        [tipX - swing * 0.44, tipY - 0.34, tipZ + 0.10],
+        [tipX - swing * 0.56, tipY - 0.54, tipZ + 0.18],
+        [tipX - swing * 0.58, tipY - 0.70, tipZ + 0.24],
+      ];
+      appendTaperedBranch(
+        m,
+        brushPts,
+        [0.09, 0.24, 0.22, 0.12, 0],
+        [c, c, c, tuftHi, tuftHi],
+        r,
+        10
+      );
+      return;
+    }
+
+    case 'shortBob': {
+      // Cute short chubby bobtail pointing playfully backward & up with round pom-pom tip
+      const lift = 0.24 + bendBias * 0.18;
+      const pts: Vec3[] = [
+        [0, 0.0, 0.0],
+        [0, 0.08, -0.16],
+        [0, 0.16 + lift * 0.4, -0.36],
+        [0, 0.22 + lift * 0.85, -0.52],
+      ];
+      appendTaperedBranch(
+        m,
+        pts,
+        [0.19, 0.18, 0.16, 0.12],
+        [stemCol, stemCol, stemCol, c],
+        0.74,
+        10
+      );
+      appendSphere(m, 0, 0.26 + lift, -0.60, 0.34, 0.25, 0.34, c, r, 6, 10);
+      appendSphere(m, 0, 0.40 + lift, -0.62, 0.21, 0.16, 0.21, tuftHi, r, 5, 8);
+      return;
+    }
+
+    case 'braidedTassel': {
+      // Ornate segmented royal braid with brass collar band & tiered crown tassel
+      const braidMid = mixColor(stemCol, c, 0.22);
+      const collarCol: Vec3 = [0.92, 0.72, 0.28];
+      const stem = [
+        { y: 0.0, r: 0.0, zOff: 0.0, c: stemCol },
+        { y: 0.06, r: 0.15, zOff: -0.05, c: stemCol },
+        { y: 0.10, r: 0.12, zOff: -0.22, c: braidMid },
+        { y: -0.08, r: 0.145, zOff: -0.34, c: stemCol },
+        { y: -0.26, r: 0.085, zOff: -0.35, c: braidMid },
+        { y: -0.44, r: 0.14, zOff: -0.36, c: stemCol },
+        { y: -0.62, r: 0.08, zOff: -0.36, c: braidMid },
+        { y: -0.80, r: 0.135, zOff: -0.35, c: stemCol },
+        { y: -0.98, r: 0.075, zOff: -0.34, c: braidMid },
+        { y: -1.14, r: 0.13, zOff: -0.33, c: stemCol },
+        { y: -1.24, r: 0.0, zOff: -0.33, c: collarCol },
+      ];
+      appendLatheProfile(m, stem, stemCol, 0.7, 10);
+      // Ornate gold cuff ring above tassel
+      appendSphere(m, 0, -1.22, -0.33, 0.15, 0.075, 0.15, collarCol, 0.35, 4, 8);
+      // Tiered sculpted tassel bell
+      const tassel = [
+        { y: -1.24, r: 0.0, zOff: -0.33, c },
+        { y: -1.32, r: 0.20, zOff: -0.33, c },
+        { y: -1.48, r: 0.29, zOff: -0.33, c },
+        { y: -1.66, r: 0.21, zOff: -0.33, c: tuftHi },
+        { y: -1.82, r: 0.0, zOff: -0.33, c: tuftHi },
+      ];
+      appendLatheProfile(m, tassel, c, r, 12);
+      return;
+    }
+
+    case 'curledPom': {
+      // Playful Spitz/curly upward-looping tail over the rump with pom-pom rosette
+      const curlTight = 0.85 + Math.max(-0.2, bendBias) * 0.25;
+      const pts: Vec3[] = [
+        [0, 0.0, 0.0],
+        [0, 0.18, -0.22],
+        [0.04, 0.44, -0.46],
+        [0.06, 0.78 * curlTight, -0.48],
+        [0.04, 0.96 * curlTight, -0.22],
+        [0.0, 0.86 * curlTight, 0.04],
+      ];
+      appendTaperedBranch(
+        m,
+        pts,
+        [0.15, 0.145, 0.14, 0.135, 0.13, 0.12],
+        [stemCol, stemCol, stemCol, stemCol, c, c],
+        0.74,
+        10
+      );
+      const pomY = 0.82 * curlTight;
+      appendSphere(m, 0, pomY, 0.10, 0.28, 0.22, 0.28, c, r, 6, 10);
+      appendSphere(m, -0.14, pomY + 0.08, 0.04, 0.17, 0.14, 0.17, tuftHi, r, 4, 8);
+      appendSphere(m, 0.14, pomY + 0.08, 0.04, 0.17, 0.14, 0.17, tuftHi, r, 4, 8);
+      return;
+    }
+
+    case 'default':
+    default: {
+      const stem = [
+        { y: 0.0, r: 0.0, zOff: 0.0 },
+        { y: 0.06, r: 0.13, zOff: -0.04 },
+        { y: 0.10, r: 0.11, zOff: -0.22 },
+        { y: -0.12, r: 0.10, zOff: -0.34 },
+        { y: -0.65, r: 0.09, zOff: -0.36 },
+        { y: -1.12, r: 0.08, zOff: -0.33 },
+        { y: -1.35, r: 0.0, zOff: -0.32 },
+      ];
+      appendLatheProfile(m, stem, stemCol, 0.72, 8);
+      appendSphere(m, 0, -1.42, -0.31, 0.22, 0.42, 0.20, c, r, 6, 10);
       return;
     }
   }

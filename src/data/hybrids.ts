@@ -8035,10 +8035,12 @@ function applyCowPartVariants(
 export function applyAnimalHybrid(
   baseTree: AnimalNode,
   hybridId: string,
-  presetId: string
+  presetId: string,
+  options?: { skipTier1PartRules?: boolean }
 ): AnimalNode {
   const cloned = cloneTree(baseTree);
   if (!hybridId || hybridId === 'tier1') {
+    if (options?.skipTier1PartRules) return cloned;
     return applyCowPartVariants(cloned, presetId, 'tier1');
   }
 

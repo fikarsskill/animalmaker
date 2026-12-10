@@ -1,6 +1,7 @@
 import { mat4FromTRS, mat4Invert, normalize3 } from './math';
 import {
   BONE_BODY,
+  computeBodyCurveExtent,
   evaluateSdfDistance,
   evaluateSdfNormal,
   raymarchSdfSurface,
@@ -12,10 +13,15 @@ function nodeToLocalSdfPrim(node: AnimalNode): CompiledSdfPrim {
   const rx = Math.max(0.03, Math.abs(node.scale[0]));
   const ry = Math.max(0.03, Math.abs(node.scale[1]));
   const rz = Math.max(0.03, Math.abs(node.scale[2]));
-  let shapeExtent = Math.max(rx, ry, rz) * (1 + Math.abs(node.taper) * 0.25);
+  let shapeExtent =
+    Math.max(rx, ry, rz) * (1 + Math.abs(node.taper) * 0.25) +
+    computeBodyCurveExtent(rx, ry, node.bodyCurve);
   if (node.shape === 'taperedCapsule') {
     const rAvg = (rx + rz) * 0.5;
-    shapeExtent = ry + rAvg * (1 + Math.abs(node.taper) * 0.48);
+    shapeExtent =
+      ry +
+      rAvg * (1 + Math.abs(node.taper) * 0.48) +
+      computeBodyCurveExtent(rx, rz, node.bodyCurve);
   }
   return {
     id: node.id,
@@ -24,6 +30,7 @@ function nodeToLocalSdfPrim(node: AnimalNode): CompiledSdfPrim {
     blend: node.blend,
     taper: node.taper,
     bend: node.bend,
+    bodyCurve: node.bodyCurve,
     scale: [rx, ry, rz],
     color: [1, 1, 1],
     roughness: node.roughness,
@@ -216,6 +223,29 @@ export function hasGeometryChanged(a: AnimalNode, b: AnimalNode): boolean {
   }
   for (let i = 0; i < 3; i++) {
     if (Math.abs(a.scale[i] - b.scale[i]) > 1e-5) return true;
+  }
+  const ac = a.bodyCurve;
+  const bc = b.bodyCurve;
+  if (Boolean(ac) !== Boolean(bc)) {
+    const c = ac ?? bc!;
+    if (
+      Math.abs(c.midCurve) > 1e-5 ||
+      Math.abs(c.backCurve) > 1e-5 ||
+      Math.abs(c.bellyCurve) > 1e-5
+    ) {
+      return true;
+    }
+  } else if (ac && bc) {
+    if (
+      Math.abs(ac.midCurve - bc.midCurve) > 1e-5 ||
+      Math.abs(ac.midPos - bc.midPos) > 1e-5 ||
+      Math.abs(ac.backCurve - bc.backCurve) > 1e-5 ||
+      Math.abs(ac.backPos - bc.backPos) > 1e-5 ||
+      Math.abs(ac.bellyCurve - bc.bellyCurve) > 1e-5 ||
+      Math.abs(ac.bellyPos - bc.bellyPos) > 1e-5
+    ) {
+      return true;
+    }
   }
   return false;
 }

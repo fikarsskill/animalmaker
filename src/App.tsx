@@ -1,24 +1,38 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { ChevronDown, Download, FilePlus2, Layers, RotateCcw, Upload } from 'lucide-react';
 import {
+  buildResolvedAnimalTree,
+  computeBasePresetUpdateTree,
+  computeSparseTreePatch,
+  deleteSpecialOverridePermanent,
+  getActiveAutoSpecialsForSelection,
+  getCustomSpecialsForPreset,
+  getSpecialOverrideById,
+  hydratePersistedPresetsFromServer,
+  saveBasePresetPermanent,
+  saveSpecialOverridePermanent,
+  summarizePatch,
+  type SpecialOverrideEntry,
+} from './data/presetPersistence';
+import {
   appendChildById,
   createNewNodeTemplate,
   createPresetTree,
   DEFAULT_PRESET_ID,
   deleteNodeById,
   findNodeById,
+  getPresetDataRevision,
   PRESET_CATEGORIES,
   PRESET_LIST,
+  subscribePresetData,
   updateNodeById,
 } from './data/presets';
 import {
   ANIMAL_VARIANTS,
-  applyAnimalVariant,
   getDefaultVariantForPreset,
   type AnimalVariantId,
 } from './data/variants';
 import {
-  applyAnimalHybrid,
   getDefaultHybridForPreset,
   getHybridTiersForPreset,
 } from './data/hybrids';
@@ -51,6 +65,7 @@ import { InspectorPanel } from './components/InspectorPanel';
 import { SceneInspector, type SceneInspectorTab } from './components/SceneInspector';
 import { SceneSidebar } from './components/SceneSidebar';
 import { SceneViewport, type SceneCameraSnapshot } from './components/SceneViewport';
+import { SpecialSaveModal } from './components/SpecialSaveModal';
 import { TreePanel } from './components/TreePanel';
 import { ViewportCanvas } from './components/ViewportCanvas';
 import type { AnimalNode, AnimationMode, ShadingMode, Vec3 } from './types/animal';
@@ -76,17 +91,28 @@ export default function App() {
   const [activePresetId, setActivePresetId] = useState<string>(initialPreset.meta.id);
   const [activeHybrid, setActiveHybrid] = useState<string>(initialHybrid);
   const [activeVariant, setActiveVariant] = useState<AnimalVariantId>(initialVariant);
+  const [activeSpecialId, setActiveSpecialId] = useState<string>('');
+  const [presetRevision, setPresetRevision] = useState<number>(() =>
+    getPresetDataRevision()
+  );
+  const hasEditedRef = useRef<boolean>(false);
   const [root, setRoot] = useState<AnimalNode>(() =>
-    applyAnimalVariant(
-      applyAnimalHybrid(initialPreset.tree, initialHybrid, initialPreset.meta.id),
-      initialVariant,
-      initialPreset.meta.id
-    )
+    buildResolvedAnimalTree({
+      presetId: initialPreset.meta.id,
+      hybridId: initialHybrid,
+      variant: initialVariant,
+    })
   );
   const [selectedId, setSelectedId] = useState<string>(initialPreset.meta.defaultSelectedId);
   const [appMode, setAppMode] = useState<AppWorkspaceMode>('sculpt');
   const [brandMenuOpen, setBrandMenuOpen] = useState<boolean>(false);
   const brandMenuRef = useRef<HTMLDivElement | null>(null);
+  const [savingBase, setSavingBase] = useState<boolean>(false);
+  const [specialModalOpen, setSpecialModalOpen] = useState<boolean>(false);
+  const [sculptNotice, setSculptNotice] = useState<{
+    kind: 'ok' | 'err';
+    text: string;
+  } | null>(null);
 
   const [activeSceneTemplateId, setActiveSceneTemplateId] = useState<string>(
     SCENE_TEMPLATES[0].id
@@ -126,6 +152,36 @@ export default function App() {
     const timer = window.setTimeout(() => setSceneNotice(null), 4200);
     return () => window.clearTimeout(timer);
   }, [sceneNotice]);
+
+  useEffect(() => {
+    if (!sculptNotice) return;
+    const timer = window.setTimeout(() => setSculptNotice(null), 4800);
+    return () => window.clearTimeout(timer);
+  }, [sculptNotice]);
+
+  useEffect(() => {
+    const unsub = subscribePresetData(() => {
+      setPresetRevision(getPresetDataRevision());
+    });
+    let cancelled = false;
+    hydratePersistedPresetsFromServer().then((hydrated) => {
+      if (cancelled || !hydrated || hasEditedRef.current) return;
+      setRoot(
+        buildResolvedAnimalTree({
+          presetId: activePresetId,
+          hybridId: activeHybrid,
+          variant: activeVariant,
+          specialId: activeSpecialId || undefined,
+        })
+      );
+    });
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+    // Run once on initial mount to hydrate disk JSONs & specials
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!brandMenuOpen && !cinemaMode) return;
@@ -210,18 +266,63 @@ export default function App() {
     [activeVariant]
   );
 
+  const customSpecials = useMemo(
+    () => getCustomSpecialsForPreset(activePresetId),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activePresetId, presetRevision]
+  );
+
+  const activeSpecial = useMemo(
+    () => getSpecialOverrideById(activeSpecialId),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activeSpecialId, presetRevision]
+  );
+
+  const activeAutoSpecialIds = useMemo(() => {
+    const { tierSpecial, variantSpecial } = getActiveAutoSpecialsForSelection(
+      activePresetId,
+      activeHybrid,
+      activeVariant
+    );
+    const ids: string[] = [];
+    if (tierSpecial) ids.push(tierSpecial.id);
+    if (variantSpecial) ids.push(variantSpecial.id);
+    return ids;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePresetId, activeHybrid, activeVariant, presetRevision]);
+
+  const referenceResolvedTree = useMemo(
+    () =>
+      buildResolvedAnimalTree({
+        presetId: activePresetId,
+        hybridId: activeHybrid,
+        variant: activeVariant,
+        specialId: activeSpecialId || undefined,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activePresetId, activeHybrid, activeVariant, activeSpecialId, presetRevision]
+  );
+
+  const dirtyCount = useMemo(() => {
+    const patch = computeSparseTreePatch(referenceResolvedTree, root);
+    const sum = summarizePatch(patch, referenceResolvedTree, root);
+    return sum.totalModifiedNodes + sum.addedNodes.length + sum.removedNodes.length;
+  }, [referenceResolvedTree, root]);
+
   const handleLoadPreset = (presetId: string) => {
     const loaded = createPresetTree(presetId);
     const nextHybrid = getDefaultHybridForPreset(loaded.meta.id);
     const nextVariant = getDefaultVariantForPreset(loaded.meta.id);
-    const nextTree = applyAnimalVariant(
-      applyAnimalHybrid(loaded.tree, nextHybrid, loaded.meta.id),
-      nextVariant,
-      loaded.meta.id
-    );
+    const nextTree = buildResolvedAnimalTree({
+      presetId: loaded.meta.id,
+      hybridId: nextHybrid,
+      variant: nextVariant,
+    });
+    hasEditedRef.current = false;
     setActivePresetId(loaded.meta.id);
     setActiveHybrid(nextHybrid);
     setActiveVariant(nextVariant);
+    setActiveSpecialId('');
     setRoot(nextTree);
     setSelectedId(
       findNodeById(nextTree, loaded.meta.defaultSelectedId)
@@ -232,12 +333,14 @@ export default function App() {
 
   const handleChangeHybrid = (nextHybrid: string) => {
     const loaded = createPresetTree(activePresetId);
-    const nextTree = applyAnimalVariant(
-      applyAnimalHybrid(loaded.tree, nextHybrid, loaded.meta.id),
-      activeVariant,
-      loaded.meta.id
-    );
+    const nextTree = buildResolvedAnimalTree({
+      presetId: loaded.meta.id,
+      hybridId: nextHybrid,
+      variant: activeVariant,
+    });
+    hasEditedRef.current = false;
     setActiveHybrid(nextHybrid);
+    setActiveSpecialId('');
     setRoot(nextTree);
     setSelectedId((prevSelected) =>
       findNodeById(nextTree, prevSelected)
@@ -250,12 +353,17 @@ export default function App() {
 
   const handleChangeVariant = (nextVariant: AnimalVariantId) => {
     const loaded = createPresetTree(activePresetId);
-    const nextTree = applyAnimalVariant(
-      applyAnimalHybrid(loaded.tree, activeHybrid, loaded.meta.id),
-      nextVariant,
-      loaded.meta.id
-    );
+    const keepSpecial =
+      activeSpecial && activeSpecial.variant === 'all' ? activeSpecial.id : '';
+    const nextTree = buildResolvedAnimalTree({
+      presetId: loaded.meta.id,
+      hybridId: activeHybrid,
+      variant: nextVariant,
+      specialId: keepSpecial || undefined,
+    });
+    hasEditedRef.current = false;
     setActiveVariant(nextVariant);
+    if (!keepSpecial && activeSpecialId) setActiveSpecialId('');
     setRoot(nextTree);
     setSelectedId((prevSelected) =>
       findNodeById(nextTree, prevSelected)
@@ -266,13 +374,156 @@ export default function App() {
     );
   };
 
+  const handleSelectSpecial = (specialId: string) => {
+    const loaded = createPresetTree(activePresetId);
+    if (!specialId) {
+      const nextTree = buildResolvedAnimalTree({
+        presetId: loaded.meta.id,
+        hybridId: activeHybrid,
+        variant: activeVariant,
+      });
+      hasEditedRef.current = false;
+      setActiveSpecialId('');
+      setRoot(nextTree);
+      return;
+    }
+    const sp = getSpecialOverrideById(specialId);
+    if (!sp) return;
+    const nextHybrid = sp.hybridId || activeHybrid;
+    const nextVariant = sp.variant !== 'all' ? sp.variant : activeVariant;
+    const nextTree = buildResolvedAnimalTree({
+      presetId: loaded.meta.id,
+      hybridId: nextHybrid,
+      variant: nextVariant,
+      specialId: sp.id,
+    });
+    hasEditedRef.current = false;
+    setActiveHybrid(nextHybrid);
+    setActiveVariant(nextVariant);
+    setActiveSpecialId(sp.id);
+    setRoot(nextTree);
+    setSelectedId((prevSelected) =>
+      findNodeById(nextTree, prevSelected)
+        ? prevSelected
+        : findNodeById(nextTree, loaded.meta.defaultSelectedId)
+          ? loaded.meta.defaultSelectedId
+          : 'body'
+    );
+  };
+
+  const handleSaveBaseJson = async () => {
+    if (savingBase) return;
+    setSavingBase(true);
+    try {
+      const { nextBaseTree, overrideTier1PartRules } = computeBasePresetUpdateTree({
+        presetId: activePresetId,
+        hybridId: activeHybrid,
+        variant: activeVariant,
+        specialId: activeSpecialId || undefined,
+        editedVariantTree: root,
+      });
+      const result = await saveBasePresetPermanent({
+        presetId: activePresetId,
+        tree: nextBaseTree,
+        overrideTier1PartRules,
+      });
+      hasEditedRef.current = false;
+      setRoot(
+        buildResolvedAnimalTree({
+          presetId: activePresetId,
+          hybridId: activeHybrid,
+          variant: activeVariant,
+          specialId: activeSpecialId || undefined,
+        })
+      );
+      setSculptNotice({
+        kind: 'ok',
+        text: result.persistedToDisk
+          ? `JSON ${activePresetMeta.label} tersimpan permanen (${result.filePath ?? 'disk'}). Semua Special otomatis ikut settingan terbaru.`
+          : `JSON ${activePresetMeta.label} tersimpan di browser (offline fallback).`,
+      });
+    } catch (err) {
+      setSculptNotice({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Gagal menyimpan JSON tipe sapi.',
+      });
+    } finally {
+      setSavingBase(false);
+    }
+  };
+
+  const handleSaveSpecial = async (entry: SpecialOverrideEntry) => {
+    try {
+      const result = await saveSpecialOverridePermanent(entry);
+      const nextSpecialId = entry.kind === 'custom' ? entry.id : activeSpecialId;
+      if (entry.kind === 'custom') {
+        setActiveSpecialId(entry.id);
+      }
+      hasEditedRef.current = false;
+      setRoot(
+        buildResolvedAnimalTree({
+          presetId: activePresetId,
+          hybridId: entry.hybridId || activeHybrid,
+          variant: entry.variant !== 'all' ? entry.variant : activeVariant,
+          specialId: nextSpecialId || undefined,
+        })
+      );
+      const overrideCount =
+        Object.keys(entry.patch.nodeOverrides).length +
+        entry.patch.addedNodes.length +
+        entry.patch.removedNodeIds.length;
+      setSculptNotice({
+        kind: 'ok',
+        text: result.persistedToDisk
+          ? `Special "${entry.name}" tersimpan permanen (${overrideCount} part override, sisanya ikut ${activePresetMeta.label}).`
+          : `Special "${entry.name}" tersimpan di browser (${overrideCount} part override).`,
+      });
+    } catch (err) {
+      setSculptNotice({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Gagal menyimpan Special Override.',
+      });
+    }
+  };
+
+  const handleDeleteSpecial = async (id: string) => {
+    try {
+      const sp = getSpecialOverrideById(id);
+      await deleteSpecialOverridePermanent(id);
+      const nextSpecialId = activeSpecialId === id ? '' : activeSpecialId;
+      if (activeSpecialId === id) {
+        setActiveSpecialId('');
+      }
+      hasEditedRef.current = false;
+      setRoot(
+        buildResolvedAnimalTree({
+          presetId: activePresetId,
+          hybridId: activeHybrid,
+          variant: activeVariant,
+          specialId: nextSpecialId || undefined,
+        })
+      );
+      setSculptNotice({
+        kind: 'ok',
+        text: `Override "${sp?.name ?? id}" dihapus — kembali mengikuti settingan ${activePresetMeta.label}.`,
+      });
+    } catch (err) {
+      setSculptNotice({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Gagal menghapus Special Override.',
+      });
+    }
+  };
+
   const handleToggleEnabled = (id: string) => {
+    hasEditedRef.current = true;
     setRoot((prev) =>
       updateNodeById(prev, id, (n) => ({ ...n, enabled: !n.enabled }))
     );
   };
 
   const handleUpdateSelected = (updater: (n: AnimalNode) => AnimalNode) => {
+    hasEditedRef.current = true;
     setRoot((prev) =>
       updateNodeWithAdaptiveChildren(
         prev,
@@ -310,6 +561,7 @@ export default function App() {
   };
 
   const handleDeleteNode = (id: string) => {
+    hasEditedRef.current = true;
     const parentId = compiled.parentIds.get(id) || 'root';
     setRoot((prev) => deleteNodeById(prev, id));
     setSelectedId(parentId);
@@ -319,6 +571,7 @@ export default function App() {
     kind: 'merger' | 'cutter' | 'placerAccessory' | 'spot' | 'furTuft' | 'furCoat' | 'furStroke',
     targetId: string
   ) => {
+    hasEditedRef.current = true;
     const newNode = createNewNodeTemplate(kind);
     let containerId = targetId;
     const target = findNodeById(root, targetId);
@@ -362,6 +615,7 @@ export default function App() {
     localPos: Vec3,
     localNormal: Vec3
   ) => {
+    hasEditedRef.current = true;
     setRoot((prev) =>
       updateNodeById(prev, nodeId, (n) => ({
         ...n,
@@ -971,6 +1225,18 @@ export default function App() {
       </header>
       )}
 
+      {appMode === 'sculpt' && sculptNotice && (
+        <div
+          className={`fixed top-14 right-5 z-50 px-3.5 py-2 rounded-md border text-xs font-medium shadow-lg max-w-md ${
+            sculptNotice.kind === 'err'
+              ? 'bg-[#2C191B] border-red-400/40 text-red-200'
+              : 'bg-[#1D2220] border-[#E58B49]/45 text-neutral-100'
+          }`}
+        >
+          {sculptNotice.text}
+        </div>
+      )}
+
       {appMode === 'scene' && !cinemaMode && sceneNotice && (
         <div
           className={`fixed top-14 right-5 z-50 px-3.5 py-2 rounded-md border text-xs font-medium shadow-lg ${
@@ -989,9 +1255,19 @@ export default function App() {
           <TreePanel
             root={root}
             selectedId={selectedId}
+            presetLabel={activePresetMeta.label}
+            customSpecials={customSpecials}
+            activeSpecialId={activeSpecialId}
+            activeAutoSpecialIds={activeAutoSpecialIds}
+            dirtyCount={dirtyCount}
+            savingBase={savingBase}
             onSelect={setSelectedId}
             onToggleEnabled={handleToggleEnabled}
             onAddNode={handleAddNode}
+            onSelectSpecial={handleSelectSpecial}
+            onDeleteSpecial={handleDeleteSpecial}
+            onSaveBaseJson={handleSaveBaseJson}
+            onOpenSpecialModal={() => setSpecialModalOpen(true)}
           />
 
           <ViewportCanvas
@@ -1102,6 +1378,20 @@ export default function App() {
         defaultResolution={resolution}
         defaultRetopo={retopo}
         onClose={() => setFamilyExportOpen(false)}
+      />
+
+      <SpecialSaveModal
+        open={specialModalOpen}
+        presetId={activePresetId}
+        presetLabel={activePresetMeta.label}
+        hybridId={activeHybrid}
+        hybridLabel={activeHybridMeta?.label ?? 'Tier 1 (Dasar)'}
+        variant={activeVariant}
+        variantLabel={activeVariantMeta.label}
+        activeSpecial={activeSpecial}
+        editedTree={root}
+        onClose={() => setSpecialModalOpen(false)}
+        onSave={handleSaveSpecial}
       />
     </div>
   );

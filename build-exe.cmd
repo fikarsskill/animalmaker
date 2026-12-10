@@ -4,6 +4,8 @@ setlocal EnableExtensions
 echo ==========================================
 echo   WhimsySculpt - Build .EXE (Tauri Rust)
 echo ==========================================
+echo [CATATAN] Pastikan install dependencies dan selaraskan esbuild@^^0.28.0
+echo           lebih dulu sebelum compile agar tidak terjadi error beda versi.
 echo.
 
 where node >nul 2>nul
@@ -23,12 +25,17 @@ where cargo >nul 2>nul
 if errorlevel 1 goto :restart_cmd
 
 :has_rust
-echo [1/4] Menginstall dependencies Node.js...
-call npm install
+REM Catatan: Jalankan npm install --legacy-peer-deps lalu selaraskan esbuild@^0.28.0 sebelum compile
+REM agar versi biner/JS esbuild cocok dan tidak error saat vite/tauri build.
+echo [1/4] Menginstall dependencies Node.js dan menyelaraskan esbuild...
+call npm install --legacy-peer-deps
+if errorlevel 1 goto :fail
+
+call npm install "esbuild@^0.28.0" --save-dev
 if errorlevel 1 goto :fail
 
 echo [2/4] Menginstall Tauri CLI...
-call npm install -D @tauri-apps/cli
+call npm install -D @tauri-apps/cli --legacy-peer-deps
 if errorlevel 1 goto :fail
 
 if exist "src-tauri\tauri.conf.json" goto :skip_init
@@ -79,6 +86,7 @@ exit /b 1
 :fail
 echo.
 echo [GAGAL] Terjadi error saat proses build.
-echo Pastikan Visual Studio Build Tools (Desktop development with C++) sudah terpasang.
+echo Catatan: Pastikan Visual Studio Build Tools (C++) terpasang,
+echo dan esbuild@^^0.28.0 sudah selaras (npm install --legacy-peer-deps ^&^& npm install "esbuild@^^0.28.0" --save-dev).
 pause
 exit /b 1

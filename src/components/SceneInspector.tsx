@@ -1,6 +1,8 @@
 import React from 'react';
 import { Camera, Clapperboard, Eye, Plus, Trash2 } from 'lucide-react';
+import { EditableNumberInput } from './EditableNumberInput';
 import { getDefaultHybridForPreset, getHybridTiersForPreset } from '../data/hybrids';
+import { getCustomSpecialsForPreset } from '../data/presetPersistence';
 import { PRESET_CATEGORIES } from '../data/presets';
 import { ANIMAL_VARIANTS, type AnimalVariantId } from '../data/variants';
 import type { AnimationMode } from '../types/animal';
@@ -92,6 +94,7 @@ export const SceneInspector: React.FC<SceneInspectorProps> = ({
     sortedShots.find((s) => s.id === selectedShotId) ?? sortedShots[0] ?? null;
 
   const hybridOptions = actor ? getHybridTiersForPreset(actor.presetId) : [];
+  const customSpecials = actor ? getCustomSpecialsForPreset(actor.presetId) : [];
   const otherActors = actor ? allActors.filter((a) => a.id !== actor.id) : allActors;
 
   const addCueToActor = () => {
@@ -572,9 +575,20 @@ export const SceneInspector: React.FC<SceneInspectorProps> = ({
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="text-neutral-400">Jarak Zoom</span>
-                    <span className="font-mono-tabular text-neutral-200">
-                      {selectedShot.distance.toFixed(2)} m
-                    </span>
+                    <EditableNumberInput
+                      value={selectedShot.distance}
+                      min={2.0}
+                      max={10.0}
+                      step={0.05}
+                      suffix="m"
+                      ariaLabel="Jarak Zoom"
+                      onChange={(val) =>
+                        onUpdateShot(selectedShot.id, (prev) => ({
+                          ...prev,
+                          distance: val,
+                        }))
+                      }
+                    />
                   </div>
                   <input
                     type="range"
@@ -595,9 +609,20 @@ export const SceneInspector: React.FC<SceneInspectorProps> = ({
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="text-neutral-400">Gerak Orbit Pelan</span>
-                    <span className="font-mono-tabular text-neutral-200">
-                      {(selectedShot.orbitSpeed ?? 0).toFixed(2)} rad/s
-                    </span>
+                    <EditableNumberInput
+                      value={selectedShot.orbitSpeed ?? 0}
+                      min={-0.35}
+                      max={0.35}
+                      step={0.01}
+                      suffix="rad/s"
+                      ariaLabel="Gerak Orbit Pelan"
+                      onChange={(val) =>
+                        onUpdateShot(selectedShot.id, (prev) => ({
+                          ...prev,
+                          orbitSpeed: val,
+                        }))
+                      }
+                    />
                   </div>
                   <input
                     type="range"
@@ -772,6 +797,32 @@ export const SceneInspector: React.FC<SceneInspectorProps> = ({
                       ))}
                     </select>
                   </div>
+
+                  {customSpecials.length > 0 && (
+                    <div>
+                      <label className="block text-[11px] text-neutral-400 mb-1">
+                        Special Custom
+                      </label>
+                      <select
+                        value={actor.specialId ?? ''}
+                        onChange={(e) => {
+                          const sid = e.target.value || undefined;
+                          onChangeActor((prev) => ({
+                            ...prev,
+                            specialId: sid,
+                          }));
+                        }}
+                        className="w-full bg-[#212328] text-xs text-neutral-100 border border-white/10 rounded px-2.5 py-1.5 focus:outline-none focus:border-[#E58B49]"
+                      >
+                        <option value="">Standar (Tanpa Special Custom)</option>
+                        {customSpecials.map((sp) => (
+                          <option key={sp.id} value={sp.id}>
+                            ★ {sp.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
               )}
             </section>
@@ -950,9 +1001,19 @@ export const SceneInspector: React.FC<SceneInspectorProps> = ({
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[11px]">
                       <span className="text-neutral-400">Kecepatan</span>
-                      <span className="font-mono-tabular text-neutral-200">
-                        {actor.speed.toFixed(2)}
-                      </span>
+                      <EditableNumberInput
+                        value={actor.speed}
+                        min={0.5}
+                        max={3.0}
+                        step={0.05}
+                        ariaLabel="Kecepatan"
+                        onChange={(val) =>
+                          onChangeActor((prev) => ({
+                            ...prev,
+                            speed: val,
+                          }))
+                        }
+                      />
                     </div>
                     <input
                       type="range"
@@ -973,9 +1034,20 @@ export const SceneInspector: React.FC<SceneInspectorProps> = ({
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[11px]">
                       <span className="text-neutral-400">Jarak Berhenti</span>
-                      <span className="font-mono-tabular text-neutral-200">
-                        {actor.stopDistance.toFixed(2)} m
-                      </span>
+                      <EditableNumberInput
+                        value={actor.stopDistance}
+                        min={0.65}
+                        max={2.4}
+                        step={0.05}
+                        suffix="m"
+                        ariaLabel="Jarak Berhenti"
+                        onChange={(val) =>
+                          onChangeActor((prev) => ({
+                            ...prev,
+                            stopDistance: val,
+                          }))
+                        }
+                      />
                     </div>
                     <input
                       type="range"
@@ -1029,9 +1101,19 @@ export const SceneInspector: React.FC<SceneInspectorProps> = ({
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[11px]">
                       <span className="text-neutral-400">Kecepatan</span>
-                      <span className="font-mono-tabular text-neutral-200">
-                        {actor.speed.toFixed(2)}
-                      </span>
+                      <EditableNumberInput
+                        value={actor.speed}
+                        min={0.5}
+                        max={3.0}
+                        step={0.05}
+                        ariaLabel="Kecepatan Patrol"
+                        onChange={(val) =>
+                          onChangeActor((prev) => ({
+                            ...prev,
+                            speed: val,
+                          }))
+                        }
+                      />
                     </div>
                     <input
                       type="range"
@@ -1052,9 +1134,20 @@ export const SceneInspector: React.FC<SceneInspectorProps> = ({
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[11px]">
                       <span className="text-neutral-400">Radius Putaran</span>
-                      <span className="font-mono-tabular text-neutral-200">
-                        {actor.patrolRadius.toFixed(2)} m
-                      </span>
+                      <EditableNumberInput
+                        value={actor.patrolRadius}
+                        min={0.6}
+                        max={3.8}
+                        step={0.05}
+                        suffix="m"
+                        ariaLabel="Radius Putaran"
+                        onChange={(val) =>
+                          onChangeActor((prev) => ({
+                            ...prev,
+                            patrolRadius: val,
+                          }))
+                        }
+                      />
                     </div>
                     <input
                       type="range"
@@ -1637,9 +1730,19 @@ export const SceneInspector: React.FC<SceneInspectorProps> = ({
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="text-neutral-400">Posisi X (Kiri/Kanan)</span>
-                  <span className="font-mono-tabular text-neutral-200">
-                    {actor.position[0].toFixed(2)}
-                  </span>
+                  <EditableNumberInput
+                    value={actor.position[0]}
+                    min={-5.0}
+                    max={5.0}
+                    step={0.05}
+                    ariaLabel="Posisi X"
+                    onChange={(val) =>
+                      onChangeActor((prev) => ({
+                        ...prev,
+                        position: [val, prev.position[1]],
+                      }))
+                    }
+                  />
                 </div>
                 <input
                   type="range"
@@ -1661,9 +1764,19 @@ export const SceneInspector: React.FC<SceneInspectorProps> = ({
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="text-neutral-400">Posisi Z (Depan/Belakang)</span>
-                  <span className="font-mono-tabular text-neutral-200">
-                    {actor.position[1].toFixed(2)}
-                  </span>
+                  <EditableNumberInput
+                    value={actor.position[1]}
+                    min={-5.0}
+                    max={5.0}
+                    step={0.05}
+                    ariaLabel="Posisi Z"
+                    onChange={(val) =>
+                      onChangeActor((prev) => ({
+                        ...prev,
+                        position: [prev.position[0], val],
+                      }))
+                    }
+                  />
                 </div>
                 <input
                   type="range"
@@ -1685,9 +1798,21 @@ export const SceneInspector: React.FC<SceneInspectorProps> = ({
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="text-neutral-400">Arah Hadap (Yaw)</span>
-                  <span className="font-mono-tabular text-neutral-200">
-                    {Math.round(actor.yawDeg)}°
-                  </span>
+                  <EditableNumberInput
+                    value={actor.yawDeg}
+                    min={-180}
+                    max={180}
+                    step={1}
+                    decimals={0}
+                    suffix="°"
+                    ariaLabel="Arah Hadap (Yaw)"
+                    onChange={(val) =>
+                      onChangeActor((prev) => ({
+                        ...prev,
+                        yawDeg: val,
+                      }))
+                    }
+                  />
                 </div>
                 <input
                   type="range"
@@ -1708,9 +1833,20 @@ export const SceneInspector: React.FC<SceneInspectorProps> = ({
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="text-neutral-400">Skala</span>
-                  <span className="font-mono-tabular text-neutral-200">
-                    {actor.scale.toFixed(2)}x
-                  </span>
+                  <EditableNumberInput
+                    value={actor.scale}
+                    min={0.55}
+                    max={1.5}
+                    step={0.05}
+                    suffix="x"
+                    ariaLabel="Skala Aktor"
+                    onChange={(val) =>
+                      onChangeActor((prev) => ({
+                        ...prev,
+                        scale: val,
+                      }))
+                    }
+                  />
                 </div>
                 <input
                   type="range"

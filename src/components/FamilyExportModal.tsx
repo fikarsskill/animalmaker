@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Download, FolderTree, Layers, X } from 'lucide-react';
-import { applyAnimalHybrid, getHybridTiersForPreset, type AnimalHybridMeta } from '../data/hybrids';
-import { createPresetTree, PRESET_CATEGORIES, PRESET_LIST } from '../data/presets';
-import { ANIMAL_VARIANTS, applyAnimalVariant, type AnimalVariantId } from '../data/variants';
+import { getHybridTiersForPreset, type AnimalHybridMeta } from '../data/hybrids';
+import { buildResolvedAnimalTree } from '../data/presetPersistence';
+import { PRESET_CATEGORIES, PRESET_LIST } from '../data/presets';
+import { ANIMAL_VARIANTS, type AnimalVariantId } from '../data/variants';
 import { generateFurInstances } from '../engine/furBuilder';
 import { exportAnimalToGlb } from '../engine/glbExporter';
 import { extractSdfSurfaceMesh } from '../engine/marchingCubes';
@@ -256,7 +257,6 @@ export const FamilyExportModal: React.FC<FamilyExportModalProps> = ({
     try {
       const encoder = new TextEncoder();
       const entries: ZipArchiveEntry[] = [];
-      const basePreset = createPresetTree(presetId).tree;
 
       for (let i = 0; i < jobs.length; i++) {
         if (cancelRef.current) {
@@ -273,14 +273,13 @@ export const FamilyExportModal: React.FC<FamilyExportModalProps> = ({
         // Yield to UI thread so progress bar & cancel button remain responsive
         await new Promise((r) => setTimeout(r, 0));
 
-        const hybridTree = applyAnimalHybrid(basePreset, job.hybridId, presetId);
-        const sparepartTree = applySparepartOverride(hybridTree, sparepartScope);
-        const variantTree = applyAnimalVariant(
-          sparepartTree,
-          job.variant,
-          presetId
-        );
-        const compiled = compileAnimalScene(variantTree);
+        const resolvedTree = buildResolvedAnimalTree({
+          presetId,
+          hybridId: job.hybridId,
+          variant: job.variant,
+        });
+        const sparepartTree = applySparepartOverride(resolvedTree, sparepartScope);
+        const compiled = compileAnimalScene(sparepartTree);
         const sdfMesh = extractSdfSurfaceMesh(compiled.sdfPrims, resolution, {
           retopo,
           retopoRatio: 0.45,

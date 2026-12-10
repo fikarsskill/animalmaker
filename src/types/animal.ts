@@ -169,6 +169,23 @@ export type NostrilStyle =
   | 'commaDrop'
   | 'snubWide';
 
+export type TailStyle =
+  | 'default'
+  | 'fluffyPlume'
+  | 'curvedWhip'
+  | 'shortBob'
+  | 'braidedTassel'
+  | 'curledPom';
+
+export interface BodyCurveParams {
+  midCurve: number;
+  midPos: number;
+  backCurve: number;
+  backPos: number;
+  bellyCurve: number;
+  bellyPos: number;
+}
+
 export interface AnimalNode {
   id: string;
   name: string;
@@ -190,7 +207,9 @@ export interface AnimalNode {
   crestStyle?: HairCrestStyle;
   earStyle?: EarStyle;
   nostrilStyle?: NostrilStyle;
+  tailStyle?: TailStyle;
   antlerStyle?: 'ironStag' | 'crystalStag';
+  bodyCurve?: BodyCurveParams;
   placer: PlacerConfig;
   patternParams?: PatternParams;
   furParams?: FurParams;
@@ -223,6 +242,7 @@ export interface PresetMetadata {
   label: string;
   subtitle: string;
   defaultSelectedId: string;
+  overrideTier1PartRules?: boolean;
 }
 
 export interface PresetCategoryGroup {
@@ -237,6 +257,7 @@ export interface AnimalPresetFile {
   label?: string;
   subtitle?: string;
   defaultSelectedId?: string;
+  overrideTier1PartRules?: boolean;
   tree: AnimalNode;
 }
 

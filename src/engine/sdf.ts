@@ -12,6 +12,7 @@ import {
 } from './math';
 import type {
   AnimalNode,
+  BodyCurveParams,
   EarStyle,
   FurParams,
   FurStrokeParams,
@@ -22,6 +23,7 @@ import type {
   PlacerTargetMode,
   SdfOp,
   SdfShape,
+  TailStyle,
   Vec3,
 } from '../types/animal';
 
@@ -50,6 +52,7 @@ export interface CompiledSdfPrim {
   blend: number;
   taper: number;
   bend: number;
+  bodyCurve?: BodyCurveParams;
   scale: Vec3;
   color: Vec3;
   roughness: number;
@@ -77,6 +80,7 @@ export interface CompiledAccessory {
   crestStyle?: HairCrestStyle;
   earStyle?: EarStyle;
   nostrilStyle?: NostrilStyle;
+  tailStyle?: TailStyle;
   antlerStyle?: 'ironStag' | 'crystalStag';
 }
 
@@ -310,10 +314,15 @@ export function compileAnimalScene(root: AnimalNode): CompiledScene {
           const rx = Math.abs(node.scale[0]);
           const ry = Math.abs(node.scale[1]);
           const rz = Math.abs(node.scale[2]);
-          let shapeExtent = Math.max(rx, ry, rz) * (1 + Math.abs(node.taper) * 0.22);
+          let shapeExtent =
+            Math.max(rx, ry, rz) * (1 + Math.abs(node.taper) * 0.22) +
+            computeBodyCurveExtent(rx, ry, node.bodyCurve);
           if (node.shape === 'taperedCapsule') {
             const rAvg = (rx + rz) * 0.5;
-            shapeExtent = ry + rAvg * (1 + Math.abs(node.taper) * 0.48);
+            shapeExtent =
+              ry +
+              rAvg * (1 + Math.abs(node.taper) * 0.48) +
+              computeBodyCurveExtent(rx, rz, node.bodyCurve);
           }
           const worldMatWithScale = mat4Multiply(
             sideWorld,
@@ -326,6 +335,7 @@ export function compileAnimalScene(root: AnimalNode): CompiledScene {
             blend: node.blend,
             taper: node.taper,
             bend: node.bend,
+            bodyCurve: node.bodyCurve,
             scale: node.scale,
             color: hexToRgb(node.color),
             roughness: node.roughness,
@@ -358,6 +368,7 @@ export function compileAnimalScene(root: AnimalNode): CompiledScene {
             crestStyle: node.crestStyle,
             earStyle: node.earStyle,
             nostrilStyle: node.nostrilStyle,
+            tailStyle: node.tailStyle,
             antlerStyle: node.antlerStyle,
           });
           if (node.shape === 'eye') {
@@ -515,6 +526,65 @@ export function getTargetSdfPrimsForNode(
   return compiled.sdfPrims.filter((p) => !exclude.has(p.id));
 }
 
+export function computeBodyCurveExtent(
+  rx: number,
+  ry: number,
+  bc?: BodyCurveParams
+): number {
+  if (!bc) return 0;
+  const midExtra = Math.max(0, bc.midCurve) * 0.62 * rx;
+  const vertExtra =
+    (Math.max(0, bc.backCurve) +
+      Math.max(0, bc.bellyCurve) +
+      Math.max(0, bc.midCurve) * 0.25) *
+    0.65 *
+    ry;
+  return Math.max(midExtra, vertExtra);
+}
+
+function bodyCurveBell(u: number, pos: number, halfWidth = 0.45): number {
+  const dist = Math.abs(u - pos) / halfWidth;
+  if (dist >= 1) return 0;
+  const c = Math.cos(dist * Math.PI * 0.5);
+  return c * c;
+}
+
+function applyBodyCurveToSlice(
+  u: number,
+  baseRx: number,
+  baseRy: number,
+  bc?: BodyCurveParams
+): { wx: number; midY: number; halfY: number } {
+  if (
+    !bc ||
+    (Math.abs(bc.midCurve) <= 1e-4 &&
+      Math.abs(bc.backCurve) <= 1e-4 &&
+      Math.abs(bc.bellyCurve) <= 1e-4)
+  ) {
+    return { wx: baseRx, midY: 0, halfY: baseRy };
+  }
+
+  const wMid =
+    Math.abs(bc.midCurve) > 1e-4 ? bodyCurveBell(u, bc.midPos ?? 0.5, 0.45) : 0;
+  const wBack =
+    Math.abs(bc.backCurve) > 1e-4 ? bodyCurveBell(u, bc.backPos ?? 0.5, 0.45) : 0;
+  const wBelly =
+    Math.abs(bc.bellyCurve) > 1e-4 ? bodyCurveBell(u, bc.bellyPos ?? 0.5, 0.45) : 0;
+
+  const wx = Math.max(0.04, baseRx * Math.max(0.28, 1 + bc.midCurve * 0.58 * wMid));
+  const wyMid = Math.max(
+    0.04,
+    baseRy * Math.max(0.35, 1 + bc.midCurve * 0.22 * wMid)
+  );
+  const backOff = bc.backCurve * baseRy * 0.62 * wBack;
+  const bellyOff = bc.bellyCurve * baseRy * 0.62 * wBelly;
+  const topY = wyMid + backOff;
+  const botY = -wyMid - bellyOff;
+  const midY = 0.5 * (topY + botY);
+  const halfY = Math.max(0.04, 0.5 * (topY - botY));
+  return { wx, midY, halfY };
+}
+
 function sdEllipsoid(
   px: number,
   py: number,
@@ -522,7 +592,8 @@ function sdEllipsoid(
   rx: number,
   ry: number,
   rz: number,
-  taper = 0
+  taper = 0,
+  bodyCurve?: BodyCurveParams
 ): number {
   let sx = rx;
   let sz = rz;
@@ -531,12 +602,15 @@ function sdEllipsoid(
     sx = Math.max(0.02, rx * (1 - taper * 0.15 * ty));
     sz = Math.max(0.02, rz * (1 - taper * 0.10 * ty));
   }
-  const irx = 1 / Math.max(sx, 0.02);
-  const iry = 1 / Math.max(ry, 0.02);
+  const u = Math.max(0, Math.min(1, 0.5 + 0.5 * (pz / Math.max(0.04, sz))));
+  const slice = applyBodyCurveToSlice(u, sx, ry, bodyCurve);
+  const irx = 1 / Math.max(slice.wx, 0.02);
+  const iry = 1 / Math.max(slice.halfY, 0.02);
   const irz = 1 / Math.max(sz, 0.02);
-  const k0x = px * irx, k0y = py * iry, k0z = pz * irz;
+  const cy = py - slice.midY;
+  const k0x = px * irx, k0y = cy * iry, k0z = pz * irz;
   const k0 = Math.hypot(k0x, k0y, k0z);
-  if (k0 < 1e-6) return -Math.min(sx, ry, sz);
+  if (k0 < 1e-6) return -Math.min(slice.wx, slice.halfY, sz);
   const k1x = k0x * irx, k1y = k0y * iry, k1z = k0z * irz;
   const k1 = Math.hypot(k1x, k1y, k1z);
   return (k0 * (k0 - 1.0)) / k1;
@@ -549,7 +623,8 @@ function sdPearBody(
   rx: number,
   ry: number,
   rz: number,
-  taper: number
+  taper: number,
+  bodyCurve?: BodyCurveParams
 ): number {
   // Horizontal capsule-like torso along Z with plumper hind hips (-Z) and sleeker chest (+Z)
   const rCap = Math.max(0.04, (rx + ry) * 0.5);
@@ -557,14 +632,17 @@ function sdPearBody(
   const clampedZ = Math.max(-h, Math.min(h, pz));
   const tz = clampedZ / h; // -1 back rump, +1 front chest
 
-  const wx = Math.max(0.04, rx * (1.0 - taper * 0.22 * tz));
-  const wy = Math.max(0.04, ry * (1.0 - taper * 0.10 * tz));
+  const baseWx = Math.max(0.04, rx * (1.0 - taper * 0.22 * tz));
+  const baseWy = Math.max(0.04, ry * (1.0 - taper * 0.10 * tz));
   const wz = Math.max(0.04, rCap * 0.72);
 
+  const u = 0.5 + 0.5 * tz;
+  const { wx, midY, halfY } = applyBodyCurveToSlice(u, baseWx, baseWy, bodyCurve);
+
   const nx = px / wx;
-  const ny = py / wy;
+  const ny = (py - midY) / halfY;
   const nz = (pz - clampedZ) / wz;
-  return (Math.hypot(nx, ny, nz) - 1.0) * Math.min(wx, wy, wz);
+  return (Math.hypot(nx, ny, nz) - 1.0) * Math.min(wx, halfY, wz);
 }
 
 function sdTaperedCapsule(
@@ -575,25 +653,33 @@ function sdTaperedCapsule(
   halfH: number,
   rz: number,
   taper: number,
-  bend: number
+  bend: number,
+  bodyCurve?: BodyCurveParams
 ): number {
   // Apply gentle forward/side bend along Y
   const bx = px - bend * py * py * 0.45;
-  // Normalize elliptical XZ ratio so scale X and Z work naturally
-  const rAvg = Math.max(0.03, (rx + rz) * 0.5);
-  const nx = bx * (rAvg / Math.max(0.03, rx));
-  const nz = pz * (rAvg / Math.max(0.03, rz));
-
   const h = Math.max(0.02, halfH);
   const ty = Math.max(-1, Math.min(1, py / h));
   const clampedY = Math.max(-h, Math.min(h, py));
 
   // Taper: positive makes bottom wider, negative makes top wider
-  const rLocal = Math.max(0.03, rAvg * (1.0 - taper * 0.45 * ty));
-  const dx = nx;
+  const baseScale = Math.max(0.15, 1.0 - taper * 0.45 * ty);
+  const baseRx = Math.max(0.03, rx * baseScale);
+  const baseRz = Math.max(0.03, rz * baseScale);
+
+  const u = 0.5 + 0.5 * ty; // 0 = bottom (-h), 0.5 = middle (knee), 1 = top (+h)
+  const { wx, midY: midZ, halfY: halfZ } = applyBodyCurveToSlice(
+    u,
+    baseRx,
+    baseRz,
+    bodyCurve
+  );
+
+  const rEff = Math.max(0.03, (wx + halfZ) * 0.5);
+  const nx = bx * (rEff / wx);
+  const nz = (pz - midZ) * (rEff / halfZ);
   const dy = py - clampedY;
-  const dz = nz;
-  return Math.hypot(dx, dy, dz) - rLocal;
+  return Math.hypot(nx, dy, nz) - rEff;
 }
 
 function sdRoundBox(
@@ -603,11 +689,14 @@ function sdRoundBox(
   bx: number,
   by: number,
   bz: number,
-  r: number
+  r: number,
+  bodyCurve?: BodyCurveParams
 ): number {
-  const rad = Math.min(r, Math.min(bx, by, bz) * 0.65);
-  const qx = Math.abs(px) - Math.max(0.01, bx - rad);
-  const qy = Math.abs(py) - Math.max(0.01, by - rad);
+  const u = Math.max(0, Math.min(1, 0.5 + 0.5 * (pz / Math.max(0.04, bz))));
+  const slice = applyBodyCurveToSlice(u, bx, by, bodyCurve);
+  const rad = Math.min(r, Math.min(slice.wx, slice.halfY, bz) * 0.65);
+  const qx = Math.abs(px) - Math.max(0.01, slice.wx - rad);
+  const qy = Math.abs(py - slice.midY) - Math.max(0.01, slice.halfY - rad);
   const qz = Math.abs(pz) - Math.max(0.01, bz - rad);
   const ox = Math.max(qx, 0);
   const oy = Math.max(qy, 0);
@@ -642,17 +731,17 @@ export function evalPrimitive(prim: CompiledSdfPrim, wx: number, wy: number, wz:
   const [sx, sy, sz] = prim.scale;
   switch (prim.shape) {
     case 'ellipsoid':
-      return sdEllipsoid(lx, ly, lz, sx, sy, sz, prim.taper);
+      return sdEllipsoid(lx, ly, lz, sx, sy, sz, prim.taper, prim.bodyCurve);
     case 'pearBody':
-      return sdPearBody(lx, ly, lz, sx, sy, sz, prim.taper);
+      return sdPearBody(lx, ly, lz, sx, sy, sz, prim.taper, prim.bodyCurve);
     case 'taperedCapsule':
-      return sdTaperedCapsule(lx, ly, lz, sx, sy, sz, prim.taper, prim.bend);
+      return sdTaperedCapsule(lx, ly, lz, sx, sy, sz, prim.taper, prim.bend, prim.bodyCurve);
     case 'roundBox':
-      return sdRoundBox(lx, ly, lz, sx, sy, sz, 0.14 + prim.taper * 0.1);
+      return sdRoundBox(lx, ly, lz, sx, sy, sz, 0.14 + prim.taper * 0.1, prim.bodyCurve);
     case 'smileArc':
       return sdSmileArc(lx, ly, lz, sx, sy, sz, prim.bend);
     default:
-      return sdEllipsoid(lx, ly, lz, sx, sy, sz, prim.taper);
+      return sdEllipsoid(lx, ly, lz, sx, sy, sz, prim.taper, prim.bodyCurve);
   }
 }
 

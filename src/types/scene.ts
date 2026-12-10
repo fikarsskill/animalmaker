@@ -68,6 +68,8 @@ export interface SceneActor {
   presetId: string;
   hybridId: string;
   variant: AnimalVariantId;
+  /** Optional custom Special Override ID for this breed */
+  specialId?: string;
   /** Optional snapshot taken directly from WhimsySculpt editor */
   customTree?: AnimalNode;
   position: [number, number]; // [x, z] on the shared ground plane

@@ -1,8 +1,10 @@
 import React from 'react';
-import { Crosshair, FlipHorizontal2, Magnet, Trash2 } from 'lucide-react';
+import { Crosshair, FlipHorizontal2, Magnet, RotateCcw, Trash2 } from 'lucide-react';
+import { EditableNumberInput } from './EditableNumberInput';
 import type {
   AccessoryShape,
   AnimalNode,
+  BodyCurveParams,
   EarStyle,
   FurBangsStyle,
   FurBibStyle,
@@ -16,6 +18,7 @@ import type {
   PlacerTargetMode,
   SdfOp,
   SdfShape,
+  TailStyle,
   Vec3,
 } from '../types/animal';
 
@@ -118,6 +121,15 @@ const NOSTRIL_STYLE_OPTIONS: { id: NostrilStyle; label: string }[] = [
   { id: 'snubWide', label: 'Pesek Lebar' },
 ];
 
+const TAIL_STYLE_OPTIONS: { id: TailStyle; label: string }[] = [
+  { id: 'default', label: 'Klasik Rumbai' },
+  { id: 'fluffyPlume', label: 'Bulu Lebat' },
+  { id: 'curvedWhip', label: 'Sabet Lengkung' },
+  { id: 'shortBob', label: 'Pendek Gemoy' },
+  { id: 'braidedTassel', label: 'Kepang Kerajaan' },
+  { id: 'curledPom', label: 'Keriting Naik' },
+];
+
 const protectedIds = new Set(['root', 'body', 'head', 'neck']);
 
 interface SliderRowProps {
@@ -138,9 +150,16 @@ const SliderRow: React.FC<SliderRowProps> = ({
   onChange,
 }) => (
   <div className="space-y-1">
-    <div className="flex items-center justify-between text-[11px]">
-      <span className="text-neutral-400">{label}</span>
-      <span className="font-mono-tabular text-neutral-200">{value.toFixed(2)}</span>
+    <div className="flex items-center justify-between gap-2 text-[11px]">
+      <span className="text-neutral-400 truncate">{label}</span>
+      <EditableNumberInput
+        value={value}
+        min={min}
+        max={max}
+        step={step}
+        ariaLabel={label}
+        onChange={onChange}
+      />
     </div>
     <input
       type="range"
@@ -540,6 +559,38 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </div>
               </div>
             )}
+
+            {node.shape === 'tailTip' && (
+              <div className="pt-1.5 space-y-1.5">
+                <span className="text-[11px] text-neutral-400 block">
+                  Bentuk Ekor (6 Tipe)
+                </span>
+                <div className="grid grid-cols-2 gap-1 p-1 bg-black/25 rounded-md border border-white/8">
+                  {TAIL_STYLE_OPTIONS.map((opt) => {
+                    const activeStyle = node.tailStyle ?? 'default';
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          onChange((p) => ({
+                            ...p,
+                            tailStyle: opt.id === 'default' ? undefined : opt.id,
+                          }))
+                        }
+                        className={`py-1.5 px-2 text-[10px] font-medium rounded transition-colors whitespace-nowrap ${
+                          activeStyle === opt.id
+                            ? 'bg-[#E58B49] text-[#141518]'
+                            : 'text-neutral-400 hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -838,6 +889,173 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 onChange={(v) => onChange((p) => ({ ...p, bend: v }))}
               />
             )}
+
+            {node.role === 'sdf' &&
+              (node.shape === 'pearBody' ||
+                node.shape === 'ellipsoid' ||
+                node.shape === 'taperedCapsule' ||
+                node.shape === 'roundBox') &&
+              (() => {
+                const isVertical = node.shape === 'taperedCapsule';
+                const isBody = node.id === 'body';
+                const bc: BodyCurveParams = {
+                  midCurve: node.bodyCurve?.midCurve ?? 0,
+                  midPos: node.bodyCurve?.midPos ?? 0.5,
+                  backCurve: node.bodyCurve?.backCurve ?? 0,
+                  backPos: node.bodyCurve?.backPos ?? 0.5,
+                  bellyCurve: node.bodyCurve?.bellyCurve ?? 0,
+                  bellyPos: node.bodyCurve?.bellyPos ?? 0.5,
+                };
+                const isDirty =
+                  Math.abs(bc.midCurve) > 1e-4 ||
+                  Math.abs(bc.backCurve) > 1e-4 ||
+                  Math.abs(bc.bellyCurve) > 1e-4 ||
+                  Math.abs(bc.midPos - 0.5) > 1e-4 ||
+                  Math.abs(bc.backPos - 0.5) > 1e-4 ||
+                  Math.abs(bc.bellyPos - 0.5) > 1e-4;
+                const setBc = (patch: Partial<BodyCurveParams>) => {
+                  onChange((p) => {
+                    const next: BodyCurveParams = {
+                      midCurve: p.bodyCurve?.midCurve ?? 0,
+                      midPos: p.bodyCurve?.midPos ?? 0.5,
+                      backCurve: p.bodyCurve?.backCurve ?? 0,
+                      backPos: p.bodyCurve?.backPos ?? 0.5,
+                      bellyCurve: p.bodyCurve?.bellyCurve ?? 0,
+                      bellyPos: p.bodyCurve?.bellyPos ?? 0.5,
+                      ...patch,
+                    };
+                    const isReset =
+                      Math.abs(next.midCurve) <= 1e-4 &&
+                      Math.abs(next.backCurve) <= 1e-4 &&
+                      Math.abs(next.bellyCurve) <= 1e-4 &&
+                      Math.abs(next.midPos - 0.5) <= 1e-4 &&
+                      Math.abs(next.backPos - 0.5) <= 1e-4 &&
+                      Math.abs(next.bellyPos - 0.5) <= 1e-4;
+                    if (isReset) {
+                      const copy = { ...p };
+                      delete copy.bodyCurve;
+                      return copy;
+                    }
+                    return { ...p, bodyCurve: next };
+                  });
+                };
+
+                const titleText = isBody
+                  ? 'Lengkungan Badan (Dalam / Luar)'
+                  : isVertical
+                    ? 'Lengkungan Kaki / Leher (Dalam / Luar)'
+                    : 'Lengkungan Bentuk (Dalam / Luar)';
+                const hintText = isVertical
+                  ? 'Minus (−) = melengkung ke dalam · Plus (+) = ke luar · Letak 0 = bawah, 0.5 = tengah, 1 = atas.'
+                  : 'Minus (−) = melengkung ke dalam · Plus (+) = ke luar · Letak 0 = belakang, 0.5 = tengah, 1 = depan.';
+                const sideAName = isBody
+                  ? 'Lengkungan Punggung'
+                  : isVertical
+                    ? 'Lengkungan Depan'
+                    : 'Lengkungan Atas';
+                const sideAPosName = isBody
+                  ? 'Letak Lengkungan Punggung'
+                  : isVertical
+                    ? 'Letak Lengkungan Depan'
+                    : 'Letak Lengkungan Atas';
+                const sideBName = isBody
+                  ? 'Lengkungan Perut'
+                  : isVertical
+                    ? 'Lengkungan Belakang'
+                    : 'Lengkungan Bawah';
+                const sideBPosName = isBody
+                  ? 'Letak Lengkungan Perut'
+                  : isVertical
+                    ? 'Letak Lengkungan Belakang'
+                    : 'Letak Lengkungan Bawah';
+
+                return (
+                  <div className="pt-3 border-t border-white/8 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-neutral-300">
+                        {titleText}
+                      </span>
+                      {isDirty && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onChange((p) => {
+                              const copy = { ...p };
+                              delete copy.bodyCurve;
+                              return copy;
+                            })
+                          }
+                          className="text-[10px] text-neutral-400 hover:text-[#E58B49] inline-flex items-center gap-1 transition-colors"
+                          title="Reset lengkungan ke standar"
+                        >
+                          <RotateCcw className="w-2.5 h-2.5" />
+                          <span>Reset</span>
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[10px] text-neutral-500 leading-relaxed">
+                      {hintText}
+                    </p>
+
+                    <div className="p-2 rounded bg-black/20 border border-white/6 space-y-2">
+                      <SliderRow
+                        label="Lengkungan Tengah"
+                        value={bc.midCurve}
+                        min={-0.75}
+                        max={0.75}
+                        step={0.01}
+                        onChange={(v) => setBc({ midCurve: v })}
+                      />
+                      <SliderRow
+                        label="Letak Lengkungan Tengah"
+                        value={bc.midPos}
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        onChange={(v) => setBc({ midPos: v })}
+                      />
+                    </div>
+
+                    <div className="p-2 rounded bg-black/20 border border-white/6 space-y-2">
+                      <SliderRow
+                        label={sideAName}
+                        value={bc.backCurve}
+                        min={-0.75}
+                        max={0.75}
+                        step={0.01}
+                        onChange={(v) => setBc({ backCurve: v })}
+                      />
+                      <SliderRow
+                        label={sideAPosName}
+                        value={bc.backPos}
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        onChange={(v) => setBc({ backPos: v })}
+                      />
+                    </div>
+
+                    <div className="p-2 rounded bg-black/20 border border-white/6 space-y-2">
+                      <SliderRow
+                        label={sideBName}
+                        value={bc.bellyCurve}
+                        min={-0.75}
+                        max={0.75}
+                        step={0.01}
+                        onChange={(v) => setBc({ bellyCurve: v })}
+                      />
+                      <SliderRow
+                        label={sideBPosName}
+                        value={bc.bellyPos}
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        onChange={(v) => setBc({ bellyPos: v })}
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
           </div>
         )}
 

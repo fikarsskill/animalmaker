@@ -11,21 +11,34 @@ import {
   Minus,
   Paintbrush,
   Plus,
+  Save,
   Scissors,
   Sparkles,
+  Trash2,
   Wind,
 } from 'lucide-react';
+import type { SpecialOverrideEntry } from '../data/presetPersistence';
 import type { AnimalNode } from '../types/animal';
 
 interface TreePanelProps {
   root: AnimalNode;
   selectedId: string;
+  presetLabel: string;
+  customSpecials: SpecialOverrideEntry[];
+  activeSpecialId: string;
+  activeAutoSpecialIds: string[];
+  dirtyCount: number;
+  savingBase: boolean;
   onSelect: (id: string) => void;
   onToggleEnabled: (id: string) => void;
   onAddNode: (
     kind: 'merger' | 'cutter' | 'placerAccessory' | 'spot' | 'furTuft' | 'furCoat' | 'furStroke',
     targetParentId: string
   ) => void;
+  onSelectSpecial: (id: string) => void;
+  onDeleteSpecial: (id: string) => void;
+  onSaveBaseJson: () => void;
+  onOpenSpecialModal: () => void;
 }
 
 function getRoleIcon(node: AnimalNode) {
@@ -65,9 +78,19 @@ function getRoleLabel(node: AnimalNode): string {
 export const TreePanel: React.FC<TreePanelProps> = ({
   root,
   selectedId,
+  presetLabel,
+  customSpecials,
+  activeSpecialId,
+  activeAutoSpecialIds,
+  dirtyCount,
+  savingBase,
   onSelect,
   onToggleEnabled,
   onAddNode,
+  onSelectSpecial,
+  onDeleteSpecial,
+  onSaveBaseJson,
+  onOpenSpecialModal,
 }) => {
   const [collapsedIds, setCollapsedIds] = useState<Record<string, boolean>>({});
   const [addMenuOpen, setAddMenuOpen] = useState(false);
@@ -189,6 +212,83 @@ export const TreePanel: React.FC<TreePanelProps> = ({
 
       <div className="flex-1 overflow-y-auto studio-scroll p-2 space-y-0.5">
         {renderNode(root, 0)}
+      </div>
+
+      {/* Permanent JSON & Special Override Controls */}
+      <div className="px-3 py-2.5 border-t border-white/8 bg-[#16171B] space-y-2">
+        <div className="flex items-center justify-between gap-1.5">
+          <span className="text-[10px] font-medium text-neutral-400 truncate">
+            Special · {presetLabel}
+          </span>
+          {dirtyCount > 0 ? (
+            <span className="text-[10px] font-mono-tabular text-[#E58B49] shrink-0">
+              {dirtyCount} ubah
+            </span>
+          ) : (
+            <span className="text-[10px] text-neutral-500 shrink-0">Tersimpan</span>
+          )}
+        </div>
+
+        {(customSpecials.length > 0 || activeAutoSpecialIds.length > 0 || activeSpecialId) && (
+          <div className="flex items-center gap-1">
+            <select
+              aria-label="Pilih Special Tipe Sapi"
+              value={activeSpecialId}
+              onChange={(e) => onSelectSpecial(e.target.value)}
+              className="flex-1 min-w-0 bg-[#212328] text-[11px] font-medium text-[#ECEAE4] border border-white/10 rounded px-2 py-1 focus:outline-none focus:border-[#E58B49] cursor-pointer"
+            >
+              <option value="">
+                {activeAutoSpecialIds.length > 0
+                  ? 'Standar (+ Override Sub-Tipe Aktif)'
+                  : 'Standar (Tipe Sapi Dasar)'}
+              </option>
+              {customSpecials.map((sp) => (
+                <option key={sp.id} value={sp.id}>
+                  ★ {sp.name}
+                </option>
+              ))}
+            </select>
+            {(activeSpecialId || activeAutoSpecialIds.length > 0) && (
+              <button
+                type="button"
+                onClick={() =>
+                  onDeleteSpecial(activeSpecialId || activeAutoSpecialIds[activeAutoSpecialIds.length - 1])
+                }
+                className="p-1.5 rounded bg-white/5 hover:bg-rose-500/20 text-neutral-400 hover:text-rose-300 border border-white/8 transition-colors shrink-0"
+                title={
+                  activeSpecialId
+                    ? 'Hapus Special Custom aktif'
+                    : 'Reset Override Special pada Sub-Tipe aktif'
+                }
+                aria-label="Hapus Special Override"
+              >
+                <Trash2 className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            disabled={savingBase}
+            onClick={onSaveBaseJson}
+            className="py-1.5 px-2 rounded-md bg-white/8 hover:bg-white/14 border border-white/10 text-[11px] font-semibold text-neutral-100 flex items-center justify-center gap-1 transition-colors whitespace-nowrap disabled:opacity-50"
+            title={`Simpan permanen semua part Tree Panel ke file JSON ${presetLabel}`}
+          >
+            <Save className="w-3 h-3 text-[#E58B49]" />
+            <span>{savingBase ? 'Menyimpan...' : 'Update JSON'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenSpecialModal}
+            className="py-1.5 px-2 rounded-md bg-[#E58B49]/18 hover:bg-[#E58B49]/28 border border-[#E58B49]/50 text-[11px] font-semibold text-[#F6BE8F] flex items-center justify-center gap-1 transition-colors whitespace-nowrap"
+            title={`Simpan hanya part yang di-override untuk Special pada tipe sapi ${presetLabel}`}
+          >
+            <Sparkles className="w-3 h-3 text-[#E58B49]" />
+            <span>Update Special</span>
+          </button>
+        </div>
       </div>
 
       <div className="p-3 border-t border-white/8 relative">

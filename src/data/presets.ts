@@ -54,7 +54,7 @@ const rawJsonModules = import.meta.glob('./animals/**/*.json', {
 }) as Record<string, { default?: unknown } | unknown>;
 
 const loadedPresets: LoadedPresetEntry[] = Object.entries(rawJsonModules)
-  .map(([filePath, mod]) => {
+  .map(([filePath, mod]): LoadedPresetEntry | null => {
     const raw =
       typeof mod === 'object' && mod !== null && 'default' in mod
         ? (mod as { default: unknown }).default
@@ -71,6 +71,7 @@ const loadedPresets: LoadedPresetEntry[] = Object.entries(rawJsonModules)
     let label = toTitleCase(fileSlug);
     let subtitle = '';
     let defaultSelectedId = 'body';
+    let overrideTier1PartRules = false;
 
     if (isAnimalPresetFile(raw) && isAnimalNodeRoot(raw.tree)) {
       tree = raw.tree;
@@ -79,6 +80,7 @@ const loadedPresets: LoadedPresetEntry[] = Object.entries(rawJsonModules)
       label = raw.label || raw.tree.name || toTitleCase(fileSlug);
       subtitle = raw.subtitle || '';
       defaultSelectedId = raw.defaultSelectedId || 'body';
+      overrideTier1PartRules = Boolean(raw.overrideTier1PartRules);
     } else if (isAnimalNodeRoot(raw)) {
       tree = raw;
       label = raw.name || toTitleCase(fileSlug);
@@ -93,6 +95,7 @@ const loadedPresets: LoadedPresetEntry[] = Object.entries(rawJsonModules)
         label,
         subtitle,
         defaultSelectedId,
+        overrideTier1PartRules,
       },
       tree,
     };
@@ -133,6 +136,71 @@ export const PRESET_CATEGORIES: PresetCategoryGroup[] = (() => {
 export const DEFAULT_PRESET_ID: string =
   presetMap.get('sapi-coklat-holstein')?.meta.id ?? PRESET_LIST[0]?.id ?? '';
 
+let presetDataRevision = 1;
+const revisionListeners = new Set<() => void>();
+
+export function getPresetDataRevision(): number {
+  return presetDataRevision;
+}
+
+export function bumpPresetDataRevision(): void {
+  presetDataRevision += 1;
+  for (const listener of revisionListeners) {
+    listener();
+  }
+}
+
+export function subscribePresetData(listener: () => void): () => void {
+  revisionListeners.add(listener);
+  return () => {
+    revisionListeners.delete(listener);
+  };
+}
+
+export function updateBasePresetInStore(
+  presetId: string,
+  nextTree: AnimalNode,
+  overrideTier1PartRules?: boolean
+): boolean {
+  const existing = presetMap.get(presetId);
+  if (!existing) return false;
+  existing.tree = cloneNode(nextTree);
+  if (overrideTier1PartRules !== undefined) {
+    existing.meta = {
+      ...existing.meta,
+      overrideTier1PartRules,
+    };
+  }
+  bumpPresetDataRevision();
+  return true;
+}
+
+export function hydratePresetsFromSnapshot(
+  snapshotPresets: Record<string, unknown>
+): boolean {
+  let changed = false;
+  for (const [id, raw] of Object.entries(snapshotPresets)) {
+    const existing = presetMap.get(id);
+    if (!existing) continue;
+    if (isAnimalPresetFile(raw) && isAnimalNodeRoot(raw.tree)) {
+      existing.tree = cloneNode(raw.tree);
+      existing.meta = {
+        ...existing.meta,
+        label: raw.label || existing.meta.label,
+        subtitle: raw.subtitle ?? existing.meta.subtitle,
+        defaultSelectedId: raw.defaultSelectedId || existing.meta.defaultSelectedId,
+        overrideTier1PartRules: Boolean(raw.overrideTier1PartRules),
+      };
+      changed = true;
+    } else if (isAnimalNodeRoot(raw)) {
+      existing.tree = cloneNode(raw);
+      changed = true;
+    }
+  }
+  if (changed) bumpPresetDataRevision();
+  return changed;
+}
+
 export function createPresetTree(presetId: string): {
   meta: PresetMetadata;
   tree: AnimalNode;
@@ -142,7 +210,7 @@ export function createPresetTree(presetId: string): {
     throw new Error('Tidak ada file JSON preset hewan di src/data/animals/');
   }
   return {
-    meta: found.meta,
+    meta: { ...found.meta },
     tree: cloneNode(found.tree),
   };
 }

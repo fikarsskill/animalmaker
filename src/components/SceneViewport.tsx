@@ -10,9 +10,8 @@ import {
   RotateCcw,
   Video,
 } from 'lucide-react';
-import { applyAnimalHybrid } from '../data/hybrids';
-import { createPresetTree } from '../data/presets';
-import { applyAnimalVariant } from '../data/variants';
+import { buildResolvedAnimalTree } from '../data/presetPersistence';
+import { getPresetDataRevision, subscribePresetData } from '../data/presets';
 import {
   ANIMATION_CYCLE_SEC,
   evaluateAnimalAnimation,
@@ -802,6 +801,16 @@ export const SceneViewport: React.FC<SceneViewportProps> = ({
     };
   }, [cameraSnapshotRef]);
 
+  const [presetRevision, setPresetRevision] = useState<number>(() =>
+    getPresetDataRevision()
+  );
+
+  useEffect(() => {
+    return subscribePresetData(() => {
+      setPresetRevision(getPresetDataRevision());
+    });
+  }, []);
+
   // Compile & cache actor meshes only when geometry/breed/variant/resolution/retopo changes
   const actorBundles = useMemo(() => {
     const prevCache = meshCacheRef.current;
@@ -811,7 +820,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = ({
     for (const actor of actors) {
       const meshKey = actor.customTree
         ? `custom:${getTreeSignature(actor.customTree)}:${resolution}:${retopo}`
-        : `${actor.presetId}:${actor.hybridId}:${actor.variant}:${resolution}:${retopo}`;
+        : `${actor.presetId}:${actor.hybridId}:${actor.variant}:${actor.specialId ?? ''}:r${presetRevision}:${resolution}:${retopo}`;
 
       const cached = prevCache.get(actor.id);
       if (cached && cached.meshKey === meshKey) {
@@ -822,11 +831,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = ({
 
       const baseTree = actor.customTree
         ? (JSON.parse(JSON.stringify(actor.customTree)) as AnimalNode)
-        : applyAnimalVariant(
-            applyAnimalHybrid(createPresetTree(actor.presetId).tree, actor.hybridId, actor.presetId),
-            actor.variant,
-            actor.presetId
-          );
+        : buildResolvedAnimalTree({
+            presetId: actor.presetId,
+            hybridId: actor.hybridId,
+            variant: actor.variant,
+            specialId: actor.specialId,
+          });
 
       const compiled = compileAnimalScene(baseTree);
       const sdfMesh = extractSdfSurfaceMesh(compiled.sdfPrims, resolution, {
