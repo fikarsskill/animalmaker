@@ -529,11 +529,11 @@ static inline float hypot3f(float x, float y, float z) {
   return std::sqrt(x * x + y * y + z * z);
 }
 
-static float evalPrimitive(const GpuSdfPrim& p, float wx, float wy, float wz) {
+static float evalPrimitive(const GpuSdfPrim& p, float wpx, float wpy, float wpz) {
   const float* m = p.invMatrix;
-  float lx = m[0] * wx + m[4] * wy + m[8] * wz + m[12];
-  float ly = m[1] * wx + m[5] * wy + m[9] * wz + m[13];
-  float lz = m[2] * wx + m[6] * wy + m[10] * wz + m[14];
+  float lx = m[0] * wpx + m[4] * wpy + m[8] * wpz + m[12];
+  float ly = m[1] * wpx + m[5] * wpy + m[9] * wpz + m[13];
+  float lz = m[2] * wpx + m[6] * wpy + m[10] * wpz + m[14];
   float rx = p.scale[0], ry = p.scale[1], rz = p.scale[2];
 
   int shape = static_cast<int>(p.shape + 0.5f);
@@ -544,13 +544,13 @@ static float evalPrimitive(const GpuSdfPrim& p, float wx, float wy, float wz) {
     float tz = clampedZ / h;
     float baseWx = std::max(0.04f, rx * (1.0f - p.taper * 0.22f * tz));
     float baseWy = std::max(0.04f, ry * (1.0f - p.taper * 0.10f * tz));
-    float wz = std::max(0.04f, rCap * 0.72f);
+    float capWz = std::max(0.04f, rCap * 0.72f);
     float sliceWx, midY, halfY;
     applyBodyCurveToSlice(0.5f + 0.5f * tz, baseWx, baseWy, p, sliceWx, midY, halfY);
     float nx = lx / sliceWx;
     float ny = (ly - midY) / halfY;
-    float nz = (lz - clampedZ) / wz;
-    return (hypot3f(nx, ny, nz) - 1.0f) * std::min(sliceWx, std::min(halfY, wz));
+    float nz = (lz - clampedZ) / capWz;
+    return (hypot3f(nx, ny, nz) - 1.0f) * std::min(sliceWx, std::min(halfY, capWz));
   }
   if (shape == 2) {
     float bx = lx - p.bend * ly * ly * 0.45f;
@@ -560,20 +560,20 @@ static float evalPrimitive(const GpuSdfPrim& p, float wx, float wy, float wz) {
     float baseScale = std::max(0.15f, 1.0f - p.taper * 0.45f * ty);
     float baseRx = std::max(0.03f, rx * baseScale);
     float baseRz = std::max(0.03f, rz * baseScale);
-    float wx, midZ, halfZ;
-    applyBodyCurveToSlice(0.5f + 0.5f * ty, baseRx, baseRz, p, wx, midZ, halfZ);
-    float rEff = std::max(0.03f, (wx + halfZ) * 0.5f);
-    float nx = bx * (rEff / wx);
+    float sliceWx, midZ, halfZ;
+    applyBodyCurveToSlice(0.5f + 0.5f * ty, baseRx, baseRz, p, sliceWx, midZ, halfZ);
+    float rEff = std::max(0.03f, (sliceWx + halfZ) * 0.5f);
+    float nx = bx * (rEff / sliceWx);
     float nz = (lz - midZ) * (rEff / halfZ);
     float dy = ly - clampedY;
     return hypot3f(nx, dy, nz) - rEff;
   }
   if (shape == 3) {
     float u = clampf(0.5f + 0.5f * (lz / std::max(0.04f, rz)), 0.0f, 1.0f);
-    float wx, midY, halfY;
-    applyBodyCurveToSlice(u, rx, ry, p, wx, midY, halfY);
-    float rad = std::min(0.14f + p.taper * 0.1f, std::min(wx, std::min(halfY, rz)) * 0.65f);
-    float qx = std::fabs(lx) - std::max(0.01f, wx - rad);
+    float sliceWx, midY, halfY;
+    applyBodyCurveToSlice(u, rx, ry, p, sliceWx, midY, halfY);
+    float rad = std::min(0.14f + p.taper * 0.1f, std::min(sliceWx, std::min(halfY, rz)) * 0.65f);
+    float qx = std::fabs(lx) - std::max(0.01f, sliceWx - rad);
     float qy = std::fabs(ly - midY) - std::max(0.01f, halfY - rad);
     float qz = std::fabs(lz) - std::max(0.01f, rz - rad);
     return hypot3f(std::max(qx, 0.0f), std::max(qy, 0.0f), std::max(qz, 0.0f)) +
@@ -595,15 +595,15 @@ static float evalPrimitive(const GpuSdfPrim& p, float wx, float wy, float wz) {
     sz = std::max(0.02f, rz * (1.0f - p.taper * 0.10f * ty));
   }
   float u = clampf(0.5f + 0.5f * (lz / std::max(0.04f, sz)), 0.0f, 1.0f);
-  float wx, midY, halfY;
-  applyBodyCurveToSlice(u, sx, ry, p, wx, midY, halfY);
-  float irx = 1.0f / std::max(wx, 0.02f);
+  float sliceWx, midY, halfY;
+  applyBodyCurveToSlice(u, sx, ry, p, sliceWx, midY, halfY);
+  float irx = 1.0f / std::max(sliceWx, 0.02f);
   float iry = 1.0f / std::max(halfY, 0.02f);
   float irz = 1.0f / std::max(sz, 0.02f);
   float cy = ly - midY;
   float k0x = lx * irx, k0y = cy * iry, k0z = lz * irz;
   float k0 = hypot3f(k0x, k0y, k0z);
-  if (k0 < 1e-6f) return -std::min(wx, std::min(halfY, sz));
+  if (k0 < 1e-6f) return -std::min(sliceWx, std::min(halfY, sz));
   float k1 = hypot3f(k0x * irx, k0y * iry, k0z * irz);
   return (k0 * (k0 - 1.0f)) / k1;
 }
