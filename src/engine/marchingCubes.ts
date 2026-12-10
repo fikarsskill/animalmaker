@@ -3,6 +3,11 @@ import {
   extractAnimalRigFromPrims,
 } from './animation';
 import {
+  evalSdfGridNativeGl,
+  evalSdfSamplesNativeGl,
+  getNativeGlStatus,
+} from './nativeGlBridge';
+import {
   evaluateSdfDistance,
   evaluateSdfFull,
   evaluateSdfNormal,
@@ -809,61 +814,68 @@ function relaxQuadMeshInPlace(
   }
 }
 
-/**
- * Dual Surface Nets + Retopo Quad-Topology SDF Surface Extractor:
- * - Aligns grid around X=0 when symmetric so left/right edge loops match
- * - Collapses valence-3 diamond doublets for cleaner regular-valence edge flow
- * - Optional Polychord Quad-Strip Decimation reduces tris by ~45% while staying 100% quad
- * - Relaxes quad flow tangentially and Newton-snaps vertices to exact d = 0
- */
-export function extractSdfSurfaceMesh(
+interface PreparedQuadSurface {
+  curPos: Float32Array;
+  quads: number[];
+  numVerts: number;
+  voxelSize: number;
+  isXSymmetric: boolean;
+}
+
+function buildPreparedQuadSurface(
   prims: CompiledSdfPrim[],
-  resolution = 40,
-  options: SdfMeshOptions = {}
-): GeneratedMesh {
-  if (prims.length === 0) {
-    return {
-      positions: new Float32Array(0),
-      normals: new Float32Array(0),
-      colors: new Float32Array(0),
-      roughness: new Float32Array(0),
-      vertexCount: 0,
-      triangleCount: 0,
-      quadCount: 0,
-    };
+  resolution: number,
+  options: SdfMeshOptions,
+  gridParams?: {
+    voxelSize: number;
+    isXSymmetric: boolean;
+    nx: number;
+    ny: number;
+    nz: number;
+    originX: number;
+    originY: number;
+    originZ: number;
+    precomputedGrid: Float32Array;
   }
-
-  const { min, max } = computeBoundingBox(prims);
-  const spanX = Math.max(0.2, max[0] - min[0]);
-  const spanY = Math.max(0.2, max[1] - min[1]);
-  const spanZ = Math.max(0.2, max[2] - min[2]);
-
-  const voxelSize = Math.max(spanX, spanY, spanZ) / Math.max(16, resolution);
-  const isXSymmetric = detectXSymmetry(prims, min, max, voxelSize * 0.08);
-
+): PreparedQuadSurface | null {
+  let voxelSize: number;
+  let isXSymmetric: boolean;
   let nx: number;
+  let ny: number;
+  let nz: number;
   let originX: number;
-  if (isXSymmetric) {
-    // Odd nx with center voxel column straddling x = 0 produces an exact X=0 centerline edge loop
-    const halfAbsX = Math.max(Math.abs(min[0]), Math.abs(max[0]));
-    const halfNx = Math.max(4, Math.ceil(halfAbsX / voxelSize) + 1);
-    nx = halfNx * 2 + 1;
-    originX = -(halfNx + 0.5) * voxelSize;
+  let originY: number;
+  let originZ: number;
+
+  if (gridParams) {
+    voxelSize = gridParams.voxelSize;
+    isXSymmetric = gridParams.isXSymmetric;
+    nx = gridParams.nx;
+    ny = gridParams.ny;
+    nz = gridParams.nz;
+    originX = gridParams.originX;
+    originY = gridParams.originY;
+    originZ = gridParams.originZ;
   } else {
-    nx = Math.max(8, Math.ceil(spanX / voxelSize) + 2);
-    originX = min[0] - voxelSize;
+    const computed = computeGridSetup(prims, resolution);
+    voxelSize = computed.voxelSize;
+    isXSymmetric = computed.isXSymmetric;
+    nx = computed.nx;
+    ny = computed.ny;
+    nz = computed.nz;
+    originX = computed.originX;
+    originY = computed.originY;
+    originZ = computed.originZ;
   }
 
-  const ny = Math.max(8, Math.ceil(spanY / voxelSize) + 2);
-  const nz = Math.max(8, Math.ceil(spanZ / voxelSize) + 2);
-  const originY = min[1] - voxelSize;
-  const originZ = min[2] - voxelSize;
   const voxelDiag = voxelSize * Math.sqrt(3);
-
   const sx = nx + 1;
   const sy = ny + 1;
-  const grid = new Float32Array(sx * sy * (nz + 1));
+  const grid = gridParams?.precomputedGrid ?? new Float32Array(sx * sy * (nz + 1));
   const visited = new Uint8Array(sx * sy * (nz + 1));
+  if (gridParams?.precomputedGrid) {
+    visited.fill(1);
+  }
 
   const gridIdx = (ix: number, iy: number, iz: number) => ix + sx * (iy + sy * iz);
 
@@ -888,66 +900,117 @@ export function extractSdfSurfaceMesh(
   const vertPos: number[] = [];
   const cVal = new Float32Array(8);
 
-  for (let bz = 0; bz < nz; bz += blockSize) {
-    for (let by = 0; by < ny; by += blockSize) {
-      for (let bx = 0; bx < nx; bx += blockSize) {
-        const cx = originX + (bx + blockSize * 0.5) * voxelSize;
-        const cy = originY + (by + blockSize * 0.5) * voxelSize;
-        const cz = originZ + (bz + blockSize * 0.5) * voxelSize;
-        const centerDist = evaluateSdfDistance(prims, cx, cy, cz);
-        if (Math.abs(centerDist) > blockRadius + voxelDiag * 1.4) {
-          continue;
+  if (gridParams?.precomputedGrid) {
+    for (let z = 0; z < nz; z++) {
+      for (let y = 0; y < ny; y++) {
+        for (let x = 0; x < nx; x++) {
+          let mask = 0;
+          for (let c = 0; c < 8; c++) {
+            const off = CORNER_OFFSETS[c];
+            const v = grid[gridIdx(x + off[0], y + off[1], z + off[2])];
+            cVal[c] = v;
+            if (v < 0) mask |= 1 << c;
+          }
+          if (mask === 0 || mask === 255) continue;
+
+          let sumX = 0;
+          let sumY = 0;
+          let sumZ = 0;
+          let count = 0;
+          for (let e = 0; e < 12; e++) {
+            const [e0, e1] = CUBE_EDGES[e];
+            if (((mask >> e0) & 1) === ((mask >> e1) & 1)) continue;
+            const v0 = cVal[e0];
+            const v1 = cVal[e1];
+            const denom = v1 - v0;
+            const t =
+              Math.abs(denom) < 1e-6
+                ? 0.5
+                : Math.max(0, Math.min(1, -v0 / denom));
+            const o0 = CORNER_OFFSETS[e0];
+            const o1 = CORNER_OFFSETS[e1];
+            sumX += x + o0[0] + t * (o1[0] - o0[0]);
+            sumY += y + o0[1] + t * (o1[1] - o0[1]);
+            sumZ += z + o0[2] + t * (o1[2] - o0[2]);
+            count++;
+          }
+
+          const vi = vertPos.length / 3;
+          cellVert[cellIdx(x, y, z)] = vi;
+          let vx = originX + (sumX / count) * voxelSize;
+          if (isXSymmetric && x === (nx - 1) >> 1) {
+            vx = 0;
+          }
+          vertPos.push(
+            vx,
+            originY + (sumY / count) * voxelSize,
+            originZ + (sumZ / count) * voxelSize
+          );
         }
+      }
+    }
+  } else {
+    for (let bz = 0; bz < nz; bz += blockSize) {
+      for (let by = 0; by < ny; by += blockSize) {
+        for (let bx = 0; bx < nx; bx += blockSize) {
+          const cx = originX + (bx + blockSize * 0.5) * voxelSize;
+          const cy = originY + (by + blockSize * 0.5) * voxelSize;
+          const cz = originZ + (bz + blockSize * 0.5) * voxelSize;
+          const centerDist = evaluateSdfDistance(prims, cx, cy, cz);
+          if (Math.abs(centerDist) > blockRadius + voxelDiag * 1.4) {
+            continue;
+          }
 
-        const endX = Math.min(nx, bx + blockSize);
-        const endY = Math.min(ny, by + blockSize);
-        const endZ = Math.min(nz, bz + blockSize);
+          const endX = Math.min(nx, bx + blockSize);
+          const endY = Math.min(ny, by + blockSize);
+          const endZ = Math.min(nz, bz + blockSize);
 
-        for (let z = bz; z < endZ; z++) {
-          for (let y = by; y < endY; y++) {
-            for (let x = bx; x < endX; x++) {
-              let mask = 0;
-              for (let c = 0; c < 8; c++) {
-                const off = CORNER_OFFSETS[c];
-                const v = sampleCorner(x + off[0], y + off[1], z + off[2]);
-                cVal[c] = v;
-                if (v < 0) mask |= 1 << c;
+          for (let z = bz; z < endZ; z++) {
+            for (let y = by; y < endY; y++) {
+              for (let x = bx; x < endX; x++) {
+                let mask = 0;
+                for (let c = 0; c < 8; c++) {
+                  const off = CORNER_OFFSETS[c];
+                  const v = sampleCorner(x + off[0], y + off[1], z + off[2]);
+                  cVal[c] = v;
+                  if (v < 0) mask |= 1 << c;
+                }
+                if (mask === 0 || mask === 255) continue;
+
+                let sumX = 0;
+                let sumY = 0;
+                let sumZ = 0;
+                let count = 0;
+                for (let e = 0; e < 12; e++) {
+                  const [e0, e1] = CUBE_EDGES[e];
+                  if (((mask >> e0) & 1) === ((mask >> e1) & 1)) continue;
+                  const v0 = cVal[e0];
+                  const v1 = cVal[e1];
+                  const denom = v1 - v0;
+                  const t =
+                    Math.abs(denom) < 1e-6
+                      ? 0.5
+                      : Math.max(0, Math.min(1, -v0 / denom));
+                  const o0 = CORNER_OFFSETS[e0];
+                  const o1 = CORNER_OFFSETS[e1];
+                  sumX += x + o0[0] + t * (o1[0] - o0[0]);
+                  sumY += y + o0[1] + t * (o1[1] - o0[1]);
+                  sumZ += z + o0[2] + t * (o1[2] - o0[2]);
+                  count++;
+                }
+
+                const vi = vertPos.length / 3;
+                cellVert[cellIdx(x, y, z)] = vi;
+                let vx = originX + (sumX / count) * voxelSize;
+                if (isXSymmetric && x === (nx - 1) >> 1) {
+                  vx = 0;
+                }
+                vertPos.push(
+                  vx,
+                  originY + (sumY / count) * voxelSize,
+                  originZ + (sumZ / count) * voxelSize
+                );
               }
-              if (mask === 0 || mask === 255) continue;
-
-              let sumX = 0;
-              let sumY = 0;
-              let sumZ = 0;
-              let count = 0;
-              for (let e = 0; e < 12; e++) {
-                const [e0, e1] = CUBE_EDGES[e];
-                if (((mask >> e0) & 1) === ((mask >> e1) & 1)) continue;
-                const v0 = cVal[e0];
-                const v1 = cVal[e1];
-                const denom = v1 - v0;
-                const t =
-                  Math.abs(denom) < 1e-6
-                    ? 0.5
-                    : Math.max(0, Math.min(1, -v0 / denom));
-                const o0 = CORNER_OFFSETS[e0];
-                const o1 = CORNER_OFFSETS[e1];
-                sumX += x + o0[0] + t * (o1[0] - o0[0]);
-                sumY += y + o0[1] + t * (o1[1] - o0[1]);
-                sumZ += z + o0[2] + t * (o1[2] - o0[2]);
-                count++;
-              }
-
-              const vi = vertPos.length / 3;
-              cellVert[cellIdx(x, y, z)] = vi;
-              let vx = originX + (sumX / count) * voxelSize;
-              if (isXSymmetric && x === (nx - 1) >> 1) {
-                vx = 0;
-              }
-              vertPos.push(
-                vx,
-                originY + (sumY / count) * voxelSize,
-                originZ + (sumZ / count) * voxelSize
-              );
             }
           }
         }
@@ -956,15 +1019,7 @@ export function extractSdfSurfaceMesh(
   }
 
   if (vertPos.length === 0) {
-    return {
-      positions: new Float32Array(0),
-      normals: new Float32Array(0),
-      colors: new Float32Array(0),
-      roughness: new Float32Array(0),
-      vertexCount: 0,
-      triangleCount: 0,
-      quadCount: 0,
-    };
+    return null;
   }
 
   // Step 2: Emit dual quads for every sign-changing interior grid edge
@@ -1073,9 +1128,64 @@ export function extractSdfSurfaceMesh(
   }
 
   const numVerts = compactPosList.length / 3;
-  const curPos = new Float32Array(compactPosList);
+  if (numVerts === 0 || quads.length === 0) return null;
 
-  // Step 4: Newton-project relaxed quad vertices onto exact d = 0 SDF skin & sample shading + skin weights
+  return {
+    curPos: new Float32Array(compactPosList),
+    quads,
+    numVerts,
+    voxelSize,
+    isXSymmetric,
+  };
+}
+
+function computeGridSetup(prims: CompiledSdfPrim[], resolution: number) {
+  const { min, max } = computeBoundingBox(prims);
+  const spanX = Math.max(0.2, max[0] - min[0]);
+  const spanY = Math.max(0.2, max[1] - min[1]);
+  const spanZ = Math.max(0.2, max[2] - min[2]);
+
+  const voxelSize = Math.max(spanX, spanY, spanZ) / Math.max(16, resolution);
+  const isXSymmetric = detectXSymmetry(prims, min, max, voxelSize * 0.08);
+
+  let nx: number;
+  let originX: number;
+  if (isXSymmetric) {
+    const halfAbsX = Math.max(Math.abs(min[0]), Math.abs(max[0]));
+    const halfNx = Math.max(4, Math.ceil(halfAbsX / voxelSize) + 1);
+    nx = halfNx * 2 + 1;
+    originX = -(halfNx + 0.5) * voxelSize;
+  } else {
+    nx = Math.max(8, Math.ceil(spanX / voxelSize) + 2);
+    originX = min[0] - voxelSize;
+  }
+
+  const ny = Math.max(8, Math.ceil(spanY / voxelSize) + 2);
+  const nz = Math.max(8, Math.ceil(spanZ / voxelSize) + 2);
+  const originY = min[1] - voxelSize;
+  const originZ = min[2] - voxelSize;
+
+  return { voxelSize, isXSymmetric, nx, ny, nz, originX, originY, originZ };
+}
+
+function emptyGeneratedMesh(): GeneratedMesh {
+  return {
+    positions: new Float32Array(0),
+    normals: new Float32Array(0),
+    colors: new Float32Array(0),
+    roughness: new Float32Array(0),
+    vertexCount: 0,
+    triangleCount: 0,
+    quadCount: 0,
+  };
+}
+
+function finalizeQuadSurface(
+  prims: CompiledSdfPrim[],
+  surf: PreparedQuadSurface,
+  nativeSamples?: Float32Array | null
+): GeneratedMesh {
+  const { curPos, quads, numVerts, voxelSize, isXSymmetric } = surf;
   const rig = extractAnimalRigFromPrims(prims);
   const vNorms = new Float32Array(numVerts * 3);
   const vCols = new Float32Array(numVerts * 3);
@@ -1085,47 +1195,77 @@ export function extractSdfSurfaceMesh(
   const gradEps = voxelSize * 0.35;
   const centerTol = voxelSize * 0.08;
 
-  for (let v = 0; v < numVerts; v++) {
-    let px = curPos[v * 3];
-    let py = curPos[v * 3 + 1];
-    let pz = curPos[v * 3 + 2];
-    const wasCenter = isXSymmetric && Math.abs(px) < centerTol;
+  if (nativeSamples && nativeSamples.length === numVerts * 10) {
+    for (let v = 0; v < numVerts; v++) {
+      const s = v * 10;
+      const px = nativeSamples[s];
+      const py = nativeSamples[s + 1];
+      const pz = nativeSamples[s + 2];
+      curPos[v * 3] = px;
+      curPos[v * 3 + 1] = py;
+      curPos[v * 3 + 2] = pz;
+      vNorms[v * 3] = nativeSamples[s + 3];
+      vNorms[v * 3 + 1] = nativeSamples[s + 4];
+      vNorms[v * 3 + 2] = nativeSamples[s + 5];
+      vCols[v * 3] = nativeSamples[s + 6];
+      vCols[v * 3 + 1] = nativeSamples[s + 7];
+      vCols[v * 3 + 2] = nativeSamples[s + 8];
+      vRough[v] = nativeSamples[s + 9];
 
-    for (let iter = 0; iter < 3; iter++) {
-      const dist = evaluateSdfDistance(prims, px, py, pz);
-      if (Math.abs(dist) < 1e-4) break;
-      const [gx, gy, gz] = evaluateSdfNormal(prims, px, py, pz, gradEps);
-      const step = Math.max(-voxelSize * 0.75, Math.min(voxelSize * 0.75, dist));
-      px -= gx * step;
-      py -= gy * step;
-      pz -= gz * step;
-      if (wasCenter) px = 0;
+      const skin = computePointSkinWeights(px, py, pz, prims, rig);
+      const bOff = v * 4;
+      vBoneIdx[bOff] = skin.idx[0];
+      vBoneIdx[bOff + 1] = skin.idx[1];
+      vBoneIdx[bOff + 2] = skin.idx[2];
+      vBoneIdx[bOff + 3] = skin.idx[3];
+      vBoneWgt[bOff] = skin.wgt[0];
+      vBoneWgt[bOff + 1] = skin.wgt[1];
+      vBoneWgt[bOff + 2] = skin.wgt[2];
+      vBoneWgt[bOff + 3] = skin.wgt[3];
     }
+  } else {
+    for (let v = 0; v < numVerts; v++) {
+      let px = curPos[v * 3];
+      let py = curPos[v * 3 + 1];
+      let pz = curPos[v * 3 + 2];
+      const wasCenter = isXSymmetric && Math.abs(px) < centerTol;
 
-    curPos[v * 3] = wasCenter ? 0 : px;
-    curPos[v * 3 + 1] = py;
-    curPos[v * 3 + 2] = pz;
+      for (let iter = 0; iter < 3; iter++) {
+        const dist = evaluateSdfDistance(prims, px, py, pz);
+        if (Math.abs(dist) < 1e-4) break;
+        const [gx, gy, gz] = evaluateSdfNormal(prims, px, py, pz, gradEps);
+        const step = Math.max(-voxelSize * 0.75, Math.min(voxelSize * 0.75, dist));
+        px -= gx * step;
+        py -= gy * step;
+        pz -= gz * step;
+        if (wasCenter) px = 0;
+      }
 
-    const [nxS, nyS, nzS] = evaluateSdfNormal(prims, curPos[v * 3], py, pz, gradEps);
-    const sample = evaluateSdfFull(prims, curPos[v * 3], py, pz);
-    vNorms[v * 3] = wasCenter ? 0 : nxS;
-    vNorms[v * 3 + 1] = nyS;
-    vNorms[v * 3 + 2] = nzS;
-    vCols[v * 3] = sample.r;
-    vCols[v * 3 + 1] = sample.g;
-    vCols[v * 3 + 2] = sample.b;
-    vRough[v] = sample.roughness;
+      curPos[v * 3] = wasCenter ? 0 : px;
+      curPos[v * 3 + 1] = py;
+      curPos[v * 3 + 2] = pz;
 
-    const skin = computePointSkinWeights(curPos[v * 3], py, pz, prims, rig);
-    const bOff = v * 4;
-    vBoneIdx[bOff] = skin.idx[0];
-    vBoneIdx[bOff + 1] = skin.idx[1];
-    vBoneIdx[bOff + 2] = skin.idx[2];
-    vBoneIdx[bOff + 3] = skin.idx[3];
-    vBoneWgt[bOff] = skin.wgt[0];
-    vBoneWgt[bOff + 1] = skin.wgt[1];
-    vBoneWgt[bOff + 2] = skin.wgt[2];
-    vBoneWgt[bOff + 3] = skin.wgt[3];
+      const [nxS, nyS, nzS] = evaluateSdfNormal(prims, curPos[v * 3], py, pz, gradEps);
+      const sample = evaluateSdfFull(prims, curPos[v * 3], py, pz);
+      vNorms[v * 3] = wasCenter ? 0 : nxS;
+      vNorms[v * 3 + 1] = nyS;
+      vNorms[v * 3 + 2] = nzS;
+      vCols[v * 3] = sample.r;
+      vCols[v * 3 + 1] = sample.g;
+      vCols[v * 3 + 2] = sample.b;
+      vRough[v] = sample.roughness;
+
+      const skin = computePointSkinWeights(curPos[v * 3], py, pz, prims, rig);
+      const bOff = v * 4;
+      vBoneIdx[bOff] = skin.idx[0];
+      vBoneIdx[bOff + 1] = skin.idx[1];
+      vBoneIdx[bOff + 2] = skin.idx[2];
+      vBoneIdx[bOff + 3] = skin.idx[3];
+      vBoneWgt[bOff] = skin.wgt[0];
+      vBoneWgt[bOff + 1] = skin.wgt[1];
+      vBoneWgt[bOff + 2] = skin.wgt[2];
+      vBoneWgt[bOff + 3] = skin.wgt[3];
+    }
   }
 
   // Step 5: Emit GPU triangles (short-diagonal quad split) + quad-only wireframe lines
@@ -1241,4 +1381,83 @@ export function extractSdfSurfaceMesh(
       faces: new Uint32Array(quads),
     },
   };
+}
+
+/**
+ * Dual Surface Nets + Retopo Quad-Topology SDF Surface Extractor:
+ * - Aligns grid around X=0 when symmetric so left/right edge loops match
+ * - Collapses valence-3 diamond doublets for cleaner regular-valence edge flow
+ * - Optional Polychord Quad-Strip Decimation reduces tris by ~45% while staying 100% quad
+ * - Relaxes quad flow tangentially and Newton-snaps vertices to exact d = 0
+ */
+export function extractSdfSurfaceMesh(
+  prims: CompiledSdfPrim[],
+  resolution = 40,
+  options: SdfMeshOptions = {}
+): GeneratedMesh {
+  if (prims.length === 0) return emptyGeneratedMesh();
+  const surf = buildPreparedQuadSurface(prims, resolution, options);
+  if (!surf) return emptyGeneratedMesh();
+  return finalizeQuadSurface(prims, surf, null);
+}
+
+/**
+ * GPU-accelerated SDF surface extraction via native C++ OpenGL 4.3 Compute Engine
+ * (falls back automatically to baseline JS when running standalone in browser).
+ */
+export async function extractSdfSurfaceMeshAsync(
+  prims: CompiledSdfPrim[],
+  resolution = 40,
+  options: SdfMeshOptions = {},
+  signal?: AbortSignal
+): Promise<GeneratedMesh | null> {
+  if (prims.length === 0) return emptyGeneratedMesh();
+  if (!getNativeGlStatus().available) {
+    return extractSdfSurfaceMesh(prims, resolution, options);
+  }
+
+  const setup = computeGridSetup(prims, resolution);
+  const gpuGrid = await evalSdfGridNativeGl(
+    prims,
+    setup.originX,
+    setup.originY,
+    setup.originZ,
+    setup.voxelSize,
+    setup.nx + 1,
+    setup.ny + 1,
+    setup.nz + 1,
+    signal
+  );
+  if (signal?.aborted) return null;
+
+  const surf = buildPreparedQuadSurface(
+    prims,
+    resolution,
+    options,
+    gpuGrid
+      ? {
+          ...setup,
+          precomputedGrid: gpuGrid,
+        }
+      : undefined
+  );
+  if (!surf) return emptyGeneratedMesh();
+  if (signal?.aborted) return null;
+
+  const gradEps = surf.voxelSize * 0.35;
+  const centerTol = surf.voxelSize * 0.08;
+  const gpuSamples = await evalSdfSamplesNativeGl(
+    prims,
+    surf.curPos,
+    surf.numVerts,
+    gradEps,
+    surf.voxelSize * 0.75,
+    true,
+    surf.isXSymmetric,
+    centerTol,
+    signal
+  );
+  if (signal?.aborted) return null;
+
+  return finalizeQuadSurface(prims, surf, gpuSamples);
 }

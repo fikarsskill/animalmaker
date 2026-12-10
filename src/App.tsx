@@ -49,11 +49,25 @@ import {
   SCENE_TEMPLATES,
 } from './data/scenePresets';
 import { updateNodeWithAdaptiveChildren } from './engine/adaptive';
-import { generateFurInstances } from './engine/furBuilder';
+import { generateFurInstances, type FurInstanceBuffers } from './engine/furBuilder';
 import { exportAnimalToGlb } from './engine/glbExporter';
-import { extractSdfSurfaceMesh } from './engine/marchingCubes';
+import {
+  extractSdfSurfaceMesh,
+  extractSdfSurfaceMeshAsync,
+  type GeneratedMesh,
+} from './engine/marchingCubes';
 import { normalize3, transformPoint } from './engine/math';
 import { buildAccessoriesMesh, exportMeshesToObj } from './engine/meshBuilder';
+import {
+  getNativeGlStatus,
+  startNativeGlDiscovery,
+  subscribeNativeGlStatus,
+} from './engine/nativeGlBridge';
+import {
+  getAccessoriesSignature,
+  getFurSignature,
+  getSdfPrimsSignature,
+} from './engine/sceneKeys';
 import {
   compileAnimalScene,
   getTargetSdfPrimsForNode,
@@ -211,22 +225,103 @@ export default function App() {
   const [adaptiveChildren, setAdaptiveChildren] = useState<boolean>(true);
   const [familyExportOpen, setFamilyExportOpen] = useState<boolean>(false);
 
+  const [nativeGlAvailable, setNativeGlAvailable] = useState<boolean>(
+    () => getNativeGlStatus().available
+  );
+
+  useEffect(() => {
+    startNativeGlDiscovery();
+    return subscribeNativeGlStatus(() => {
+      setNativeGlAvailable(getNativeGlStatus().available);
+    });
+  }, []);
+
   const compiled = useMemo(() => compileAnimalScene(root), [root]);
 
-  const sdfMesh = useMemo(
-    () => extractSdfSurfaceMesh(compiled.sdfPrims, resolution, { retopo, retopoRatio: 0.45 }),
-    [compiled.sdfPrims, resolution, retopo]
-  );
-
-  const accMesh = useMemo(
-    () => buildAccessoriesMesh(compiled.accessories, compiled),
+  const sdfPrimsKey = useMemo(
+    () => getSdfPrimsSignature(compiled.sdfPrims),
     [compiled]
   );
+  const sdfBuildKey = `${sdfPrimsKey}|${resolution}|${retopo ? 1 : 0}`;
 
-  const furInstances = useMemo(
-    () => generateFurInstances(sdfMesh, compiled),
-    [sdfMesh, compiled]
+  const sdfCacheRef = useRef<{ key: string; mesh: GeneratedMesh } | null>(null);
+  const [asyncSdfEntry, setAsyncSdfEntry] = useState<{
+    key: string;
+    mesh: GeneratedMesh;
+  } | null>(null);
+
+  const syncSdfMesh = useMemo(() => {
+    if (sdfCacheRef.current?.key === sdfBuildKey) {
+      return sdfCacheRef.current.mesh;
+    }
+    if (nativeGlAvailable && sdfCacheRef.current) {
+      return sdfCacheRef.current.mesh;
+    }
+    const mesh = extractSdfSurfaceMesh(compiled.sdfPrims, resolution, {
+      retopo,
+      retopoRatio: 0.45,
+    });
+    sdfCacheRef.current = { key: sdfBuildKey, mesh };
+    return mesh;
+    // Keyed structurally by sdfBuildKey so non-SDF edits never re-run SDF extraction
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sdfBuildKey, nativeGlAvailable]);
+
+  useEffect(() => {
+    if (!nativeGlAvailable) return;
+    if (
+      asyncSdfEntry?.key === sdfBuildKey ||
+      sdfCacheRef.current?.key === sdfBuildKey
+    ) {
+      return;
+    }
+    const ctrl = new AbortController();
+    void extractSdfSurfaceMeshAsync(
+      compiled.sdfPrims,
+      resolution,
+      { retopo, retopoRatio: 0.45 },
+      ctrl.signal
+    ).then((mesh) => {
+      if (!mesh || ctrl.signal.aborted) return;
+      sdfCacheRef.current = { key: sdfBuildKey, mesh };
+      setAsyncSdfEntry({ key: sdfBuildKey, mesh });
+    });
+    return () => ctrl.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sdfBuildKey, nativeGlAvailable]);
+
+  const sdfMesh =
+    asyncSdfEntry?.key === sdfBuildKey ? asyncSdfEntry.mesh : syncSdfMesh;
+
+  const accBuildKey = useMemo(
+    () => getAccessoriesSignature(compiled, sdfPrimsKey),
+    [compiled, sdfPrimsKey]
   );
+  const accCacheRef = useRef<{ key: string; mesh: GeneratedMesh } | null>(null);
+  const accMesh = useMemo(() => {
+    if (accCacheRef.current?.key === accBuildKey) {
+      return accCacheRef.current.mesh;
+    }
+    const mesh = buildAccessoriesMesh(compiled.accessories, compiled);
+    accCacheRef.current = { key: accBuildKey, mesh };
+    return mesh;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accBuildKey]);
+
+  const furBuildKey = useMemo(
+    () => getFurSignature(compiled, sdfMesh, sdfPrimsKey),
+    [compiled, sdfMesh, sdfPrimsKey]
+  );
+  const furCacheRef = useRef<{ key: string; fur: FurInstanceBuffers } | null>(null);
+  const furInstances = useMemo(() => {
+    if (furCacheRef.current?.key === furBuildKey) {
+      return furCacheRef.current.fur;
+    }
+    const fur = generateFurInstances(sdfMesh, compiled);
+    furCacheRef.current = { key: furBuildKey, fur };
+    return fur;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [furBuildKey]);
 
   const selectedNode = useMemo(
     () => findNodeById(root, selectedId),
