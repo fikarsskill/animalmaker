@@ -4,7 +4,7 @@ setlocal EnableExtensions
 echo ==========================================
 echo   WhimsySculpt - Build .EXE (Tauri + C++ OpenGL)
 echo ==========================================
-echo [CATATAN] Pastikan install dependencies dan selaraskan esbuild@^^0.28.0
+echo [CATATAN] Pastikan install dependencies dan selaraskan esbuild 0.28
 echo           lebih dulu sebelum compile agar tidak terjadi error beda versi.
 echo           C++ OpenGL Engine dikompilasi tanpa SSE4.2/AVX agar aman di VPS lama.
 echo.
@@ -26,13 +26,13 @@ where cargo >nul 2>nul
 if errorlevel 1 goto :restart_cmd
 
 :has_rust
-REM Catatan: Jalankan npm install --legacy-peer-deps lalu selaraskan esbuild@^0.28.0 sebelum compile
+REM Catatan: Jalankan npm install --legacy-peer-deps lalu selaraskan esbuild 0.28 sebelum compile
 REM agar versi biner/JS esbuild cocok dan tidak error saat vite/tauri build.
 echo [1/5] Menginstall dependencies Node.js dan menyelaraskan esbuild...
 call npm install --legacy-peer-deps
 if errorlevel 1 goto :fail
 
-call npm install "esbuild@^0.28.0" --save-dev
+call npm install esbuild@0.28 --save-dev --legacy-peer-deps
 if errorlevel 1 goto :fail
 
 echo [2/5] Menginstall Tauri CLI...
@@ -133,6 +133,6 @@ exit /b 1
 echo.
 echo [GAGAL] Terjadi error saat proses build.
 echo Catatan: Pastikan Visual Studio Build Tools (C++ Desktop Development) terpasang,
-echo dan esbuild@^^0.28.0 sudah selaras (npm install --legacy-peer-deps ^&^& npm install "esbuild@^^0.28.0" --save-dev).
+echo dan esbuild 0.28 sudah selaras (npm install --legacy-peer-deps ^&^& npm install esbuild@0.28 --save-dev).
 pause
 exit /b 1
