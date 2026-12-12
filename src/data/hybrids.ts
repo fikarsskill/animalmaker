@@ -3919,6 +3919,8 @@ function applyHighlandHybrid(baseTree: AnimalNode, hybridId: string): AnimalNode
         next.color = spec.bangsColor;
       } else if (zone === 'head') {
         next.color = spec.headFurColor ?? spec.coatColor;
+      } else if (zone === 'dewlap') {
+        next.color = spec.bibColor ?? spec.coatColor;
       } else if (zone === 'skirt') {
         next.color = spec.skirtColor ?? spec.coatColor;
       } else if (zone === 'legFront' || zone === 'legBack') {

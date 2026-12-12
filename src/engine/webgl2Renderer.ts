@@ -1098,6 +1098,55 @@ export class WebGL2AnimalRenderer {
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, fur.wireIndices, gl.DYNAMIC_DRAW);
   }
 
+  public updateFurHighlights(fur: FurMeshBuffers, highlightedIds: Set<string>) {
+    if (fur.vertexCount === 0 || fur.indices.length === 0) return;
+    const gl = this.gl;
+    const ranges = fur.strokeVertexRanges;
+    if (!ranges || ranges.length === 0 || highlightedIds.size === 0) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.furBuf.colVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, fur.colors, gl.DYNAMIC_DRAW);
+      return;
+    }
+
+    let matched = false;
+    for (let i = 0; i < ranges.length; i++) {
+      if (highlightedIds.has(ranges[i].id)) {
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.furBuf.colVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, fur.colors, gl.DYNAMIC_DRAW);
+      return;
+    }
+
+    const buf = new Float32Array(fur.colors);
+    for (let rIdx = 0; rIdx < ranges.length; rIdx++) {
+      const { id, start, count } = ranges[rIdx];
+      if (!highlightedIds.has(id)) continue;
+      const end = Math.min(fur.vertexCount, start + count);
+      for (let v = start; v < end; v++) {
+        const off = v * 3;
+        const r = buf[off];
+        const g = buf[off + 1];
+        const b = buf[off + 2];
+        const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        // Emas terang untuk bulu gelap/cokelat, sian cerah untuk bulu putih/krem
+        const tr = luma > 0.72 ? 0.20 : 1.0;
+        const tg = luma > 0.72 ? 0.88 : 0.94;
+        const tb = luma > 0.72 ? 1.0 : 0.34;
+        const blend = 0.74;
+        buf[off] = r + (tr - r) * blend;
+        buf[off + 1] = g + (tg - g) * blend;
+        buf[off + 2] = b + (tb - b) * blend;
+      }
+    }
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.furBuf.colVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, buf, gl.DYNAMIC_DRAW);
+  }
+
   public render(params: {
     width: number;
     height: number;

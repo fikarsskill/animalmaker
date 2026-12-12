@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ANIMALS_DIR = path.resolve(__dirname, 'src/data/animals');
+const BRUSH_PRESETS_DIR = path.resolve(__dirname, 'src/data/brushPresets');
 const SPECIALS_FILE = path.resolve(__dirname, 'src/data/specialOverrides.json');
 const DIST_DIR = path.resolve(__dirname, 'dist');
 
@@ -13,6 +14,70 @@ interface PresetFileDiskEntry {
   filePath: string;
   id: string;
   data: Record<string, unknown>;
+}
+
+function buildBrushPresetIdentity(rawName: string): {
+  cleanName: string;
+  slug: string;
+  fileName: string;
+} {
+  const cleanName = rawName.trim();
+  const stripped = cleanName
+    .replace(/\.json$/i, '')
+    .replace(/^modekuas_/i, '')
+    .trim();
+  const slug = stripped
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 64);
+  return {
+    cleanName: cleanName || slug,
+    slug,
+    fileName: slug ? `modekuas_${slug}.json` : '',
+  };
+}
+
+async function listBrushPresetsFromDisk(): Promise<Array<Record<string, unknown>>> {
+  let entries;
+  try {
+    entries = await fs.readdir(BRUSH_PRESETS_DIR, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const presets: Array<Record<string, unknown>> = [];
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
+    if (!entry.name.startsWith('modekuas_')) continue;
+    const fullPath = path.join(BRUSH_PRESETS_DIR, entry.name);
+    try {
+      const rawText = await fs.readFile(fullPath, 'utf-8');
+      const parsed = JSON.parse(rawText) as Record<string, unknown>;
+      if (typeof parsed.settings !== 'object' || parsed.settings === null) continue;
+      const slug = entry.name.replace(/^modekuas_/, '').replace(/\.json$/i, '');
+      const name =
+        typeof parsed.name === 'string' && parsed.name.trim()
+          ? parsed.name.trim()
+          : slug.replace(/[_-]+/g, ' ');
+      presets.push({
+        version: typeof parsed.version === 'number' ? parsed.version : 1,
+        name,
+        slug,
+        fileName: entry.name,
+        updatedAt:
+          typeof parsed.updatedAt === 'string'
+            ? parsed.updatedAt
+            : new Date().toISOString(),
+        settings: parsed.settings,
+      });
+    } catch (err) {
+      console.warn(`[WhimsySculpt] Failed to read brush preset ${fullPath}:`, err);
+    }
+  }
+  presets.sort((a, b) =>
+    String(a.name ?? '').localeCompare(String(b.name ?? ''), 'id')
+  );
+  return presets;
 }
 
 async function listJsonFilesRecursive(dir: string): Promise<string[]> {
@@ -201,6 +266,119 @@ async function createServer() {
     } catch (err) {
       res.status(500).json({
         error: err instanceof Error ? err.message : 'Gagal menghapus Special Override.',
+      });
+    }
+  });
+
+  app.get('/api/brush-presets', async (_req: Request, res: Response) => {
+    try {
+      const presets = await listBrushPresetsFromDisk();
+      res.json({ presets });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Gagal memuat preset kuas.',
+      });
+    }
+  });
+
+  app.post('/api/brush-presets/save', async (req: Request, res: Response) => {
+    try {
+      const rawName = typeof req.body?.name === 'string' ? req.body.name : '';
+      const rawSettings = req.body?.settings as Record<string, unknown> | undefined;
+      const identity = buildBrushPresetIdentity(rawName);
+      if (!identity.slug || !identity.fileName) {
+        res.status(400).json({
+          error: 'Namai preset terlebih dahulu sebelum menyimpan (gunakan huruf/angka).',
+        });
+        return;
+      }
+      if (!rawSettings || typeof rawSettings !== 'object') {
+        res.status(400).json({ error: 'Pengaturan kuas tidak valid.' });
+        return;
+      }
+
+      const rawForks = Number(rawSettings.forks ?? 1);
+      const forks = rawForks >= 1 && rawForks <= 4 ? Math.round(rawForks) : 1;
+      const styleVal = rawSettings.tuftStyle;
+      const tuftStyle =
+        styleVal === 'short' ||
+        styleVal === 'long' ||
+        styleVal === 'spiky' ||
+        styleVal === 'curly' ||
+        styleVal === 'fluffy'
+          ? styleVal
+          : 'long';
+
+      const cleanSettings = {
+        paintMode: rawSettings.paintMode === 'single' ? 'single' : 'brush',
+        tuftStyle,
+        forks,
+        mirrorX: typeof rawSettings.mirrorX === 'boolean' ? rawSettings.mirrorX : true,
+        customColor:
+          typeof rawSettings.customColor === 'string' && rawSettings.customColor.trim()
+            ? rawSettings.customColor
+            : null,
+        length:
+          typeof rawSettings.length === 'number' && Number.isFinite(rawSettings.length)
+            ? rawSettings.length
+            : 1.0,
+        width:
+          typeof rawSettings.width === 'number' && Number.isFinite(rawSettings.width)
+            ? rawSettings.width
+            : 1.0,
+        thickness:
+          typeof rawSettings.thickness === 'number' &&
+          Number.isFinite(rawSettings.thickness)
+            ? rawSettings.thickness
+            : 1.0,
+        curve:
+          typeof rawSettings.curve === 'number' && Number.isFinite(rawSettings.curve)
+            ? rawSettings.curve
+            : 0.0,
+        flare:
+          typeof rawSettings.flare === 'number' && Number.isFinite(rawSettings.flare)
+            ? rawSettings.flare
+            : 0.018,
+      };
+
+      await fs.mkdir(BRUSH_PRESETS_DIR, { recursive: true });
+      const filePath = path.join(BRUSH_PRESETS_DIR, identity.fileName);
+      let overwritten = false;
+      try {
+        await fs.access(filePath);
+        overwritten = true;
+      } catch {
+        overwritten = false;
+      }
+
+      const record = {
+        version: 1,
+        name: identity.cleanName,
+        slug: identity.slug,
+        fileName: identity.fileName,
+        updatedAt: new Date().toISOString(),
+        settings: cleanSettings,
+      };
+
+      await fs.writeFile(
+        filePath,
+        JSON.stringify(record, null, 2) + '\n',
+        'utf-8'
+      );
+
+      const presets = await listBrushPresetsFromDisk();
+      res.json({
+        ok: true,
+        overwritten,
+        preset: record,
+        presets,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Gagal menyimpan preset kuas ke JSON.',
       });
     }
   });

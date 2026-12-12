@@ -2,7 +2,7 @@
   "id": "sapi-highland-berbulu",
   "category": "sapi",
   "label": "Sapi Highland Berbulu",
-  "subtitle": "Mantel Bulu Instanced · Jambul Menutup Mata · Tanduk Lebar",
+  "subtitle": "Jambul Fluffy · Mantel Bulu Auto Lebat · Rok Panjang",
   "defaultSelectedId": "fur-coat",
   "tree": {
     "id": "root",
@@ -119,7 +119,8 @@
               "bibStyle": "u",
               "tipLightness": 0.28,
               "swayAmount": 0.35,
-              "underbellyFur": false
+              "underbellyFur": false,
+              "autoBaseFur": true
             },
             "placer": {
               "enabled": false,
@@ -913,7 +914,7 @@
                     "enabled": true,
                     "mirrorX": true,
                     "blend": 0,
-                    "color": "#C96E38",
+                    "color": "#C46633",
                     "roughness": 0.86,
                     "position": [
                       0,
@@ -982,7 +983,7 @@
                     "enabled": true,
                     "mirrorX": true,
                     "blend": 0,
-                    "color": "#C96E38",
+                    "color": "#C46633",
                     "roughness": 0.86,
                     "position": [
                       0,
@@ -1120,7 +1121,7 @@
                     "enabled": true,
                     "mirrorX": false,
                     "blend": 0,
-                    "color": "#C96E38",
+                    "color": "#C46633",
                     "roughness": 0.86,
                     "position": [
                       0,

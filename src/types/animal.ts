@@ -59,8 +59,11 @@ export interface PatternParams {
 export type FurBibStyle = 'v' | 'u' | 'parted';
 export type FurBangsStyle = 'swept' | 'curtain' | 'fluffy';
 export type FurCoatStyle = 'shaggy' | 'curly' | 'wavy' | 'spiky' | 'plush';
+export type FurTuftStyle = 'short' | 'long' | 'spiky' | 'curly' | 'fluffy';
 
 export interface FurParams {
+  seed?: number;
+  autoBaseFur?: boolean;
   density?: number;
   furStyle?: FurCoatStyle;
   length: number;
@@ -77,6 +80,12 @@ export interface FurParams {
   headColor?: string;
   skirtColor?: string;
   legColor?: string;
+  manualAutoBib?: boolean;
+  manualAutoSkirt?: boolean;
+  manualBibLength?: number;
+  manualBibGravity?: number;
+  manualSkirtLength?: number;
+  manualSkirtGravity?: number;
 }
 
 export type FurZone =
@@ -93,6 +102,10 @@ export type FurZone =
 
 export interface FurStrokeParams {
   zone: FurZone;
+  manual?: boolean;
+  hang?: boolean;
+  tuftStyle?: FurTuftStyle;
+  anchorPoint?: Vec3;
   rayDir: Vec3;
   anchorOffset?: Vec3;
   sweepDir: Vec3;
@@ -102,7 +115,9 @@ export interface FurStrokeParams {
   thickness: number;
   curve: number;
   layerLift: number;
-  forks: 2 | 3 | 4;
+  flare?: number;
+  hangWeight?: number;
+  forks: 1 | 2 | 3 | 4;
   crestLift?: number;
   underbellyOnly?: boolean;
 }

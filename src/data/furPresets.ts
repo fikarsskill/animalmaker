@@ -1,4 +1,4 @@
-import type { AnimalNode, FurStrokeParams, Vec3 } from '../types/animal';
+import type { AnimalNode, FurStrokeParams, FurTuftStyle, FurZone, Vec3 } from '../types/animal';
 
 function makeStrokeNode(
   id: string,
@@ -62,21 +62,305 @@ function makeFolder(id: string, name: string, color: string, children: AnimalNod
 }
 
 export function createFurStrokeTemplate(color = '#C46633'): AnimalNode {
-  const uid = `fur-stroke-${Date.now().toString(36)}-${Math.floor(Math.random() * 999)}`;
-  return makeStrokeNode(uid, 'Goresan Bulu Baru', true, color, {
+  const uid = `fur-manual-${Date.now().toString(36)}-${Math.floor(Math.random() * 999)}`;
+  return makeStrokeNode(uid, 'Goresan Bulu Manual', true, color, {
     zone: 'body',
+    manual: true,
+    tuftStyle: 'long',
     rayDir: [0.85, 0.25, 0.0],
     anchorOffset: [0, 0.05, 0.0],
     sweepDir: [0.15, -0.85, -0.45],
     endSweepDir: [0.05, -0.96, -0.22],
-    length: 1.25,
+    length: 1.0,
     width: 1.0,
     thickness: 1.0,
-    curve: 0.08,
+    curve: 0.04,
     layerLift: 0.008,
+    flare: 0.016,
+    hangWeight: 0.25,
     forks: 3,
     crestLift: 0.0,
   });
+}
+
+export function createManualFurStrokeNode(opts: {
+  id?: string;
+  name?: string;
+  zone: FurZone;
+  tuftStyle: FurTuftStyle;
+  mirrorX: boolean;
+  color: string;
+  anchorPoint: Vec3;
+  rayDir: Vec3;
+  sweepDir: Vec3;
+  length?: number;
+  width?: number;
+  thickness?: number;
+  curve?: number;
+  flare?: number;
+  forks?: 1 | 2 | 3 | 4;
+  hang?: boolean;
+}): AnimalNode {
+  const uid =
+    opts.id ?? `fur-manual-${Date.now().toString(36)}-${Math.floor(Math.random() * 9999)}`;
+  const styleLabel: Record<FurTuftStyle, string> = {
+    short: 'Pendek',
+    long: 'Panjang',
+    spiky: 'Runcing',
+    curly: 'Ikal',
+    fluffy: 'Gembul',
+  };
+  const zoneLabel: Record<FurZone, string> = {
+    bangs: 'Poni',
+    crown: 'Mahkota',
+    head: 'Kepala',
+    neck: 'Leher',
+    body: 'Badan',
+    skirt: 'Rok',
+    hump: 'Punuk',
+    dewlap: 'Dada',
+    legFront: 'Kaki Depan',
+    legBack: 'Kaki Belakang',
+  };
+  const defaultFlare =
+    opts.tuftStyle === 'spiky'
+      ? 0.05
+      : opts.tuftStyle === 'fluffy'
+        ? 0.022
+        : opts.tuftStyle === 'long'
+          ? 0.018
+          : opts.tuftStyle === 'curly'
+            ? 0.014
+            : 0.006;
+  const isHangingZone = opts.zone === 'skirt' || opts.zone === 'dewlap';
+  const defaultHangWeight =
+    opts.zone === 'skirt' || opts.zone === 'dewlap'
+      ? 0.85
+      : opts.zone === 'bangs'
+        ? 0.65
+        : 0.24;
+  const autoName =
+    opts.zone === 'dewlap'
+      ? `Bulu Dada (${styleLabel[opts.tuftStyle]})`
+      : opts.zone === 'skirt'
+        ? `Bulu Rok (${styleLabel[opts.tuftStyle]})`
+        : `Jumbai ${zoneLabel[opts.zone]} (${styleLabel[opts.tuftStyle]})`;
+
+  return makeStrokeNode(
+    uid,
+    opts.name ?? autoName,
+    opts.mirrorX,
+    opts.color,
+    {
+      zone: opts.zone,
+      manual: true,
+      hang: opts.hang ?? (isHangingZone ? true : undefined),
+      tuftStyle: opts.tuftStyle,
+      anchorPoint: [
+        Number(opts.anchorPoint[0].toFixed(4)),
+        Number(opts.anchorPoint[1].toFixed(4)),
+        Number(opts.anchorPoint[2].toFixed(4)),
+      ],
+      rayDir: [
+        Number(opts.rayDir[0].toFixed(4)),
+        Number(opts.rayDir[1].toFixed(4)),
+        Number(opts.rayDir[2].toFixed(4)),
+      ],
+      sweepDir: [
+        Number(opts.sweepDir[0].toFixed(4)),
+        Number(opts.sweepDir[1].toFixed(4)),
+        Number(opts.sweepDir[2].toFixed(4)),
+      ],
+      endSweepDir: [
+        Number(opts.sweepDir[0].toFixed(4)),
+        Number(opts.sweepDir[1].toFixed(4)),
+        Number(opts.sweepDir[2].toFixed(4)),
+      ],
+      length: opts.length ?? 1.0,
+      width: opts.width ?? 1.0,
+      thickness: opts.thickness ?? 1.0,
+      curve: opts.curve ?? 0.0,
+      layerLift: 0.008,
+      flare: opts.flare ?? defaultFlare,
+      hangWeight: defaultHangWeight,
+      forks: opts.forks ?? 1,
+      crestLift: 0.0,
+    }
+  );
+}
+
+export interface FurCategoryOption {
+  zone: FurZone;
+  label: string;
+  folderId: string;
+  folderName: string;
+  defaultHangWeight: number;
+}
+
+export const FUR_CATEGORY_OPTIONS: FurCategoryOption[] = [
+  { zone: 'bangs', label: 'Jambul', folderId: 'fur-folder-jambul', folderName: 'Jambul', defaultHangWeight: 0.65 },
+  { zone: 'crown', label: 'Mahkota', folderId: 'fur-folder-jambul', folderName: 'Jambul', defaultHangWeight: 0.35 },
+  { zone: 'head', label: 'Kepala & Pipi', folderId: 'fur-folder-kepala', folderName: 'Kepala & Pipi', defaultHangWeight: 0.24 },
+  { zone: 'neck', label: 'Leher & Dada', folderId: 'fur-folder-leher', folderName: 'Leher & Dada', defaultHangWeight: 0.35 },
+  { zone: 'dewlap', label: 'Bulu Dada (Menggantung)', folderId: 'fur-folder-leher', folderName: 'Leher & Dada', defaultHangWeight: 0.85 },
+  { zone: 'body', label: 'Badan', folderId: 'fur-folder-badan', folderName: 'Badan', defaultHangWeight: 0.24 },
+  { zone: 'hump', label: 'Punuk', folderId: 'fur-folder-badan', folderName: 'Badan & Punuk', defaultHangWeight: 0.24 },
+  { zone: 'skirt', label: 'Rok & Perut', folderId: 'fur-folder-rok', folderName: 'Rok & Perut', defaultHangWeight: 0.72 },
+  { zone: 'legFront', label: 'Kaki Depan', folderId: 'fur-folder-kaki', folderName: 'Kaki', defaultHangWeight: 0.35 },
+  { zone: 'legBack', label: 'Kaki Belakang', folderId: 'fur-folder-kaki', folderName: 'Kaki', defaultHangWeight: 0.35 },
+];
+
+export const PRIMARY_FUR_CATEGORY_OPTIONS: FurCategoryOption[] = [
+  { zone: 'bangs', label: 'Jambul', folderId: 'fur-folder-jambul', folderName: 'Jambul', defaultHangWeight: 0.65 },
+  { zone: 'head', label: 'Kepala & Pipi', folderId: 'fur-folder-kepala', folderName: 'Kepala & Pipi', defaultHangWeight: 0.24 },
+  { zone: 'neck', label: 'Leher & Dada', folderId: 'fur-folder-leher', folderName: 'Leher & Dada', defaultHangWeight: 0.35 },
+  { zone: 'body', label: 'Badan', folderId: 'fur-folder-badan', folderName: 'Badan', defaultHangWeight: 0.24 },
+  { zone: 'skirt', label: 'Rok & Perut', folderId: 'fur-folder-rok', folderName: 'Rok & Perut', defaultHangWeight: 0.72 },
+  { zone: 'legFront', label: 'Kaki', folderId: 'fur-folder-kaki', folderName: 'Kaki', defaultHangWeight: 0.35 },
+];
+
+export function getFurCategoryOption(zone: FurZone): FurCategoryOption {
+  return (
+    FUR_CATEGORY_OPTIONS.find((opt) => opt.zone === zone) ?? FUR_CATEGORY_OPTIONS[5]
+  );
+}
+
+const ZONE_SHORT_LABEL: Record<FurZone, string> = {
+  bangs: 'Jambul',
+  crown: 'Mahkota',
+  head: 'Kepala',
+  neck: 'Leher',
+  body: 'Badan',
+  skirt: 'Rok',
+  hump: 'Punuk',
+  dewlap: 'Gelambir',
+  legFront: 'Kaki Depan',
+  legBack: 'Kaki Belakang',
+};
+
+const TUFT_STYLE_LABEL: Record<FurTuftStyle, string> = {
+  short: 'Pendek',
+  long: 'Panjang',
+  spiky: 'Runcing',
+  curly: 'Ikal',
+  fluffy: 'Gembul',
+};
+
+export function moveFurStrokesToCategory(
+  root: AnimalNode,
+  strokeIds: string[],
+  zone: FurZone
+): { nextRoot: AnimalNode; targetFolderId: string; movedCount: number } {
+  const idSet = new Set(strokeIds);
+  const cat = getFurCategoryOption(zone);
+  const extracted: AnimalNode[] = [];
+
+  const stripAndCollect = (node: AnimalNode): AnimalNode => {
+    const nextChildren: AnimalNode[] = [];
+    for (const ch of node.children) {
+      if (ch.role === 'furStroke' && idSet.has(ch.id)) {
+        const sp = ch.furStrokeParams;
+        const nextName =
+          ch.name.startsWith('Jumbai ') || ch.name === 'Goresan Bulu Manual'
+            ? `Jumbai ${ZONE_SHORT_LABEL[zone]} (${TUFT_STYLE_LABEL[sp?.tuftStyle ?? 'long']})`
+            : ch.name;
+        const nextStroke: AnimalNode = {
+          ...ch,
+          name: nextName,
+          furStrokeParams: sp
+            ? {
+                ...sp,
+                zone,
+                hangWeight:
+                  sp.hangWeight === undefined
+                    ? cat.defaultHangWeight
+                    : sp.hangWeight,
+              }
+            : {
+                zone,
+                manual: true,
+                tuftStyle: 'long',
+                rayDir: [0, 1, 0],
+                sweepDir: [0, -1, 0],
+                length: 1,
+                width: 1,
+                thickness: 1,
+                curve: 0,
+                layerLift: 0.008,
+                flare: 0.018,
+                hangWeight: cat.defaultHangWeight,
+                forks: 3,
+              },
+        };
+        extracted.push(nextStroke);
+      } else {
+        const updatedChild = stripAndCollect(ch);
+        if (
+          updatedChild.id === 'fur-folder-manual' &&
+          updatedChild.children.length === 0
+        ) {
+          continue;
+        }
+        nextChildren.push(updatedChild);
+      }
+    }
+    return { ...node, children: nextChildren };
+  };
+
+  const cleaned = stripAndCollect(root);
+  if (extracted.length === 0) {
+    return { nextRoot: root, targetFolderId: cat.folderId, movedCount: 0 };
+  }
+
+  let hasTargetFolder = false;
+  let hasFurNode = false;
+  let furColor = '#C46633';
+  const scanTree = (n: AnimalNode) => {
+    if (n.role === 'fur') {
+      hasFurNode = true;
+      furColor = n.color;
+    }
+    if (n.id === cat.folderId) hasTargetFolder = true;
+    for (const ch of n.children) scanTree(ch);
+  };
+  scanTree(cleaned);
+  if (!hasFurNode) {
+    return { nextRoot: root, targetFolderId: cat.folderId, movedCount: 0 };
+  }
+
+  const insertIntoTarget = (node: AnimalNode): AnimalNode => {
+    if (hasTargetFolder) {
+      if (node.id === cat.folderId) {
+        return {
+          ...node,
+          children: [...node.children, ...extracted],
+        };
+      }
+      return {
+        ...node,
+        children: node.children.map(insertIntoTarget),
+      };
+    }
+
+    if (node.role === 'fur') {
+      const newFolder = makeFolder(cat.folderId, cat.folderName, furColor, extracted);
+      return {
+        ...node,
+        children: [...node.children, newFolder],
+      };
+    }
+
+    return {
+      ...node,
+      children: node.children.map(insertIntoTarget),
+    };
+  };
+
+  return {
+    nextRoot: insertIntoTarget(cleaned),
+    targetFolderId: cat.folderId,
+    movedCount: extracted.length,
+  };
 }
 
 export interface FurFolderPresetOptions {

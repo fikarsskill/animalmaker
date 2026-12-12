@@ -1,5 +1,5 @@
 import React from 'react';
-import { Crosshair, FlipHorizontal2, Magnet, RotateCcw, Trash2 } from 'lucide-react';
+import { Crosshair, Dices, FlipHorizontal2, Magnet, RotateCcw, Trash2 } from 'lucide-react';
 import { EditableNumberInput } from './EditableNumberInput';
 import type {
   AccessoryShape,
@@ -10,6 +10,7 @@ import type {
   FurBibStyle,
   FurCoatStyle,
   FurStrokeParams,
+  FurTuftStyle,
   FurZone,
   HairCrestStyle,
   HoofStyle,
@@ -1147,10 +1148,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         {node.role === 'fur' && (
           <div className="pt-3 border-t border-white/8 space-y-2.5">
             <div className="text-[11px] font-semibold text-neutral-300">
-              Mantel Bulu Goresan Kuas (TreePanel)
+              Mode & Mantel Bulu
             </div>
             {(() => {
               const fp = {
+                seed: node.furParams?.seed ?? 91,
+                autoBaseFur: node.furParams?.autoBaseFur ?? true,
                 furStyle: (node.furParams?.furStyle ?? 'shaggy') as FurCoatStyle,
                 length: node.furParams?.length ?? 0.24,
                 gravity: node.furParams?.gravity ?? 0.76,
@@ -1163,6 +1166,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 tipLightness: node.furParams?.tipLightness ?? 0.26,
                 swayAmount: node.furParams?.swayAmount ?? 0.35,
                 underbellyFur: node.furParams?.underbellyFur ?? true,
+                manualAutoBib: node.furParams?.manualAutoBib ?? true,
+                manualAutoSkirt: node.furParams?.manualAutoSkirt ?? true,
+                manualBibLength: node.furParams?.manualBibLength ?? 1.0,
+                manualBibGravity: node.furParams?.manualBibGravity ?? 0.9,
+                manualSkirtLength: node.furParams?.manualSkirtLength ?? 1.0,
+                manualSkirtGravity: node.furParams?.manualSkirtGravity ?? 0.9,
               };
               const setFur = (patch: Partial<typeof fp>) =>
                 onChange((p) => ({
@@ -1171,151 +1180,286 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 }));
               return (
                 <>
-                  <div className="space-y-1">
-                    <span className="text-[11px] text-neutral-400 block">
-                      Gaya Bulu Utama (5 Tipe)
-                    </span>
-                    <div className="grid grid-cols-2 gap-1 p-1 bg-black/25 rounded-md border border-white/8">
-                      {(
-                        [
-                          { id: 'shaggy', label: 'Tirai Lurus' },
-                          { id: 'curly', label: 'Keriting Wol' },
-                          { id: 'wavy', label: 'Berombak' },
-                          { id: 'spiky', label: 'Surai Singa' },
-                          { id: 'plush', label: 'Pendek Rapat' },
-                        ] as { id: FurCoatStyle; label: string }[]
-                      ).map((opt, idx) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() =>
-                            setFur({
-                              furStyle: opt.id === 'shaggy' ? undefined : opt.id,
-                            })
-                          }
-                          className={`py-1.5 px-2 text-[10px] font-medium rounded transition-colors whitespace-nowrap ${
-                            idx === 0 ? 'col-span-2' : ''
-                          } ${
-                            fp.furStyle === opt.id
-                              ? 'bg-[#E58B49] text-[#141518]'
-                              : 'text-neutral-400 hover:text-white'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
+                  <div className="grid grid-cols-2 gap-1 p-1 bg-black/25 rounded-md border border-white/8">
+                    <button
+                      type="button"
+                      onClick={() => setFur({ autoBaseFur: true })}
+                      className={`py-1.5 px-2 text-[10px] font-medium rounded transition-colors whitespace-nowrap ${
+                        fp.autoBaseFur
+                          ? 'bg-[#E58B49] text-[#141518] font-semibold'
+                          : 'text-neutral-400 hover:text-white'
+                      }`}
+                    >
+                      Bulu Otomatis Penuh
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFur({ autoBaseFur: false })}
+                      className={`py-1.5 px-2 text-[10px] font-medium rounded transition-colors whitespace-nowrap ${
+                        !fp.autoBaseFur
+                          ? 'bg-[#E58B49] text-[#141518] font-semibold'
+                          : 'text-neutral-400 hover:text-white'
+                      }`}
+                    >
+                      Lukis Kuas Manual
+                    </button>
                   </div>
-                  <div className="space-y-1">
-                    <span className="text-[11px] text-neutral-400 block">
-                      Bentuk Bulu Dada
-                    </span>
-                    <div className="grid grid-cols-3 gap-1 p-1 bg-black/25 rounded-md border border-white/8">
-                      {(
-                        [
-                          { id: 'v', label: 'V Lancip' },
-                          { id: 'u', label: 'Dada U' },
-                          { id: 'parted', label: 'Belah Tengah' },
-                        ] as { id: FurBibStyle; label: string }[]
-                      ).map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => setFur({ bibStyle: opt.id })}
-                          className={`py-1 px-1 text-[10px] font-medium rounded transition-colors whitespace-nowrap ${
-                            fp.bibStyle === opt.id
-                              ? 'bg-[#E58B49] text-[#141518]'
-                              : 'text-neutral-400 hover:text-white'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
+
+                  {!fp.autoBaseFur ? (
+                    <div className="space-y-2.5">
+                      <div className="p-2.5 rounded-md bg-black/25 border border-[#E58B49]/30 space-y-2">
+                        <label className="flex items-center justify-between gap-2 text-[11px] font-semibold text-[#F4B684] cursor-pointer select-none">
+                          <span>Bulu Dada (Otomatis Menggantung)</span>
+                          <input
+                            type="checkbox"
+                            checked={fp.manualAutoBib}
+                            onChange={(e) => setFur({ manualAutoBib: e.target.checked })}
+                            className="w-3.5 h-3.5 rounded accent-[#E58B49] cursor-pointer"
+                          />
+                        </label>
+                        {fp.manualAutoBib && (
+                          <div className="space-y-2 pt-1 border-t border-white/8">
+                            <SliderRow
+                              label="Panjang Bulu Dada"
+                              value={fp.manualBibLength}
+                              min={0.5}
+                              max={2.0}
+                              step={0.05}
+                              onChange={(v) => setFur({ manualBibLength: v })}
+                            />
+                            <SliderRow
+                              label="Gravitasi Gantung Dada"
+                              value={fp.manualBibGravity}
+                              min={0.2}
+                              max={1.0}
+                              step={0.05}
+                              onChange={(v) => setFur({ manualBibGravity: v })}
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="p-2.5 rounded-md bg-black/25 border border-[#E58B49]/30 space-y-2">
+                        <label className="flex items-center justify-between gap-2 text-[11px] font-semibold text-[#F4B684] cursor-pointer select-none">
+                          <span>Bulu Rok (Otomatis Menggantung)</span>
+                          <input
+                            type="checkbox"
+                            checked={fp.manualAutoSkirt}
+                            onChange={(e) => setFur({ manualAutoSkirt: e.target.checked })}
+                            className="w-3.5 h-3.5 rounded accent-[#E58B49] cursor-pointer"
+                          />
+                        </label>
+                        {fp.manualAutoSkirt && (
+                          <div className="space-y-2 pt-1 border-t border-white/8">
+                            <SliderRow
+                              label="Panjang Bulu Rok"
+                              value={fp.manualSkirtLength}
+                              min={0.5}
+                              max={2.0}
+                              step={0.05}
+                              onChange={(v) => setFur({ manualSkirtLength: v })}
+                            />
+                            <SliderRow
+                              label="Gravitasi Gantung Rok"
+                              value={fp.manualSkirtGravity}
+                              min={0.2}
+                              max={1.0}
+                              step={0.05}
+                              onChange={(v) => setFur({ manualSkirtGravity: v })}
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="p-2.5 rounded-md bg-black/20 border border-white/8 space-y-1 text-[10px] text-neutral-400 leading-relaxed">
+                        <p className="font-medium text-neutral-200">
+                          Cara Pakai Kuas Bulu Manual:
+                        </p>
+                        <p>
+                          1. Pilih <span className="text-white font-medium">Kuas Bulu</span> lalu incar area <span className="text-emerald-300 font-medium">Dada</span> atau sisi bawah <span className="text-emerald-300 font-medium">Rok</span>.<br />
+                          2. Part otomatis masuk kategori Dada/Rok dan langsung menggantung ke bawah.<br />
+                          3. <span className="text-white font-medium">Alt+Klik</span> pada bulu untuk menghapus.
+                        </p>
+                      </div>
                     </div>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 text-[11px] text-neutral-300">
-                    <span>Warna Bulu Dada</span>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="color"
-                        value={fp.bibColor}
-                        onChange={(e) => setFur({ bibColor: e.target.value })}
-                        className="w-6 h-5 rounded bg-transparent border border-white/15 cursor-pointer"
+                  ) : (
+                    <>
+                      <div className="space-y-1">
+                        <span className="text-[11px] text-neutral-400 block">
+                          Gaya Bulu Utama
+                        </span>
+                        <div className="grid grid-cols-2 gap-1 p-1 bg-black/25 rounded-md border border-white/8">
+                          {(
+                            [
+                              { id: 'shaggy', label: 'Tirai Lurus' },
+                              { id: 'curly', label: 'Keriting Wol' },
+                              { id: 'wavy', label: 'Berombak' },
+                              { id: 'spiky', label: 'Surai Singa' },
+                              { id: 'plush', label: 'Pendek Rapat' },
+                            ] as { id: FurCoatStyle; label: string }[]
+                          ).map((opt, idx) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() =>
+                                setFur({
+                                  furStyle: opt.id === 'shaggy' ? undefined : opt.id,
+                                })
+                              }
+                              className={`py-1.5 px-2 text-[10px] font-medium rounded transition-colors whitespace-nowrap ${
+                                idx === 0 ? 'col-span-2' : ''
+                              } ${
+                                fp.furStyle === opt.id
+                                  ? 'bg-[#E58B49] text-[#141518]'
+                                  : 'text-neutral-400 hover:text-white'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <SliderRow
+                        label="Panjang Bulu Badan"
+                        value={fp.length}
+                        min={0.1}
+                        max={0.45}
+                        step={0.01}
+                        onChange={(v) => setFur({ length: v })}
                       />
-                      <span className="font-mono-tabular text-[10px] text-neutral-400 uppercase">
-                        {fp.bibColor}
-                      </span>
-                    </div>
-                  </div>
+                      <div className="space-y-1">
+                        <span className="text-[11px] text-neutral-400 block">
+                          Bentuk Jambul / Poni
+                        </span>
+                        <div className="grid grid-cols-3 gap-1 p-1 bg-black/25 rounded-md border border-white/8">
+                          {(
+                            [
+                              { id: 'swept', label: 'Sapuan' },
+                              { id: 'curtain', label: 'Belah Tengah' },
+                              { id: 'fluffy', label: 'Poni Bulat' },
+                            ] as { id: FurBangsStyle; label: string }[]
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setFur({ bangsStyle: opt.id })}
+                              className={`py-1 px-1 text-[10px] font-medium rounded transition-colors whitespace-nowrap ${
+                                fp.bangsStyle === opt.id
+                                  ? 'bg-[#E58B49] text-[#141518]'
+                                  : 'text-neutral-400 hover:text-white'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <SliderRow
+                        label="Panjang Jambul Dahi"
+                        value={fp.bangsLength}
+                        min={0.0}
+                        max={2.4}
+                        step={0.05}
+                        onChange={(v) => setFur({ bangsLength: v })}
+                      />
+                      <div className="space-y-1">
+                        <span className="text-[11px] text-neutral-400 block">
+                          Bentuk Bulu Dada
+                        </span>
+                        <div className="grid grid-cols-3 gap-1 p-1 bg-black/25 rounded-md border border-white/8">
+                          {(
+                            [
+                              { id: 'v', label: 'V Lancip' },
+                              { id: 'u', label: 'Dada U' },
+                              { id: 'parted', label: 'Belah Tengah' },
+                            ] as { id: FurBibStyle; label: string }[]
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setFur({ bibStyle: opt.id })}
+                              className={`py-1 px-1 text-[10px] font-medium rounded transition-colors whitespace-nowrap ${
+                                fp.bibStyle === opt.id
+                                  ? 'bg-[#E58B49] text-[#141518]'
+                                  : 'text-neutral-400 hover:text-white'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-neutral-300">
+                        <span>Warna Bulu Dada</span>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="color"
+                            value={fp.bibColor}
+                            onChange={(e) => setFur({ bibColor: e.target.value })}
+                            className="w-6 h-5 rounded bg-transparent border border-white/15 cursor-pointer"
+                          />
+                          <span className="font-mono-tabular text-[10px] text-neutral-400 uppercase">
+                            {fp.bibColor}
+                          </span>
+                        </div>
+                      </div>
+                      <SliderRow
+                        label="Panjang Bulu Dada"
+                        value={fp.bibLength}
+                        min={0.75}
+                        max={2.1}
+                        step={0.05}
+                        onChange={(v) => setFur({ bibLength: v })}
+                      />
+                      <SliderRow
+                        label="Panjang Rok Perut"
+                        value={fp.skirtLength}
+                        min={0.4}
+                        max={2.2}
+                        step={0.05}
+                        onChange={(v) => setFur({ skirtLength: v })}
+                      />
+                      <label className="flex items-center justify-between gap-2 pt-1 text-[11px] text-neutral-300 cursor-pointer select-none">
+                        <span>Bulu Perut Bawah</span>
+                        <input
+                          type="checkbox"
+                          checked={fp.underbellyFur}
+                          onChange={(e) => setFur({ underbellyFur: e.target.checked })}
+                          className="w-3.5 h-3.5 rounded accent-[#E58B49] cursor-pointer"
+                        />
+                      </label>
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <span className="text-[11px] text-neutral-400">Acak Posisi Bulu (Seed)</span>
+                        <div className="flex items-center gap-1">
+                          <EditableNumberInput
+                            value={fp.seed}
+                            min={1}
+                            max={999999}
+                            step={1}
+                            decimals={0}
+                            ariaLabel="Seed variasi bulu"
+                            onChange={(v) =>
+                              setFur({ seed: Math.max(1, Math.round(v)) })
+                            }
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFur({ seed: 1 + Math.floor(Math.random() * 99999) })
+                            }
+                            className="p-1 rounded bg-white/8 hover:bg-white/15 border border-white/10 text-neutral-200 hover:text-white transition-colors"
+                            title="Acak posisi bulu otomatis"
+                            aria-label="Acak seed generator bulu"
+                          >
+                            <Dices className="w-3.5 h-3.5 text-[#E58B49]" />
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  )}
+
                   <SliderRow
-                    label="Panjang Bulu Dada"
-                    value={fp.bibLength}
-                    min={0.75}
-                    max={2.1}
-                    step={0.05}
-                    onChange={(v) => setFur({ bibLength: v })}
-                  />
-                  <SliderRow
-                    label="Panjang Bulu Utama"
-                    value={fp.length}
-                    min={0.1}
-                    max={0.45}
-                    step={0.01}
-                    onChange={(v) => setFur({ length: v })}
-                  />
-                  <SliderRow
-                    label="Tarikan Gravitasi"
-                    value={fp.gravity}
-                    min={0.15}
-                    max={1.0}
-                    step={0.02}
-                    onChange={(v) => setFur({ gravity: v })}
-                  />
-                  <div className="space-y-1">
-                    <span className="text-[11px] text-neutral-400 block">
-                      Bentuk Jambul / Poni
-                    </span>
-                    <div className="grid grid-cols-3 gap-1 p-1 bg-black/25 rounded-md border border-white/8">
-                      {(
-                        [
-                          { id: 'swept', label: 'Sapuan' },
-                          { id: 'curtain', label: 'Belah Tengah' },
-                          { id: 'fluffy', label: 'Poni Bulat' },
-                        ] as { id: FurBangsStyle; label: string }[]
-                      ).map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => setFur({ bangsStyle: opt.id })}
-                          className={`py-1 px-1 text-[10px] font-medium rounded transition-colors whitespace-nowrap ${
-                            fp.bangsStyle === opt.id
-                              ? 'bg-[#E58B49] text-[#141518]'
-                              : 'text-neutral-400 hover:text-white'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <SliderRow
-                    label="Panjang Jambul Dahi"
-                    value={fp.bangsLength}
-                    min={0.0}
-                    max={2.4}
-                    step={0.05}
-                    onChange={(v) => setFur({ bangsLength: v })}
-                  />
-                  <SliderRow
-                    label="Panjang Rok Perut & Dada"
-                    value={fp.skirtLength}
-                    min={0.4}
-                    max={2.2}
-                    step={0.05}
-                    onChange={(v) => setFur({ skirtLength: v })}
-                  />
-                  <SliderRow
-                    label="Terang Ujung Bulu (AO Gradien)"
+                    label="Terang Ujung Bulu"
                     value={fp.tipLightness}
                     min={0.0}
                     max={0.6}
@@ -1323,22 +1467,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     onChange={(v) => setFur({ tipLightness: v })}
                   />
                   <SliderRow
-                    label="Goyang Angin (Sway Shader)"
+                    label="Goyang Angin"
                     value={fp.swayAmount}
                     min={0.0}
                     max={1.0}
                     step={0.05}
                     onChange={(v) => setFur({ swayAmount: v })}
                   />
-                  <label className="flex items-center justify-between gap-2 pt-1 text-[11px] text-neutral-300 cursor-pointer select-none">
-                    <span>Bulu Perut Bawah</span>
-                    <input
-                      type="checkbox"
-                      checked={fp.underbellyFur}
-                      onChange={(e) => setFur({ underbellyFur: e.target.checked })}
-                      className="w-3.5 h-3.5 rounded accent-[#E58B49] cursor-pointer"
-                    />
-                  </label>
                 </>
               );
             })()}
@@ -1350,7 +1485,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           <div className="pt-3 border-t border-white/8 space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-semibold text-neutral-300">
-                Parameter Goresan Bulu
+                Pengaturan Jumbai Bulu
               </span>
               <button
                 type="button"
@@ -1373,12 +1508,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 anchorOffset: [0, 0, 0],
                 sweepDir: [0.15, -0.88, -0.42],
                 endSweepDir: [0.05, -0.96, -0.22],
-                length: 1.25,
+                length: 1.0,
                 width: 1.0,
                 thickness: 1.0,
-                curve: 0.08,
-                layerLift: 0.008,
-                forks: 3,
+                curve: 0.0,
+                layerLift: 0.004,
+                forks: 1,
                 crestLift: 0.0,
                 underbellyOnly: false,
               };
@@ -1398,30 +1533,138 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 setStroke({ sweepDir: next });
               };
 
+              if (!sp.manual) {
+                return (
+                  <div className="p-2.5 rounded bg-black/25 border border-white/8 space-y-2">
+                    <p className="text-[10px] text-neutral-400 leading-relaxed">
+                      Node ini adalah bagian dari <span className="text-neutral-200 font-medium">Bulu Otomatis</span>.
+                      Untuk mengatur panjang/gaya area otomatis, pilih node induk <span className="text-[#F4B684] font-medium">Mantel Bulu</span>.
+                    </p>
+                    <p className="text-[10px] text-neutral-400 leading-relaxed">
+                      Ingin menambah atau melukis bulu langsung? Gunakan tombol <span className="text-[#F4B684] font-medium">Kuas Bulu</span> di kiri atas layar.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setStroke({
+                          manual: true,
+                          tuftStyle: sp.tuftStyle ?? 'long',
+                          flare: sp.flare ?? 0.014,
+                          hangWeight: sp.hangWeight ?? 0.24,
+                          forks: 1,
+                        })
+                      }
+                      className="w-full py-1.5 px-2 rounded bg-[#E58B49]/18 hover:bg-[#E58B49]/28 border border-[#E58B49]/45 text-[11px] font-medium text-[#F4B684] transition-colors"
+                    >
+                      Ubah Jadi Jumbai Manual (Bebas Edit)
+                    </button>
+                  </div>
+                );
+              }
+
               return (
                 <>
                   <div className="space-y-1">
-                    <label className="text-[11px] text-neutral-400 block">Zona Anatomi</label>
+                    <span className="text-[11px] text-neutral-400 block">
+                      Gaya Jumbai
+                    </span>
+                    <div className="grid grid-cols-5 gap-1 p-1 bg-black/25 rounded-md border border-white/8">
+                      {(
+                        [
+                          { id: 'short', label: 'Pendek' },
+                          { id: 'long', label: 'Panjang' },
+                          { id: 'spiky', label: 'Runcing' },
+                          { id: 'curly', label: 'Ikal' },
+                          { id: 'fluffy', label: 'Gembul' },
+                        ] as { id: FurTuftStyle; label: string }[]
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setStroke({ tuftStyle: opt.id })}
+                          className={`py-1 px-0.5 text-[10px] font-medium rounded transition-colors whitespace-nowrap ${
+                            (sp.tuftStyle ?? 'long') === opt.id
+                              ? 'bg-[#E58B49] text-[#141518]'
+                              : 'text-neutral-400 hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="text-[11px] text-neutral-400 block">
+                      Jumlah Helai (1 = Low-Poly Hemat Tris)
+                    </span>
+                    <div className="grid grid-cols-4 gap-1 p-1 bg-black/25 rounded-md border border-white/8">
+                      {([1, 2, 3, 4] as const).map((f) => (
+                        <button
+                          key={f}
+                          type="button"
+                          onClick={() => setStroke({ forks: f })}
+                          className={`py-1 text-[10px] font-medium rounded transition-colors ${
+                            (sp.forks ?? 1) === f
+                              ? 'bg-[#E58B49] text-[#141518]'
+                              : 'text-neutral-400 hover:text-white'
+                          }`}
+                        >
+                          {f} Helai
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] text-neutral-400 block">Kategori Area</label>
                     <select
                       value={sp.zone}
-                      onChange={(e) => setStroke({ zone: e.target.value as FurZone })}
+                      onChange={(e) => {
+                        const nextZone = e.target.value as FurZone;
+                        const hangZone = nextZone === 'dewlap' || nextZone === 'skirt';
+                        setStroke({
+                          zone: nextZone,
+                          hang: hangZone ? true : undefined,
+                          hangWeight: hangZone
+                            ? Math.max(sp.hangWeight ?? 0.24, 0.85)
+                            : sp.hangWeight,
+                        });
+                      }}
                       className="w-full bg-[#212329] border border-white/10 rounded px-2.5 py-1.5 text-xs text-neutral-100 focus:outline-none focus:border-[#E58B49]"
                     >
                       <option value="bangs">Jambul Dahi</option>
-                      <option value="crown">Mahkota & Sela Tanduk</option>
-                      <option value="head">Kepala & Pipi</option>
-                      <option value="neck">Leher & Dada</option>
+                      <option value="crown">Mahkota &amp; Sela Tanduk</option>
+                      <option value="head">Kepala &amp; Pipi</option>
+                      <option value="neck">Leher &amp; Dada</option>
                       <option value="hump">Punuk</option>
-                      <option value="dewlap">Gelambir Dada</option>
-                      <option value="body">Badan & Punggung</option>
-                      <option value="skirt">Rok & Perut</option>
+                      <option value="dewlap">Bulu Dada (Menggantung)</option>
+                      <option value="body">Badan &amp; Punggung</option>
+                      <option value="skirt">Bulu Rok (Menggantung)</option>
                       <option value="legFront">Kaki Depan</option>
                       <option value="legBack">Kaki Belakang</option>
                     </select>
                   </div>
 
+                  <label className="flex items-center justify-between gap-2 text-[11px] text-neutral-300 cursor-pointer select-none">
+                    <span>Gantung ke Bawah (Ngegantung)</span>
+                    <input
+                      type="checkbox"
+                      checked={sp.hang ?? (sp.zone === 'dewlap' || sp.zone === 'skirt')}
+                      onChange={(e) =>
+                        setStroke({
+                          hang: e.target.checked,
+                          hangWeight: e.target.checked
+                            ? Math.max(sp.hangWeight ?? 0.24, 0.85)
+                            : 0.24,
+                        })
+                      }
+                      className="w-3.5 h-3.5 rounded accent-[#E58B49] cursor-pointer"
+                    />
+                  </label>
+
                   <SliderRow
-                    label="Panjang Goresan (Mult)"
+                    label="Panjang"
                     value={sp.length}
                     min={0.4}
                     max={2.4}
@@ -1429,7 +1672,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     onChange={(v) => setStroke({ length: v })}
                   />
                   <SliderRow
-                    label="Lebar Goresan (Mult)"
+                    label="Lebar Helai"
                     value={sp.width}
                     min={0.4}
                     max={2.0}
@@ -1437,7 +1680,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     onChange={(v) => setStroke({ width: v })}
                   />
                   <SliderRow
-                    label="Tebal Relief (Skin Hug)"
+                    label="Tebal Helai"
                     value={sp.thickness}
                     min={0.35}
                     max={1.8}
@@ -1445,7 +1688,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     onChange={(v) => setStroke({ thickness: v })}
                   />
                   <SliderRow
-                    label="Lengkungan Goresan (Curve)"
+                    label="Lengkung Samping"
                     value={sp.curve}
                     min={-0.6}
                     max={0.6}
@@ -1453,95 +1696,85 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     onChange={(v) => setStroke({ curve: v })}
                   />
                   <SliderRow
-                    label="Angkat Lapisan (Layer Lift)"
-                    value={sp.layerLift}
+                    label="Mekar Ujung"
+                    value={sp.flare ?? 0.012}
                     min={0.0}
-                    max={0.03}
-                    step={0.001}
-                    onChange={(v) => setStroke({ layerLift: v })}
+                    max={0.08}
+                    step={0.002}
+                    onChange={(v) => setStroke({ flare: v })}
+                  />
+                  <SliderRow
+                    label="Ayunan Angin"
+                    value={sp.hangWeight ?? 0.24}
+                    min={0.0}
+                    max={1.0}
+                    step={0.05}
+                    onChange={(v) => setStroke({ hangWeight: v })}
                   />
 
-                  <div className="space-y-1">
-                    <span className="text-[11px] text-neutral-400 block">
-                      Jumlah Cagak / Gigi Ujung
-                    </span>
-                    <div className="grid grid-cols-3 gap-1 p-1 bg-black/25 rounded-md border border-white/8">
-                      {([2, 3, 4] as const).map((f) => (
-                        <button
-                          key={f}
-                          type="button"
-                          onClick={() => setStroke({ forks: f })}
-                          className={`py-1 text-[11px] font-medium rounded transition-colors ${
-                            sp.forks === f
-                              ? 'bg-[#E58B49] text-[#141518]'
-                              : 'text-neutral-400 hover:text-white'
-                          }`}
-                        >
-                          {f} Cagak
-                        </button>
-                      ))}
+                  <details className="pt-2 border-t border-white/6">
+                    <summary className="text-[10px] font-medium text-neutral-400 cursor-pointer hover:text-neutral-200 select-none">
+                      Pengaturan Arah Lanjutan (Ray &amp; Sweep)
+                    </summary>
+                    <div className="mt-2 space-y-2">
+                      <SliderRow
+                        label="Angkat Pangkal (Lift)"
+                        value={sp.layerLift}
+                        min={0.0}
+                        max={0.025}
+                        step={0.001}
+                        onChange={(v) => setStroke({ layerLift: v })}
+                      />
+                      <SliderRow
+                        label="Ray X"
+                        value={sp.rayDir[0]}
+                        min={-1}
+                        max={1}
+                        step={0.02}
+                        onChange={(v) => setRay(0, v)}
+                      />
+                      <SliderRow
+                        label="Ray Y"
+                        value={sp.rayDir[1]}
+                        min={-1}
+                        max={1}
+                        step={0.02}
+                        onChange={(v) => setRay(1, v)}
+                      />
+                      <SliderRow
+                        label="Ray Z"
+                        value={sp.rayDir[2]}
+                        min={-1}
+                        max={1}
+                        step={0.02}
+                        onChange={(v) => setRay(2, v)}
+                      />
+                      <SliderRow
+                        label="Sweep X"
+                        value={sp.sweepDir[0]}
+                        min={-1}
+                        max={1}
+                        step={0.02}
+                        onChange={(v) => setSweep(0, v)}
+                      />
+                      <SliderRow
+                        label="Sweep Y"
+                        value={sp.sweepDir[1]}
+                        min={-1}
+                        max={1}
+                        step={0.02}
+                        onChange={(v) => setSweep(1, v)}
+                      />
+                      <SliderRow
+                        label="Sweep Z"
+                        value={sp.sweepDir[2]}
+                        min={-1}
+                        max={1}
+                        step={0.02}
+                        onChange={(v) => setSweep(2, v)}
+                      />
                     </div>
-                  </div>
-
-                  <div className="pt-2 border-t border-white/6 space-y-1.5">
-                    <div className="text-[10px] font-semibold text-neutral-400 uppercase tracking-wider">
-                      Titik Pangkal (Ray Dir)
-                    </div>
-                    <SliderRow
-                      label="Ray X (Samping)"
-                      value={sp.rayDir[0]}
-                      min={-1}
-                      max={1}
-                      step={0.02}
-                      onChange={(v) => setRay(0, v)}
-                    />
-                    <SliderRow
-                      label="Ray Y (Atas/Bawah)"
-                      value={sp.rayDir[1]}
-                      min={-1}
-                      max={1}
-                      step={0.02}
-                      onChange={(v) => setRay(1, v)}
-                    />
-                    <SliderRow
-                      label="Ray Z (Depan/Belakang)"
-                      value={sp.rayDir[2]}
-                      min={-1}
-                      max={1}
-                      step={0.02}
-                      onChange={(v) => setRay(2, v)}
-                    />
-                  </div>
-
-                  <div className="pt-2 border-t border-white/6 space-y-1.5">
-                    <div className="text-[10px] font-semibold text-neutral-400 uppercase tracking-wider">
-                      Arah Sapuan (Sweep Dir)
-                    </div>
-                    <SliderRow
-                      label="Sweep X"
-                      value={sp.sweepDir[0]}
-                      min={-1}
-                      max={1}
-                      step={0.02}
-                      onChange={(v) => setSweep(0, v)}
-                    />
-                    <SliderRow
-                      label="Sweep Y"
-                      value={sp.sweepDir[1]}
-                      min={-1}
-                      max={1}
-                      step={0.02}
-                      onChange={(v) => setSweep(1, v)}
-                    />
-                    <SliderRow
-                      label="Sweep Z"
-                      value={sp.sweepDir[2]}
-                      min={-1}
-                      max={1}
-                      step={0.02}
-                      onChange={(v) => setSweep(2, v)}
-                    />
-                  </div>
+                  </details>
                 </>
               );
             })()}

@@ -1,17 +1,26 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { FlipHorizontal2, FolderOpen, RotateCcw, Save, Trash2, Undo2 } from 'lucide-react';
+import {
+  buildBrushPresetIdentity,
+  fetchBrushPresets,
+  saveBrushPreset,
+  type FurBrushPresetRecord,
+  type FurBrushPresetSettings,
+} from '../data/brushPresets';
 import {
   evaluateAnimalAnimation,
   extractAnimalRigFromPrims,
   MAX_BONES,
 } from '../engine/animation';
 import {
+  dot3,
   mat4Identity,
   normalize3,
   transformDir,
   transformPoint,
 } from '../engine/math';
 import {
+  evaluateSdfDistance,
   getTargetSdfPrimsForNode,
   raymarchSdfSurface,
   screenPointToWorldRay,
@@ -21,14 +30,24 @@ import {
 import { type FurInstanceBuffers } from '../engine/furBuilder';
 import { type GeneratedMesh } from '../engine/marchingCubes';
 import { WebGL2AnimalRenderer } from '../engine/webgl2Renderer';
-import type { AnimalNode, AnimationMode, ShadingMode, Vec3 } from '../types/animal';
+import type {
+  AnimalNode,
+  AnimationMode,
+  FurTuftStyle,
+  FurZone,
+  ShadingMode,
+  Vec3,
+} from '../types/animal';
 
 interface ViewportCanvasProps {
   compiled: CompiledScene;
   sdfMesh: GeneratedMesh;
   accMesh: GeneratedMesh;
   furInstances: FurInstanceBuffers;
+  highlightedFurIds: string[];
   selectedNode: AnimalNode | null;
+  furCoatColor: string;
+  canUndo: boolean;
   shading: ShadingMode;
   animMode: AnimationMode;
   resolution: number;
@@ -37,6 +56,27 @@ interface ViewportCanvasProps {
   onChangeAnimMode: (mode: AnimationMode) => void;
   onChangeResolution: (res: number) => void;
   onToggleRetopo: () => void;
+  onUndo: () => void;
+  onDeleteSelected: (id: string) => void;
+  onStampFurStroke: (payload: {
+    anchorPoint: Vec3;
+    rayDir: Vec3;
+    sweepDir: Vec3;
+    zone: FurZone;
+    tuftStyle: FurTuftStyle;
+    mirrorX: boolean;
+    length: number;
+    width: number;
+    thickness: number;
+    curve: number;
+    flare: number;
+    forks: 1 | 2 | 3 | 4;
+    hang?: boolean;
+    color: string;
+    skipUndo?: boolean;
+  }) => string;
+  onCombFurStroke: (nodeId: string, sweepDir: Vec3, lengthMult?: number) => void;
+  onEraseFurStrokeAt: (worldPoint: Vec3) => void;
   onPlacerMove: (
     nodeId: string,
     localPos: Vec3,
@@ -49,7 +89,10 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
   sdfMesh,
   accMesh,
   furInstances,
+  highlightedFurIds,
   selectedNode,
+  furCoatColor,
+  canUndo,
   shading,
   animMode,
   resolution,
@@ -58,17 +101,160 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
   onChangeAnimMode,
   onChangeResolution,
   onToggleRetopo,
+  onUndo,
+  onDeleteSelected,
+  onStampFurStroke,
+  onCombFurStroke,
+  onEraseFurStrokeAt,
   onPlacerMove,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<WebGL2AnimalRenderer | null>(null);
   const [contextError, setContextError] = useState<string | null>(null);
-  const [toolMode, setToolMode] = useState<'orbit' | 'placer'>('orbit');
+  const [toolMode, setToolMode] = useState<'orbit' | 'placer' | 'furStamp'>('orbit');
+  const [furPaintMode, setFurPaintMode] = useState<'brush' | 'single'>('brush');
+  const [furTuftStyle, setFurTuftStyle] = useState<FurTuftStyle>('long');
+  const [furStampForks, setFurStampForks] = useState<1 | 2 | 3 | 4>(1);
+  const [furMirrorX, setFurMirrorX] = useState<boolean>(true);
+  const [furStampScale, setFurStampScale] = useState<number>(1.0);
+  const [furStampWidth, setFurStampWidth] = useState<number>(1.0);
+  const [furStampThickness, setFurStampThickness] = useState<number>(1.0);
+  const [furStampCurve, setFurStampCurve] = useState<number>(0.0);
+  const [furStampFlare, setFurStampFlare] = useState<number>(0.018);
+  const [furCustomColor, setFurCustomColor] = useState<string | null>(null);
+  const [brushPresets, setBrushPresets] = useState<FurBrushPresetRecord[]>([]);
+  const [selectedBrushPresetFile, setSelectedBrushPresetFile] = useState<string>('');
+  const [brushPresetNameInput, setBrushPresetNameInput] = useState<string>('');
+  const [savingBrushPreset, setSavingBrushPreset] = useState<boolean>(false);
+  const [brushPresetStatus, setBrushPresetStatus] = useState<{
+    kind: 'ok' | 'err';
+    text: string;
+  } | null>(null);
+  const brushNameInputRef = useRef<HTMLInputElement | null>(null);
+  const [hoverTargetZone, setHoverTargetZone] = useState<FurZone | null>(null);
+  const activeFurStampColor = furCustomColor ?? furCoatColor;
+  const defaultFlareForStyle = (style: FurTuftStyle): number =>
+    style === 'spiky'
+      ? 0.048
+      : style === 'fluffy'
+        ? 0.022
+        : style === 'long'
+          ? 0.018
+          : style === 'curly'
+            ? 0.014
+            : 0.008;
   const [studioDark, setStudioDark] = useState<boolean>(true);
-  const toolModeRef = useRef<'orbit' | 'placer'>('orbit');
+  const toolModeRef = useRef<'orbit' | 'placer' | 'furStamp'>('orbit');
   toolModeRef.current = toolMode;
   const studioDarkRef = useRef<boolean>(true);
   studioDarkRef.current = studioDark;
+
+  useEffect(() => {
+    setFurCustomColor(null);
+  }, [furCoatColor]);
+
+  useEffect(() => {
+    let active = true;
+    fetchBrushPresets().then((list) => {
+      if (active) setBrushPresets(list);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (toolMode !== 'furStamp') return;
+    let active = true;
+    fetchBrushPresets().then((list) => {
+      if (active) setBrushPresets(list);
+    });
+    return () => {
+      active = false;
+    };
+  }, [toolMode]);
+
+  useEffect(() => {
+    if (!brushPresetStatus) return;
+    const timer = window.setTimeout(() => setBrushPresetStatus(null), 3200);
+    return () => window.clearTimeout(timer);
+  }, [brushPresetStatus]);
+
+  const applyBrushPreset = (preset: FurBrushPresetRecord) => {
+    const s = preset.settings;
+    setFurPaintMode(s.paintMode);
+    setFurTuftStyle(s.tuftStyle);
+    setFurStampForks(s.forks);
+    setFurMirrorX(s.mirrorX);
+    setFurCustomColor(s.customColor);
+    setFurStampScale(s.length);
+    setFurStampWidth(s.width);
+    setFurStampThickness(s.thickness);
+    setFurStampCurve(s.curve);
+    setFurStampFlare(s.flare);
+    setSelectedBrushPresetFile(preset.fileName);
+    setBrushPresetNameInput(preset.name);
+    setBrushPresetStatus({
+      kind: 'ok',
+      text: `Preset dimuat: ${preset.fileName}`,
+    });
+  };
+
+  const handleLoadBrushPresetByFile = (fileName: string) => {
+    setSelectedBrushPresetFile(fileName);
+    if (!fileName) return;
+    const found = brushPresets.find((p) => p.fileName === fileName);
+    if (found) {
+      applyBrushPreset(found);
+    }
+  };
+
+  const handleSaveBrushPreset = async () => {
+    const trimmed = brushPresetNameInput.trim();
+    const identity = buildBrushPresetIdentity(trimmed);
+    if (!trimmed || !identity.slug) {
+      setBrushPresetStatus({
+        kind: 'err',
+        text: 'Namai preset dulu sebelum simpan!',
+      });
+      brushNameInputRef.current?.focus();
+      return;
+    }
+
+    const currentSettings: FurBrushPresetSettings = {
+      paintMode: furPaintMode,
+      tuftStyle: furTuftStyle,
+      forks: furStampForks,
+      mirrorX: furMirrorX,
+      customColor: furCustomColor,
+      length: Number(furStampScale.toFixed(2)),
+      width: Number(furStampWidth.toFixed(2)),
+      thickness: Number(furStampThickness.toFixed(2)),
+      curve: Number(furStampCurve.toFixed(2)),
+      flare: Number(furStampFlare.toFixed(3)),
+    };
+
+    setSavingBrushPreset(true);
+    try {
+      const res = await saveBrushPreset(trimmed, currentSettings);
+      setBrushPresets(res.presets);
+      setSelectedBrushPresetFile(res.preset.fileName);
+      setBrushPresetNameInput(res.preset.name);
+      setBrushPresetStatus({
+        kind: 'ok',
+        text: res.overwritten
+          ? `Menimpa ${res.preset.fileName}`
+          : `Tersimpan: ${res.preset.fileName}`,
+      });
+    } catch (err) {
+      setBrushPresetStatus({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Gagal menyimpan preset.',
+      });
+    } finally {
+      setSavingBrushPreset(false);
+    }
+  };
 
   // Camera state in ref for smooth 60fps orbit without React re-render overhead
   const camRef = useRef({
@@ -80,9 +266,15 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
   const invViewProjRef = useRef<Float32Array>(mat4Identity());
   const dragStateRef = useRef<{
     active: boolean;
-    mode: 'orbit' | 'placer';
+    mode: 'orbit' | 'placer' | 'furComb' | 'furBrush';
     lastX: number;
     lastY: number;
+    stampNodeId?: string;
+    stampAnchor?: Vec3;
+    stampNormal?: Vec3;
+    stampSign?: 1 | -1;
+    baseLength?: number;
+    firstStampCombed?: boolean;
   }>({ active: false, mode: 'orbit', lastX: 0, lastY: 0 });
 
   const rig = useMemo(
@@ -128,6 +320,9 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
     animMode,
     selectedNode,
     onPlacerMove,
+    onStampFurStroke,
+    onCombFurStroke,
+    onEraseFurStrokeAt,
   });
   latestRef.current = {
     compiled,
@@ -136,6 +331,9 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
     animMode,
     selectedNode,
     onPlacerMove,
+    onStampFurStroke,
+    onCombFurStroke,
+    onEraseFurStrokeAt,
   };
 
   // Initialize WebGL2 renderer & rAF loop
@@ -347,6 +545,11 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
     rendererRef.current.updateMeshes(sdfMesh, accMesh, needWire);
   }, [sdfMesh, accMesh, shading]);
 
+  const highlightedFurSet = useMemo(
+    () => new Set(highlightedFurIds),
+    [highlightedFurIds]
+  );
+
   // Upload updated instanced fur buffers
   useEffect(() => {
     if (!rendererRef.current) return;
@@ -355,6 +558,12 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
       compiled.furCoat.params.swayAmount
     );
   }, [furInstances, compiled.furCoat.params.swayAmount]);
+
+  // Fast highlight tint update when fur selection changes without re-uploading full geometry
+  useEffect(() => {
+    if (!rendererRef.current) return;
+    rendererRef.current.updateFurHighlights(furInstances, highlightedFurSet);
+  }, [furInstances, highlightedFurSet]);
 
   const performPlacerRaycast = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
@@ -423,11 +632,215 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
     selectedNode.role !== 'root' &&
     selectedNode.role !== 'folder' &&
     selectedNode.role !== 'fur' &&
+    selectedNode.role !== 'furStroke' &&
     selectedNode.id !== 'body' &&
     selectedNode.shape !== 'stripes';
 
+  const detectFurZoneAtPoint = (
+    pt: Vec3,
+    hitNormal: Vec3,
+    curCompiled: CompiledScene
+  ): FurZone => {
+    const prims = curCompiled.sdfPrims;
+    const bodyPrim = prims.find((p) => p.id === 'body') ?? prims[0];
+    const scaleK = bodyPrim
+      ? Math.max(0.45, Math.abs(bodyPrim.scale[2]) / 0.72)
+      : 1;
+    const bc = bodyPrim?.worldPos ?? ([0, 0, 0] as Vec3);
+    const rs: Vec3 = bodyPrim
+      ? [
+          Math.abs(bodyPrim.scale[0]),
+          Math.abs(bodyPrim.scale[1]),
+          Math.abs(bodyPrim.scale[2]),
+        ]
+      : [0.44, 0.39, 0.72];
+    const autoBib = curCompiled.furCoat.params.manualAutoBib !== false;
+    const autoSkirt = curCompiled.furCoat.params.manualAutoSkirt !== false;
+
+    const headPrims = prims.filter((p) => p.id === 'head' || p.id === 'snout');
+    if (headPrims.length > 0) {
+      const dHead = evaluateSdfDistance(headPrims, pt[0], pt[1], pt[2]);
+      if (dHead < 0.06 * scaleK) {
+        const hc = curCompiled.furCoat.headWorldPos;
+        const hs = curCompiled.furCoat.headScale;
+        if (hc && pt[1] > hc[1] + hs[1] * 0.25 && pt[2] > hc[2] - hs[2] * 0.2) {
+          return 'bangs';
+        }
+        if (hc && pt[1] > hc[1] + hs[1] * 0.65) {
+          return 'crown';
+        }
+        return 'head';
+      }
+    }
+
+    if (autoBib) {
+      const dewlap = prims.filter((p) => p.id === 'dewlap');
+      if (
+        dewlap.length > 0 &&
+        evaluateSdfDistance(dewlap, pt[0], pt[1], pt[2]) < 0.06 * scaleK
+      ) {
+        return 'dewlap';
+      }
+      // Area dada depan (di atas/depan kaki depan, menghadap ke depan) otomatis menjadi Bulu Dada Menggantung
+      if (
+        pt[2] > bc[2] + rs[2] * 0.34 &&
+        pt[1] < bc[1] + rs[1] * 0.65 &&
+        pt[1] > bc[1] - rs[1] * 1.15 &&
+        (hitNormal[2] > 0.22 || Math.abs(pt[0]) < rs[0] * 0.72)
+      ) {
+        return 'dewlap';
+      }
+    }
+
+    const hump = prims.filter((p) => p.id === 'zebu-hump');
+    if (hump.length > 0 && evaluateSdfDistance(hump, pt[0], pt[1], pt[2]) < 0.05 * scaleK) {
+      return 'hump';
+    }
+
+    const frontLeg = prims.filter((p) => p.id === 'legs-front');
+    if (
+      frontLeg.length > 0 &&
+      pt[1] < bc[1] - rs[1] * 0.36 &&
+      evaluateSdfDistance(frontLeg, pt[0], pt[1], pt[2]) < 0.05 * scaleK
+    ) {
+      return 'legFront';
+    }
+
+    const backLeg = prims.filter((p) => p.id === 'legs-back');
+    if (
+      backLeg.length > 0 &&
+      pt[1] < bc[1] - rs[1] * 0.36 &&
+      evaluateSdfDistance(backLeg, pt[0], pt[1], pt[2]) < 0.05 * scaleK
+    ) {
+      return 'legBack';
+    }
+
+    const neck = prims.filter((p) => p.id === 'neck');
+    if (neck.length > 0 && evaluateSdfDistance(neck, pt[0], pt[1], pt[2]) < 0.065 * scaleK) {
+      if (autoBib && (hitNormal[2] > 0.26 || pt[1] < bc[1] + rs[1] * 0.28)) {
+        return 'dewlap';
+      }
+      return 'neck';
+    }
+
+    if (autoSkirt && bodyPrim && pt[1] <= bc[1] + rs[1] * 0.08) {
+      return 'skirt';
+    }
+    return 'body';
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
+
+    // Right or middle mouse drag always orbits camera
+    if (e.button === 2 || e.button === 1) {
+      dragStateRef.current = {
+        active: true,
+        mode: 'orbit',
+        lastX: e.clientX,
+        lastY: e.clientY,
+      };
+      return;
+    }
+
+    if (toolMode === 'furStamp' && e.button === 0 && canvasRef.current) {
+      const rect = canvasRef.current.getBoundingClientRect();
+      const ray = screenPointToWorldRay(
+        e.clientX,
+        e.clientY,
+        rect,
+        invViewProjRef.current
+      );
+      const {
+        compiled: curCompiled,
+        onStampFurStroke: stampCb,
+        onEraseFurStrokeAt: eraseCb,
+      } = latestRef.current;
+      const hit = raymarchSdfSurface(curCompiled.sdfPrims, ray.origin, ray.dir);
+      if (hit.hit) {
+        if (e.altKey) {
+          eraseCb(hit.point);
+          return;
+        }
+        const zone = detectFurZoneAtPoint(hit.point, hit.normal, curCompiled);
+        const isHangingZone = zone === 'dewlap' || zone === 'skirt';
+        const isCenter = Math.abs(hit.point[0]) < 0.045;
+        const useMirror = furMirrorX && !isCenter;
+        const sign: 1 | -1 = useMirror && hit.point[0] < 0 ? -1 : 1;
+
+        const desiredBase: Vec3 = isHangingZone
+          ? [0, -1, 0]
+          : hit.normal[1] < -0.35
+            ? [0, -0.35, -0.94]
+            : [0, -1, -0.18];
+        const gDot = dot3(desiredBase, hit.normal);
+        const tangent: Vec3 = [
+          desiredBase[0] - hit.normal[0] * gDot,
+          desiredBase[1] - hit.normal[1] * gDot,
+          desiredBase[2] - hit.normal[2] * gDot,
+        ];
+        const tangLen = Math.hypot(tangent[0], tangent[1], tangent[2]);
+        let worldSweep: Vec3;
+        if (isHangingZone) {
+          worldSweep = [0, -1, 0];
+        } else if (tangLen > 0.16) {
+          worldSweep = [
+            tangent[0] / tangLen,
+            tangent[1] / tangLen,
+            tangent[2] / tangLen,
+          ];
+        } else {
+          const backFlow: Vec3 = [0, -0.2, -1];
+          const bDot = dot3(backFlow, hit.normal);
+          const backTan: Vec3 = [
+            backFlow[0] - hit.normal[0] * bDot,
+            backFlow[1] - hit.normal[1] * bDot,
+            backFlow[2] - hit.normal[2] * bDot,
+          ];
+          const bLen = Math.hypot(backTan[0], backTan[1], backTan[2]);
+          worldSweep =
+            bLen > 0.08
+              ? [backTan[0] / bLen, backTan[1] / bLen, backTan[2] / bLen]
+              : [0, 0, -1];
+        }
+
+        const canonAnchor: Vec3 = [hit.point[0] * sign, hit.point[1], hit.point[2]];
+        const canonRay: Vec3 = [hit.normal[0] * sign, hit.normal[1], hit.normal[2]];
+        const canonSweep: Vec3 = [worldSweep[0] * sign, worldSweep[1], worldSweep[2]];
+
+        const newId = stampCb({
+          anchorPoint: canonAnchor,
+          rayDir: canonRay,
+          sweepDir: canonSweep,
+          zone,
+          tuftStyle: furTuftStyle,
+          mirrorX: useMirror,
+          length: furStampScale,
+          width: furStampWidth,
+          thickness: furStampThickness,
+          curve: furStampCurve * sign,
+          flare: furStampFlare,
+          forks: furStampForks,
+          hang: isHangingZone ? true : undefined,
+          color: activeFurStampColor,
+        });
+
+        dragStateRef.current = {
+          active: true,
+          mode: furPaintMode === 'brush' ? 'furBrush' : 'furComb',
+          lastX: e.clientX,
+          lastY: e.clientY,
+          stampNodeId: newId,
+          stampAnchor: [...hit.point],
+          stampNormal: [...hit.normal],
+          stampSign: sign,
+          baseLength: furStampScale,
+          firstStampCombed: false,
+        };
+        return;
+      }
+    }
+
     const wantsPlacer =
       canPlacerDrag && (toolMode === 'placer' || e.shiftKey);
 
@@ -454,9 +867,172 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const d = dragStateRef.current;
-    if (!d.active) return;
+    if (!d.active) {
+      if (toolMode === 'furStamp' && canvasRef.current) {
+        const rect = canvasRef.current.getBoundingClientRect();
+        const ray = screenPointToWorldRay(
+          e.clientX,
+          e.clientY,
+          rect,
+          invViewProjRef.current
+        );
+        const { compiled: curCompiled } = latestRef.current;
+        const hit = raymarchSdfSurface(curCompiled.sdfPrims, ray.origin, ray.dir);
+        if (hit.hit) {
+          const z = detectFurZoneAtPoint(hit.point, hit.normal, curCompiled);
+          setHoverTargetZone((prev) => (prev === z ? prev : z));
+        } else {
+          setHoverTargetZone((prev) => (prev === null ? prev : null));
+        }
+      }
+      return;
+    }
 
-    if (d.mode === 'placer') {
+    if (d.mode === 'furBrush' && d.stampAnchor && canvasRef.current) {
+      const rect = canvasRef.current.getBoundingClientRect();
+      const ray = screenPointToWorldRay(
+        e.clientX,
+        e.clientY,
+        rect,
+        invViewProjRef.current
+      );
+      const {
+        compiled: curCompiled,
+        onStampFurStroke: stampCb,
+        onCombFurStroke: combCb,
+      } = latestRef.current;
+      const hit = raymarchSdfSurface(curCompiled.sdfPrims, ray.origin, ray.dir);
+      if (hit.hit) {
+        const dx = hit.point[0] - d.stampAnchor[0];
+        const dy = hit.point[1] - d.stampAnchor[1];
+        const dz = hit.point[2] - d.stampAnchor[2];
+        const dist = Math.hypot(dx, dy, dz);
+        const bodyPrim = curCompiled.sdfPrims.find((p) => p.id === 'body');
+        const scaleK = bodyPrim ? Math.max(0.45, Math.abs(bodyPrim.scale[2]) / 0.72) : 1;
+        const stepThreshold = Math.max(
+          0.06,
+          0.105 *
+            scaleK *
+            Math.min(1.25, furStampScale) *
+            Math.min(1.3, Math.max(0.75, furStampWidth))
+        );
+
+        if (!d.firstStampCombed && d.stampNodeId && dist > 0.025) {
+          const dragDir = normalize3([dx, dy, dz]);
+          const nRoot = d.stampNormal ?? hit.normal;
+          const rawFlow: Vec3 = [
+            dragDir[0] * 0.8 + 0.0,
+            dragDir[1] * 0.8 - 0.25,
+            dragDir[2] * 0.8 - 0.08,
+          ];
+          const rDot = dot3(rawFlow, nRoot);
+          const flatFlow: Vec3 = [
+            rawFlow[0] - nRoot[0] * rDot,
+            rawFlow[1] - nRoot[1] * rDot,
+            rawFlow[2] - nRoot[2] * rDot,
+          ];
+          const flow =
+            Math.hypot(flatFlow[0], flatFlow[1], flatFlow[2]) > 0.06
+              ? normalize3(flatFlow)
+              : dragDir;
+          const sign = d.stampSign ?? 1;
+          combCb(d.stampNodeId, [flow[0] * sign, flow[1], flow[2]]);
+          d.firstStampCombed = true;
+        }
+
+        if (dist >= stepThreshold) {
+          const dragDir = normalize3([dx, dy, dz]);
+          const blendedFlow: Vec3 = [
+            dragDir[0] * 0.78,
+            dragDir[1] * 0.78 - 0.24,
+            dragDir[2] * 0.78 - 0.08,
+          ];
+          const bDot = dot3(blendedFlow, hit.normal);
+          const tanFlow: Vec3 = [
+            blendedFlow[0] - hit.normal[0] * bDot,
+            blendedFlow[1] - hit.normal[1] * bDot,
+            blendedFlow[2] - hit.normal[2] * bDot,
+          ];
+          const worldSweep =
+            Math.hypot(tanFlow[0], tanFlow[1], tanFlow[2]) > 0.08
+              ? normalize3(tanFlow)
+              : dragDir;
+
+          const zone = detectFurZoneAtPoint(hit.point, hit.normal, curCompiled);
+          setHoverTargetZone((prev) => (prev === zone ? prev : zone));
+          const isHangingZone = zone === 'dewlap' || zone === 'skirt';
+          const isCenter = Math.abs(hit.point[0]) < 0.045;
+          const useMirror = furMirrorX && !isCenter;
+          const sign: 1 | -1 = useMirror && hit.point[0] < 0 ? -1 : 1;
+
+          const newId = stampCb({
+            anchorPoint: [hit.point[0] * sign, hit.point[1], hit.point[2]],
+            rayDir: [hit.normal[0] * sign, hit.normal[1], hit.normal[2]],
+            sweepDir: isHangingZone
+              ? [0, -1, 0]
+              : [worldSweep[0] * sign, worldSweep[1], worldSweep[2]],
+            zone,
+            tuftStyle: furTuftStyle,
+            mirrorX: useMirror,
+            length: furStampScale,
+            width: furStampWidth,
+            thickness: furStampThickness,
+            curve: furStampCurve * sign,
+            flare: furStampFlare,
+            forks: furStampForks,
+            hang: isHangingZone ? true : undefined,
+            color: activeFurStampColor,
+            skipUndo: true,
+          });
+          d.stampNodeId = newId;
+          d.stampAnchor = [...hit.point];
+          d.stampNormal = [...hit.normal];
+          d.stampSign = sign;
+          d.firstStampCombed = true;
+        }
+      }
+    } else if (d.mode === 'furComb' && d.stampNodeId && d.stampAnchor && canvasRef.current) {
+      const rect = canvasRef.current.getBoundingClientRect();
+      const ray = screenPointToWorldRay(
+        e.clientX,
+        e.clientY,
+        rect,
+        invViewProjRef.current
+      );
+      const { compiled: curCompiled, onCombFurStroke: combCb } = latestRef.current;
+      const hit = raymarchSdfSurface(curCompiled.sdfPrims, ray.origin, ray.dir);
+      if (hit.hit) {
+        const dx = hit.point[0] - d.stampAnchor[0];
+        const dy = hit.point[1] - d.stampAnchor[1];
+        const dz = hit.point[2] - d.stampAnchor[2];
+        const dist = Math.hypot(dx, dy, dz);
+        if (dist > 0.028) {
+          const rawChord = normalize3([dx, dy, dz]);
+          const nRoot = d.stampNormal ?? hit.normal;
+          const intoRoot = dot3(rawChord, nRoot);
+          let dir: Vec3 = rawChord;
+          if (intoRoot < -0.78) {
+            const nudged: Vec3 = [
+              rawChord[0] - nRoot[0] * (intoRoot + 0.55),
+              rawChord[1] - nRoot[1] * (intoRoot + 0.55),
+              rawChord[2] - nRoot[2] * (intoRoot + 0.55),
+            ];
+            dir =
+              Math.hypot(nudged[0], nudged[1], nudged[2]) > 0.05
+                ? normalize3(nudged)
+                : rawChord;
+          }
+          const sign = d.stampSign ?? 1;
+          const canonSweep: Vec3 = [dir[0] * sign, dir[1], dir[2]];
+          const baseLen = d.baseLength ?? 1.0;
+          const draggedLen = Math.max(
+            baseLen * 0.9,
+            Math.min(2.2, baseLen * (0.9 + dist * 2.2))
+          );
+          combCb(d.stampNodeId, canonSweep, Number(draggedLen.toFixed(2)));
+        }
+      }
+    } else if (d.mode === 'placer') {
       performPlacerRaycast(e.clientX, e.clientY);
     } else {
       const dx = e.clientX - d.lastX;
@@ -519,9 +1095,11 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
+          onPointerLeave={() => setHoverTargetZone(null)}
+          onContextMenu={(e) => e.preventDefault()}
           onWheel={handleWheel}
           className={`w-full h-full block touch-none ${
-            toolMode === 'placer' && canPlacerDrag
+            toolMode === 'furStamp' || (toolMode === 'placer' && canPlacerDrag)
               ? 'cursor-crosshair'
               : 'cursor-grab active:cursor-grabbing'
           }`}
@@ -529,38 +1107,403 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
       )}
 
       {/* Top Floating Studio Controls */}
-      <div className="absolute top-4 left-4 right-4 flex flex-wrap items-center justify-between gap-3 pointer-events-none z-10">
-        <div className="flex items-center gap-2 pointer-events-auto">
-          {/* Orbit vs Placer Surface Drag */}
-          <div className="flex items-center gap-1 p-1 bg-[#18191D]/90 backdrop-blur-sm border border-white/10 rounded-lg">
-            <button
-              type="button"
-              onClick={() => setToolMode('orbit')}
-              className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
-                toolMode === 'orbit'
-                  ? 'bg-[#E58B49] text-[#141518]'
-                  : 'text-neutral-300 hover:text-white'
-              }`}
-            >
-              Orbit Kamera
-            </button>
-            <button
-              type="button"
-              onClick={() => setToolMode('placer')}
-              disabled={!canPlacerDrag}
-              className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
-                toolMode === 'placer' && canPlacerDrag
-                  ? 'bg-[#E58B49] text-[#141518]'
-                  : canPlacerDrag
-                    ? 'text-neutral-300 hover:text-white'
-                    : 'text-neutral-600 cursor-not-allowed'
-              }`}
-              title="Seret node terpilih langsung di atas permukaan induk"
-            >
-              Placer Drag
-            </button>
+      <div className="absolute top-4 left-4 right-4 flex flex-wrap items-start justify-between gap-3 pointer-events-none z-10">
+        <div className="flex flex-col items-start gap-2 pointer-events-auto">
+          <div className="flex items-center gap-2">
+            {/* Orbit vs Placer Surface Drag vs Fur Stamp */}
+            <div className="flex items-center gap-1 p-1 bg-[#18191D]/90 backdrop-blur-sm border border-white/10 rounded-lg">
+              <button
+                type="button"
+                onClick={() => setToolMode('orbit')}
+                className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                  toolMode === 'orbit'
+                    ? 'bg-[#E58B49] text-[#141518]'
+                    : 'text-neutral-300 hover:text-white'
+                }`}
+              >
+                Orbit Kamera
+              </button>
+              <button
+                type="button"
+                onClick={() => setToolMode('placer')}
+                disabled={!canPlacerDrag}
+                className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                  toolMode === 'placer' && canPlacerDrag
+                    ? 'bg-[#E58B49] text-[#141518]'
+                    : canPlacerDrag
+                      ? 'text-neutral-300 hover:text-white'
+                      : 'text-neutral-600 cursor-not-allowed'
+                }`}
+                title="Seret node terpilih langsung di atas permukaan induk"
+              >
+                Placer Drag
+              </button>
+              <button
+                type="button"
+                onClick={() => setToolMode('furStamp')}
+                className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                  toolMode === 'furStamp'
+                    ? 'bg-[#E58B49] text-[#141518]'
+                    : 'text-neutral-300 hover:text-white'
+                }`}
+                title="Lukis atau tempel bulu langsung di permukaan badan"
+              >
+                Kuas Bulu
+              </button>
+            </div>
+
+            {/* Undo shortcut button */}
+            {canUndo && (
+              <button
+                type="button"
+                onClick={onUndo}
+                className="px-2.5 py-1.5 bg-[#18191D]/90 backdrop-blur-sm border border-white/10 rounded-lg text-xs font-medium text-neutral-200 hover:text-white hover:bg-white/10 flex items-center gap-1.5 transition-colors"
+                title="Urungkan perubahan terakhir (Ctrl+Z)"
+              >
+                <Undo2 className="w-3.5 h-3.5 text-[#E58B49]" />
+                <span>Undo</span>
+              </button>
+            )}
           </div>
 
+          {/* Fur Brush Palette Bar */}
+          {toolMode === 'furStamp' && (() => {
+            const pendingId = buildBrushPresetIdentity(brushPresetNameInput);
+            const willOverwrite =
+              Boolean(pendingId.fileName) &&
+              brushPresets.some((p) => p.fileName === pendingId.fileName);
+
+            return (
+            <div className="flex flex-col gap-1.5 p-2 bg-[#18191D]/94 backdrop-blur-sm border border-[#E58B49]/35 rounded-lg shadow-lg max-w-[820px]">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-0.5 bg-black/30 p-0.5 rounded border border-white/8">
+                  <button
+                    type="button"
+                    onClick={() => setFurPaintMode('brush')}
+                    className={`px-2 py-1 text-[11px] font-medium rounded transition-colors whitespace-nowrap ${
+                      furPaintMode === 'brush'
+                        ? 'bg-[#E58B49] text-[#141518]'
+                        : 'text-neutral-300 hover:text-white'
+                    }`}
+                    title="Seret di kulit untuk melukis deretan bulu mengikuti arah kuas"
+                  >
+                    Kuas
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFurPaintMode('single')}
+                    className={`px-2 py-1 text-[11px] font-medium rounded transition-colors whitespace-nowrap ${
+                      furPaintMode === 'single'
+                        ? 'bg-[#E58B49] text-[#141518]'
+                        : 'text-neutral-300 hover:text-white'
+                    }`}
+                    title="Klik & tarik untuk menempel 1 jumbai lalu mengatur arah & panjangnya"
+                  >
+                    1x Sisir
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-0.5 bg-black/30 p-0.5 rounded border border-white/8">
+                  {(
+                    [
+                      { id: 'short', label: 'Pendek' },
+                      { id: 'long', label: 'Panjang' },
+                      { id: 'spiky', label: 'Runcing' },
+                      { id: 'curly', label: 'Ikal' },
+                      { id: 'fluffy', label: 'Gembul' },
+                    ] as { id: FurTuftStyle; label: string }[]
+                  ).map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => {
+                        setFurTuftStyle(st.id);
+                        setFurStampFlare(defaultFlareForStyle(st.id));
+                      }}
+                      className={`px-2 py-1 text-[11px] font-medium rounded transition-colors whitespace-nowrap ${
+                        furTuftStyle === st.id
+                          ? 'bg-[#E58B49] text-[#141518]'
+                          : 'text-neutral-300 hover:text-white'
+                      }`}
+                    >
+                      {st.label}
+                    </button>
+                  ))}
+                </div>
+
+                <label className="flex items-center gap-1 bg-black/30 px-1.5 py-0.5 rounded border border-white/10">
+                  <span className="text-[10px] text-neutral-400 whitespace-nowrap">
+                    Helai
+                  </span>
+                  <select
+                    value={furStampForks}
+                    onChange={(e) =>
+                      setFurStampForks(Number(e.target.value) as 1 | 2 | 3 | 4)
+                    }
+                    className="bg-[#212329] text-[11px] font-medium text-neutral-100 rounded px-1.5 py-0.5 border border-white/10 focus:outline-none focus:border-[#E58B49] cursor-pointer"
+                    title="Jumlah helai per cap jumbai (1 = hemat tris)"
+                    aria-label="Jumlah helai kuas bulu"
+                  >
+                    <option value={1}>1 Helai</option>
+                    <option value={2}>2 Helai</option>
+                    <option value={3}>3 Helai</option>
+                    <option value={4}>4 Helai</option>
+                  </select>
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() => setFurMirrorX((v) => !v)}
+                  className={`px-2 py-1 text-[11px] font-medium rounded border flex items-center gap-1 transition-colors whitespace-nowrap ${
+                    furMirrorX
+                      ? 'bg-[#E58B49]/20 border-[#E58B49]/60 text-[#F4B684]'
+                      : 'bg-white/4 border-white/10 text-neutral-400 hover:text-white'
+                  }`}
+                  title="Mirror otomatis kiri-kanan saat menempel bulu"
+                >
+                  <FlipHorizontal2 className="w-3 h-3" />
+                  <span>Mirror</span>
+                </button>
+
+                <input
+                  type="color"
+                  value={activeFurStampColor}
+                  onChange={(e) => setFurCustomColor(e.target.value)}
+                  className="w-5 h-5 rounded bg-transparent border border-white/15 cursor-pointer"
+                  title="Warna kuas bulu"
+                  aria-label="Warna kuas bulu"
+                />
+
+                {selectedNode?.role === 'furStroke' && selectedNode.furStrokeParams?.manual && (
+                  <button
+                    type="button"
+                    onClick={() => onDeleteSelected(selectedNode.id)}
+                    className="px-2 py-1 text-[11px] font-medium rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-200 flex items-center gap-1 transition-colors whitespace-nowrap"
+                    title="Hapus jumbai manual terpilih"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Hapus</span>
+                  </button>
+                )}
+
+                {hoverTargetZone && (() => {
+                  const zoneTextMap: Record<FurZone, string> = {
+                    bangs: 'Jambul',
+                    crown: 'Mahkota',
+                    head: 'Kepala',
+                    neck: 'Leher',
+                    dewlap: 'Bulu Dada (Ngegantung)',
+                    body: 'Badan',
+                    hump: 'Punuk',
+                    skirt: 'Bulu Rok (Ngegantung)',
+                    legFront: 'Kaki Depan',
+                    legBack: 'Kaki Belakang',
+                  };
+                  const isHangingTarget =
+                    hoverTargetZone === 'dewlap' || hoverTargetZone === 'skirt';
+                  return (
+                    <span
+                      className={`px-2 py-0.5 rounded border text-[10px] font-medium whitespace-nowrap ${
+                        isHangingTarget
+                          ? 'bg-emerald-500/18 border-emerald-400/45 text-emerald-200'
+                          : 'bg-white/6 border-white/12 text-neutral-300'
+                      }`}
+                    >
+                      Incar: {zoneTextMap[hoverTargetZone]}
+                    </span>
+                  );
+                })()}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-1 border-t border-white/8">
+                <label className="flex items-center gap-1.5">
+                  <span className="text-[10px] text-neutral-400 whitespace-nowrap">Panjang</span>
+                  <input
+                    type="range"
+                    min={0.4}
+                    max={2.4}
+                    step={0.05}
+                    value={furStampScale}
+                    onChange={(e) => setFurStampScale(parseFloat(e.target.value))}
+                    className="w-16 studio-slider"
+                  />
+                  <span className="text-[10px] font-mono-tabular text-neutral-300 w-7">
+                    {furStampScale.toFixed(2)}
+                  </span>
+                </label>
+
+                <label className="flex items-center gap-1.5">
+                  <span className="text-[10px] text-neutral-400 whitespace-nowrap">Lebar</span>
+                  <input
+                    type="range"
+                    min={0.4}
+                    max={2.0}
+                    step={0.05}
+                    value={furStampWidth}
+                    onChange={(e) => setFurStampWidth(parseFloat(e.target.value))}
+                    className="w-16 studio-slider"
+                  />
+                  <span className="text-[10px] font-mono-tabular text-neutral-300 w-7">
+                    {furStampWidth.toFixed(2)}
+                  </span>
+                </label>
+
+                <label className="flex items-center gap-1.5">
+                  <span className="text-[10px] text-neutral-400 whitespace-nowrap">Tebal</span>
+                  <input
+                    type="range"
+                    min={0.35}
+                    max={1.8}
+                    step={0.05}
+                    value={furStampThickness}
+                    onChange={(e) => setFurStampThickness(parseFloat(e.target.value))}
+                    className="w-16 studio-slider"
+                  />
+                  <span className="text-[10px] font-mono-tabular text-neutral-300 w-7">
+                    {furStampThickness.toFixed(2)}
+                  </span>
+                </label>
+
+                <label className="flex items-center gap-1.5">
+                  <span className="text-[10px] text-neutral-400 whitespace-nowrap">Lengkung</span>
+                  <input
+                    type="range"
+                    min={-0.6}
+                    max={0.6}
+                    step={0.02}
+                    value={furStampCurve}
+                    onChange={(e) => setFurStampCurve(parseFloat(e.target.value))}
+                    className="w-16 studio-slider"
+                  />
+                  <span className="text-[10px] font-mono-tabular text-neutral-300 w-8">
+                    {furStampCurve >= 0 ? `+${furStampCurve.toFixed(2)}` : furStampCurve.toFixed(2)}
+                  </span>
+                </label>
+
+                <label className="flex items-center gap-1.5">
+                  <span className="text-[10px] text-neutral-400 whitespace-nowrap">Mekar</span>
+                  <input
+                    type="range"
+                    min={0.0}
+                    max={0.08}
+                    step={0.002}
+                    value={furStampFlare}
+                    onChange={(e) => setFurStampFlare(parseFloat(e.target.value))}
+                    className="w-16 studio-slider"
+                  />
+                  <span className="text-[10px] font-mono-tabular text-neutral-300 w-9">
+                    {furStampFlare.toFixed(3)}
+                  </span>
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFurStampForks(1);
+                    setFurStampScale(1.0);
+                    setFurStampWidth(1.0);
+                    setFurStampThickness(1.0);
+                    setFurStampCurve(0.0);
+                    setFurStampFlare(defaultFlareForStyle(furTuftStyle));
+                    setFurCustomColor(null);
+                  }}
+                  className="px-1.5 py-0.5 text-[10px] text-neutral-400 hover:text-white bg-white/4 hover:bg-white/10 rounded border border-white/8 flex items-center gap-1 transition-colors"
+                  title="Reset setelan ukuran, helai & bentuk kuas bulu"
+                >
+                  <RotateCcw className="w-2.5 h-2.5" />
+                  <span>Reset</span>
+                </button>
+              </div>
+
+              {/* Row 3: Preset Kuas (Load & Save modekuas_<nama>.json) */}
+              <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-white/8">
+                <div className="flex items-center gap-1.5">
+                  <FolderOpen className="w-3 h-3 text-[#E58B49] shrink-0" />
+                  <span className="text-[10px] text-neutral-400 whitespace-nowrap">
+                    Preset
+                  </span>
+                  <select
+                    value={selectedBrushPresetFile}
+                    onChange={(e) => handleLoadBrushPresetByFile(e.target.value)}
+                    className="bg-[#212329] text-[11px] text-neutral-100 rounded px-2 py-1 border border-white/10 focus:outline-none focus:border-[#E58B49] max-w-[210px] cursor-pointer"
+                    title="Pilih preset untuk langsung memuat semua setelan kuas bulu"
+                    aria-label="Load preset kuas bulu"
+                  >
+                    <option value="">
+                      {brushPresets.length > 0
+                        ? '-- Load Preset Kuas --'
+                        : '-- Belum Ada Preset --'}
+                    </option>
+                    {brushPresets.map((p) => (
+                      <option key={p.fileName} value={p.fileName}>
+                        {p.name} ({p.fileName})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <input
+                    ref={brushNameInputRef}
+                    type="text"
+                    value={brushPresetNameInput}
+                    onChange={(e) => setBrushPresetNameInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleSaveBrushPreset();
+                      }
+                    }}
+                    placeholder="Namai preset (wajib)..."
+                    className="bg-[#212329] text-[11px] text-neutral-100 placeholder-neutral-500 rounded px-2 py-1 border border-white/10 focus:outline-none focus:border-[#E58B49] w-40"
+                    aria-label="Nama preset kuas bulu"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveBrushPreset}
+                    disabled={savingBrushPreset}
+                    className={`px-2 py-1 text-[11px] font-medium rounded border flex items-center gap-1 transition-colors whitespace-nowrap ${
+                      willOverwrite
+                        ? 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-400/50 text-amber-200'
+                        : 'bg-[#E58B49]/20 hover:bg-[#E58B49]/30 border-[#E58B49]/50 text-[#F4B684]'
+                    } disabled:opacity-50`}
+                    title={
+                      pendingId.fileName
+                        ? willOverwrite
+                          ? `Simpan & timpa ${pendingId.fileName}`
+                          : `Simpan sebagai ${pendingId.fileName}`
+                        : 'Isi nama preset dulu untuk menyimpan ke modekuas_<nama>.json'
+                    }
+                  >
+                    <Save className="w-3 h-3" />
+                    <span>{savingBrushPreset ? 'Menyimpan...' : willOverwrite ? 'Timpa' : 'Simpan'}</span>
+                  </button>
+                </div>
+
+                {pendingId.fileName && !brushPresetStatus && (
+                  <span className="text-[10px] font-mono-tabular text-neutral-500 truncate max-w-[190px]">
+                    → {pendingId.fileName}
+                  </span>
+                )}
+
+                {brushPresetStatus && (
+                  <span
+                    className={`text-[10px] font-medium whitespace-nowrap ${
+                      brushPresetStatus.kind === 'err'
+                        ? 'text-rose-300'
+                        : 'text-emerald-300'
+                    }`}
+                  >
+                    {brushPresetStatus.text}
+                  </span>
+                )}
+              </div>
+            </div>
+            );
+          })()}
+        </div>
+
+        <div className="flex items-center gap-2 pointer-events-auto">
           {/* Shading Mode */}
           <div className="flex items-center gap-1 p-1 bg-[#18191D]/90 backdrop-blur-sm border border-white/10 rounded-lg">
             {(
@@ -750,11 +1693,27 @@ export const ViewportCanvas: React.FC<ViewportCanvasProps> = ({
         </div>
 
         <div className="px-3.5 py-1 rounded-lg bg-[#18191D]/85 backdrop-blur-sm border border-white/10 text-[11px] text-neutral-200 flex items-center gap-3 whitespace-nowrap">
-          <span>Drag: Orbit</span>
-          <span aria-hidden="true" className="text-neutral-500">·</span>
-          <span>Scroll: Zoom</span>
-          <span aria-hidden="true" className="text-neutral-500">·</span>
-          <span>Shift + Drag / Placer Drag: Tempel ke Permukaan Induk</span>
+          {toolMode === 'furStamp' ? (
+            <>
+              <span>
+                {furPaintMode === 'brush'
+                  ? 'Klik / Geser: Lukis Bulu'
+                  : 'Klik+Geser: Tempel & Arahkan'}
+              </span>
+              <span aria-hidden="true" className="text-neutral-500">·</span>
+              <span>Alt+Klik: Hapus</span>
+              <span aria-hidden="true" className="text-neutral-500">·</span>
+              <span>Klik Kanan: Putar Kamera</span>
+            </>
+          ) : (
+            <>
+              <span>Drag: Orbit</span>
+              <span aria-hidden="true" className="text-neutral-500">·</span>
+              <span>Scroll: Zoom</span>
+              <span aria-hidden="true" className="text-neutral-500">·</span>
+              <span>Shift + Drag / Placer Drag: Tempel ke Permukaan Induk</span>
+            </>
+          )}
           <span aria-hidden="true" className="text-neutral-500">·</span>
           <span className="font-mono-tabular text-neutral-400">
             {totalQuads.toLocaleString()} quads · {totalTris.toLocaleString()} tris

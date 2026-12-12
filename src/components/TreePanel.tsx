@@ -1,5 +1,7 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
+  Check,
+  CheckSquare,
   ChevronDown,
   ChevronRight,
   Crosshair,
@@ -19,13 +21,16 @@ import {
   Trash2,
   Upload,
   Wind,
+  X,
 } from 'lucide-react';
+import { PRIMARY_FUR_CATEGORY_OPTIONS } from '../data/furPresets';
 import type { SpecialOverrideEntry } from '../data/presetPersistence';
-import type { AnimalNode } from '../types/animal';
+import type { AnimalNode, FurZone } from '../types/animal';
 
 interface TreePanelProps {
   root: AnimalNode;
   selectedId: string;
+  selectedFurIds: string[];
   presetLabel: string;
   customSpecials: SpecialOverrideEntry[];
   activeSpecialId: string;
@@ -34,6 +39,9 @@ interface TreePanelProps {
   savingBase: boolean;
   nativeStorageDir?: string;
   onSelect: (id: string) => void;
+  onChangeSelectedFurIds: (ids: string[]) => void;
+  onAssignFurCategory: (strokeIds: string[], zone: FurZone) => void;
+  onDeleteFurStrokes: (strokeIds: string[]) => void;
   onToggleEnabled: (id: string) => void;
   onAddNode: (
     kind: 'merger' | 'cutter' | 'placerAccessory' | 'spot' | 'furTuft' | 'furCoat' | 'furStroke',
@@ -47,6 +55,19 @@ interface TreePanelProps {
   onImportJsonFile: (file: File) => void;
   onOpenJsonFolder?: () => void;
 }
+
+const ZONE_BADGE_LABEL: Record<FurZone, string> = {
+  bangs: 'Jambul',
+  crown: 'Mahkota',
+  head: 'Kepala',
+  neck: 'Leher',
+  body: 'Badan',
+  skirt: 'Rok',
+  hump: 'Punuk',
+  dewlap: 'Gelambir',
+  legFront: 'Kaki Dpn',
+  legBack: 'Kaki Blk',
+};
 
 function getRoleIcon(node: AnimalNode) {
   if (node.role === 'root') return <Layers className="w-3.5 h-3.5 text-[#E58B49]" />;
@@ -74,7 +95,10 @@ function getRoleLabel(node: AnimalNode): string {
   if (node.role === 'root') return 'Root';
   if (node.role === 'folder') return 'Folder';
   if (node.role === 'fur') return 'Bulu';
-  if (node.role === 'furStroke') return 'Goresan';
+  if (node.role === 'furStroke') {
+    const z = node.furStrokeParams?.zone;
+    return z ? ZONE_BADGE_LABEL[z] : 'Goresan';
+  }
   if (node.role === 'pattern') return node.shape === 'stripes' ? 'Belang' : 'Totol';
   if (node.role === 'accessory') return node.placer.enabled ? 'Placer' : 'Mesh';
   if (node.op === 'smoothSubtract') return 'Cutter';
@@ -82,9 +106,29 @@ function getRoleLabel(node: AnimalNode): string {
   return 'Union';
 }
 
+function collectDescendantFurIds(node: AnimalNode, out: string[] = []): string[] {
+  if (node.role === 'furStroke') {
+    out.push(node.id);
+  }
+  for (const ch of node.children) {
+    collectDescendantFurIds(ch, out);
+  }
+  return out;
+}
+
+function findNodeInTree(node: AnimalNode, id: string): AnimalNode | null {
+  if (node.id === id) return node;
+  for (const ch of node.children) {
+    const f = findNodeInTree(ch, id);
+    if (f) return f;
+  }
+  return null;
+}
+
 export const TreePanel: React.FC<TreePanelProps> = ({
   root,
   selectedId,
+  selectedFurIds,
   presetLabel,
   customSpecials,
   activeSpecialId,
@@ -93,6 +137,9 @@ export const TreePanel: React.FC<TreePanelProps> = ({
   savingBase,
   nativeStorageDir,
   onSelect,
+  onChangeSelectedFurIds,
+  onAssignFurCategory,
+  onDeleteFurStrokes,
   onToggleEnabled,
   onAddNode,
   onSelectSpecial,
@@ -106,21 +153,148 @@ export const TreePanel: React.FC<TreePanelProps> = ({
   const [collapsedIds, setCollapsedIds] = useState<Record<string, boolean>>({});
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const jsonImportRef = useRef<HTMLInputElement | null>(null);
+  const lastFurClickIdRef = useRef<string | null>(null);
+
+  const selectedFurSet = useMemo(
+    () => new Set(selectedFurIds),
+    [selectedFurIds]
+  );
+
+  const visibleFurOrder = useMemo(() => {
+    const order: string[] = [];
+    const walk = (n: AnimalNode) => {
+      if (n.role === 'furStroke') order.push(n.id);
+      if (n.children.length > 0 && !collapsedIds[n.id]) {
+        for (const ch of n.children) walk(ch);
+      }
+    };
+    walk(root);
+    return order;
+  }, [root, collapsedIds]);
+
+  const activeFurNodes = useMemo(() => {
+    const targetIds =
+      selectedFurIds.length > 0
+        ? selectedFurIds
+        : (() => {
+            const single = findNodeInTree(root, selectedId);
+            return single?.role === 'furStroke' ? [single.id] : [];
+          })();
+    const nodes: AnimalNode[] = [];
+    for (const id of targetIds) {
+      const n = findNodeInTree(root, id);
+      if (n && n.role === 'furStroke') nodes.push(n);
+    }
+    return nodes;
+  }, [root, selectedId, selectedFurIds]);
+
+  const actionFurIds = useMemo(
+    () => activeFurNodes.map((n) => n.id),
+    [activeFurNodes]
+  );
+
+  const uniformFolderId = useMemo<string | null>(() => {
+    if (activeFurNodes.length === 0) return null;
+    const firstZone = activeFurNodes[0].furStrokeParams?.zone ?? null;
+    if (!firstZone) return null;
+    const targetFolder =
+      PRIMARY_FUR_CATEGORY_OPTIONS.find((o) =>
+        o.zone === firstZone ||
+        (o.zone === 'bangs' && firstZone === 'crown') ||
+        (o.zone === 'neck' && firstZone === 'dewlap') ||
+        (o.zone === 'body' && firstZone === 'hump') ||
+        (o.zone === 'legFront' && firstZone === 'legBack')
+      )?.folderId ?? null;
+    if (!targetFolder) return null;
+    const allMatch = activeFurNodes.every((n) => {
+      const z = n.furStrokeParams?.zone;
+      if (!z) return false;
+      return (
+        PRIMARY_FUR_CATEGORY_OPTIONS.find(
+          (o) =>
+            o.zone === z ||
+            (o.zone === 'bangs' && z === 'crown') ||
+            (o.zone === 'neck' && z === 'dewlap') ||
+            (o.zone === 'body' && z === 'hump') ||
+            (o.zone === 'legFront' && z === 'legBack')
+        )?.folderId === targetFolder
+      );
+    });
+    return allMatch ? targetFolder : null;
+  }, [activeFurNodes]);
 
   const toggleCollapse = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     setCollapsedIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
+  const toggleFurId = (id: string, shiftKey = false) => {
+    if (shiftKey && lastFurClickIdRef.current) {
+      const a = visibleFurOrder.indexOf(lastFurClickIdRef.current);
+      const b = visibleFurOrder.indexOf(id);
+      if (a !== -1 && b !== -1) {
+        const [lo, hi] = a <= b ? [a, b] : [b, a];
+        const nextSet = new Set(selectedFurIds);
+        for (let i = lo; i <= hi; i++) {
+          nextSet.add(visibleFurOrder[i]);
+        }
+        onChangeSelectedFurIds(Array.from(nextSet));
+        lastFurClickIdRef.current = id;
+        onSelect(id);
+        return;
+      }
+    }
+    const exists = selectedFurSet.has(id);
+    const next = exists
+      ? selectedFurIds.filter((x) => x !== id)
+      : [...selectedFurIds, id];
+    onChangeSelectedFurIds(next);
+    lastFurClickIdRef.current = id;
+    if (!exists) onSelect(id);
+  };
+
+  const handleRowClick = (node: AnimalNode, e: React.MouseEvent) => {
+    if (node.role === 'furStroke') {
+      if (e.ctrlKey || e.metaKey) {
+        toggleFurId(node.id, false);
+        return;
+      }
+      if (e.shiftKey) {
+        toggleFurId(node.id, true);
+        return;
+      }
+      lastFurClickIdRef.current = node.id;
+      if (selectedFurIds.length > 0) {
+        onChangeSelectedFurIds([]);
+      }
+      onSelect(node.id);
+      return;
+    }
+
+    if (selectedFurIds.length > 0 && !e.ctrlKey && !e.metaKey) {
+      onChangeSelectedFurIds([]);
+    }
+    onSelect(node.id);
+  };
+
   const renderNode = (node: AnimalNode, depth: number) => {
     const hasChildren = node.children.length > 0;
     const isCollapsed = !!collapsedIds[node.id];
     const isSelected = selectedId === node.id;
+    const isFurStroke = node.role === 'furStroke';
+    const isMultiChecked = isFurStroke && selectedFurSet.has(node.id);
+    const descendantFurIds =
+      node.role === 'folder' || node.role === 'fur'
+        ? collectDescendantFurIds(node)
+        : [];
+    const allFolderSelected =
+      descendantFurIds.length > 0 &&
+      descendantFurIds.every((id) => selectedFurSet.has(id));
 
     return (
       <div key={node.id}>
         <div
-          onClick={() => onSelect(node.id)}
+          onClick={(e) => handleRowClick(node, e)}
           role="button"
           tabIndex={0}
           onKeyDown={(e) => {
@@ -129,11 +303,13 @@ export const TreePanel: React.FC<TreePanelProps> = ({
               onSelect(node.id);
             }
           }}
-          style={{ paddingLeft: `${8 + depth * 14}px` }}
+          style={{ paddingLeft: `${8 + depth * 12}px` }}
           className={`group flex items-center justify-between pr-2 py-1.5 text-xs cursor-pointer select-none transition-colors duration-100 rounded ${
-            isSelected
-              ? 'bg-[#E58B49]/18 text-white'
-              : 'text-neutral-300 hover:bg-white/5 hover:text-white'
+            isMultiChecked
+              ? 'bg-[#E58B49]/26 text-white ring-1 ring-inset ring-[#E58B49]/75'
+              : isSelected
+                ? 'bg-[#E58B49]/18 text-white'
+                : 'text-neutral-300 hover:bg-white/5 hover:text-white'
           }`}
         >
           <div className="flex items-center gap-1.5 min-w-0">
@@ -150,11 +326,37 @@ export const TreePanel: React.FC<TreePanelProps> = ({
                   <ChevronDown className="w-3 h-3" />
                 )}
               </button>
+            ) : isFurStroke ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleFurId(node.id, e.shiftKey);
+                }}
+                className={`w-3.5 h-3.5 rounded-[3px] border flex items-center justify-center shrink-0 transition-colors ${
+                  isMultiChecked
+                    ? 'bg-[#E58B49] border-[#E58B49]'
+                    : 'bg-black/30 border-white/25 hover:border-[#E58B49]/80'
+                }`}
+                title="Centang untuk pilih beberapa bulu sekaligus (Shift+Klik untuk rentang)"
+                aria-label={`Pilih ${node.name}`}
+              >
+                {isMultiChecked && (
+                  <Check className="w-2.5 h-2.5 text-[#141518]" strokeWidth={3} />
+                )}
+              </button>
             ) : (
               <span className="w-4 shrink-0" />
             )}
 
-            <span className="shrink-0">{getRoleIcon(node)}</span>
+            {isFurStroke ? (
+              <span
+                className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/25"
+                style={{ backgroundColor: node.color }}
+              />
+            ) : (
+              <span className="shrink-0">{getRoleIcon(node)}</span>
+            )}
 
             <span
               className={`truncate font-medium ${
@@ -165,7 +367,37 @@ export const TreePanel: React.FC<TreePanelProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0 ml-2">
+          <div className="flex items-center gap-1 shrink-0 ml-1.5">
+            {descendantFurIds.length > 0 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (allFolderSelected) {
+                    const drop = new Set(descendantFurIds);
+                    onChangeSelectedFurIds(selectedFurIds.filter((id) => !drop.has(id)));
+                  } else {
+                    const merged = new Set([...selectedFurIds, ...descendantFurIds]);
+                    onChangeSelectedFurIds(Array.from(merged));
+                    setCollapsedIds((prev) => ({ ...prev, [node.id]: false }));
+                  }
+                }}
+                className={`p-0.5 rounded transition-colors ${
+                  allFolderSelected
+                    ? 'text-[#E58B49] bg-[#E58B49]/15'
+                    : 'text-neutral-500 opacity-0 group-hover:opacity-100 hover:text-[#E58B49] hover:bg-white/10'
+                }`}
+                title={
+                  allFolderSelected
+                    ? `Batal pilih semua bulu di ${node.name}`
+                    : `Pilih semua bulu (${descendantFurIds.length}) di ${node.name}`
+                }
+                aria-label={`Pilih semua bulu di ${node.name}`}
+              >
+                <CheckSquare className="w-3 h-3" />
+              </button>
+            )}
+
             <span className="text-[10px] text-neutral-500 hidden sm:inline">
               {getRoleLabel(node)}
             </span>
@@ -220,11 +452,85 @@ export const TreePanel: React.FC<TreePanelProps> = ({
             Hirarki Induk · Merger · Cutter · Placer
           </p>
         </div>
+        {selectedFurIds.length > 0 && (
+          <span className="px-1.5 py-0.5 rounded bg-[#E58B49]/20 border border-[#E58B49]/50 text-[10px] font-semibold text-[#F6BE8F]">
+            {selectedFurIds.length} dipilih
+          </span>
+        )}
       </div>
 
       <div className="flex-1 overflow-y-auto studio-scroll p-2 space-y-0.5">
         {renderNode(root, 0)}
       </div>
+
+      {/* Bulk / Single Fur Category & Folder Mover */}
+      {actionFurIds.length > 0 && (
+        <div className="px-3 py-2.5 border-t border-[#E58B49]/35 bg-[#1D1B1A] space-y-2">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[11px] font-semibold text-[#F6BE8F] truncate">
+              {selectedFurIds.length > 0
+                ? `Jadikan Kategori (${actionFurIds.length} bulu)`
+                : 'Pindah Kategori Bulu'}
+            </span>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => onDeleteFurStrokes(actionFurIds)}
+                className="px-1.5 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-[10px] font-medium text-rose-200 flex items-center gap-1 transition-colors"
+                title="Hapus bulu terpilih"
+              >
+                <Trash2 className="w-2.5 h-2.5" />
+                <span>Hapus</span>
+              </button>
+              {selectedFurIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onChangeSelectedFurIds([])}
+                  className="p-0.5 rounded bg-white/5 hover:bg-white/12 text-neutral-400 hover:text-white transition-colors"
+                  title="Batal pilih banyak"
+                  aria-label="Batal pilih banyak"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1">
+            {PRIMARY_FUR_CATEGORY_OPTIONS.map((opt) => {
+              const isCurrent = uniformFolderId === opt.folderId;
+              return (
+                <button
+                  key={opt.zone}
+                  type="button"
+                  onClick={() => {
+                    onAssignFurCategory(actionFurIds, opt.zone);
+                    setCollapsedIds((prev) => ({
+                      ...prev,
+                      'fur-coat': false,
+                      [opt.folderId]: false,
+                    }));
+                  }}
+                  className={`px-2 py-1 rounded text-[10px] font-medium text-left truncate border transition-colors ${
+                    isCurrent
+                      ? 'bg-[#E58B49] border-[#E58B49] text-[#141518] font-semibold'
+                      : 'bg-white/5 hover:bg-[#E58B49]/18 border-white/10 hover:border-[#E58B49]/50 text-neutral-200 hover:text-white'
+                  }`}
+                  title={`Pindahkan ke folder ${opt.folderName}`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {selectedFurIds.length === 0 && (
+            <p className="text-[10px] text-neutral-400 leading-tight">
+              Centang kotak di kiri nama bulu untuk pilih banyak sekaligus.
+            </p>
+          )}
+        </div>
+      )}
 
       {/* Permanent JSON & Special Override Controls */}
       <div className="px-3 py-2.5 border-t border-white/8 bg-[#16171B] space-y-2">

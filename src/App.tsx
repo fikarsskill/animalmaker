@@ -19,6 +19,11 @@ import {
   type SpecialOverrideEntry,
 } from './data/presetPersistence';
 import {
+  createManualFurStrokeNode,
+  getFurCategoryOption,
+  moveFurStrokesToCategory,
+} from './data/furPresets';
+import {
   appendChildById,
   createNewNodeTemplate,
   createPresetTree,
@@ -87,7 +92,14 @@ import { SceneViewport, type SceneCameraSnapshot } from './components/SceneViewp
 import { SpecialSaveModal } from './components/SpecialSaveModal';
 import { TreePanel } from './components/TreePanel';
 import { ViewportCanvas } from './components/ViewportCanvas';
-import type { AnimalNode, AnimationMode, ShadingMode, Vec3 } from './types/animal';
+import type {
+  AnimalNode,
+  AnimationMode,
+  FurTuftStyle,
+  FurZone,
+  ShadingMode,
+  Vec3,
+} from './types/animal';
 import type {
   AppWorkspaceMode,
   SceneActor,
@@ -96,6 +108,35 @@ import type {
 } from './types/scene';
 
 const MAX_SCENE_ACTORS = 16;
+
+function findFurCoatNode(node: AnimalNode): AnimalNode | null {
+  if (node.role === 'fur') return node;
+  for (const ch of node.children) {
+    const found = findFurCoatNode(ch);
+    if (found) return found;
+  }
+  return null;
+}
+
+function collectManualFurStrokes(node: AnimalNode, out: AnimalNode[] = []): AnimalNode[] {
+  if (node.role === 'furStroke' && node.furStrokeParams?.manual) {
+    out.push(node);
+  }
+  for (const ch of node.children) {
+    collectManualFurStrokes(ch, out);
+  }
+  return out;
+}
+
+function collectFurStrokeIdsInSubtree(node: AnimalNode, out: string[] = []): string[] {
+  if (node.role === 'furStroke') {
+    out.push(node.id);
+  }
+  for (const ch of node.children) {
+    collectFurStrokeIdsInSubtree(ch, out);
+  }
+  return out;
+}
 
 export default function App() {
   const initialPreset = useMemo(() => createPresetTree(DEFAULT_PRESET_ID), []);
@@ -123,6 +164,38 @@ export default function App() {
     })
   );
   const [selectedId, setSelectedId] = useState<string>(initialPreset.meta.defaultSelectedId);
+  const [selectedFurIds, setSelectedFurIds] = useState<string[]>([]);
+  const undoStackRef = useRef<AnimalNode[]>([]);
+  const [undoDepth, setUndoDepth] = useState<number>(0);
+
+  const pushUndoSnapshot = (snapshot: AnimalNode) => {
+    const clone = JSON.parse(JSON.stringify(snapshot)) as AnimalNode;
+    undoStackRef.current.push(clone);
+    if (undoStackRef.current.length > 40) {
+      undoStackRef.current.shift();
+    }
+    setUndoDepth(undoStackRef.current.length);
+  };
+
+  const clearUndoHistory = () => {
+    undoStackRef.current = [];
+    setUndoDepth(0);
+  };
+
+  const handleUndo = () => {
+    const prevTree = undoStackRef.current.pop();
+    if (!prevTree) return;
+    setUndoDepth(undoStackRef.current.length);
+    setRoot(prevTree);
+    setSelectedFurIds((prev) => prev.filter((id) => !!findNodeById(prevTree, id)));
+    setSelectedId((cur) =>
+      findNodeById(prevTree, cur)
+        ? cur
+        : findNodeById(prevTree, 'fur-coat')
+          ? 'fur-coat'
+          : 'body'
+    );
+  };
   const [appMode, setAppMode] = useState<AppWorkspaceMode>('sculpt');
   const [brandMenuOpen, setBrandMenuOpen] = useState<boolean>(false);
   const brandMenuRef = useRef<HTMLDivElement | null>(null);
@@ -222,6 +295,21 @@ export default function App() {
       window.removeEventListener('keydown', handleKey);
     };
   }, [brandMenuOpen, cinemaMode]);
+
+  useEffect(() => {
+    if (appMode !== 'sculpt') return;
+    const handleUndoKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== 'z') return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (undoStackRef.current.length > 0) {
+        e.preventDefault();
+        handleUndo();
+      }
+    };
+    window.addEventListener('keydown', handleUndoKey);
+    return () => window.removeEventListener('keydown', handleUndoKey);
+  }, [appMode]);
 
   const [shading, setShading] = useState<ShadingMode>('clay');
   const [animMode, setAnimMode] = useState<AnimationMode>('idle');
@@ -354,6 +442,16 @@ export default function App() {
     [root, selectedId]
   );
 
+  const highlightedFurIds = useMemo(() => {
+    if (selectedFurIds.length > 0) return selectedFurIds;
+    if (!selectedNode) return [];
+    if (selectedNode.role === 'furStroke') return [selectedNode.id];
+    if (selectedNode.role === 'folder' || selectedNode.role === 'fur') {
+      return collectFurStrokeIdsInSubtree(selectedNode);
+    }
+    return [];
+  }, [selectedFurIds, selectedNode]);
+
   const parentName = useMemo(() => {
     const pid = compiled.parentIds.get(selectedId);
     if (!pid) return null;
@@ -440,6 +538,8 @@ export default function App() {
       variant: nextVariant,
     });
     hasEditedRef.current = false;
+    clearUndoHistory();
+    setSelectedFurIds([]);
     setActivePresetId(loaded.meta.id);
     setActiveHybrid(nextHybrid);
     setActiveVariant(nextVariant);
@@ -460,6 +560,8 @@ export default function App() {
       variant: activeVariant,
     });
     hasEditedRef.current = false;
+    clearUndoHistory();
+    setSelectedFurIds([]);
     setActiveHybrid(nextHybrid);
     setActiveSpecialId('');
     setRoot(nextTree);
@@ -483,6 +585,8 @@ export default function App() {
       specialId: keepSpecial || undefined,
     });
     hasEditedRef.current = false;
+    clearUndoHistory();
+    setSelectedFurIds([]);
     setActiveVariant(nextVariant);
     if (!keepSpecial && activeSpecialId) setActiveSpecialId('');
     setRoot(nextTree);
@@ -504,6 +608,7 @@ export default function App() {
         variant: activeVariant,
       });
       hasEditedRef.current = false;
+      setSelectedFurIds([]);
       setActiveSpecialId('');
       setRoot(nextTree);
       return;
@@ -519,6 +624,7 @@ export default function App() {
       specialId: sp.id,
     });
     hasEditedRef.current = false;
+    setSelectedFurIds([]);
     setActiveHybrid(nextHybrid);
     setActiveVariant(nextVariant);
     setActiveSpecialId(sp.id);
@@ -808,16 +914,202 @@ export default function App() {
   };
 
   const handleDeleteNode = (id: string) => {
+    pushUndoSnapshot(root);
     hasEditedRef.current = true;
     const parentId = compiled.parentIds.get(id) || 'root';
     setRoot((prev) => deleteNodeById(prev, id));
+    setSelectedFurIds((prev) => prev.filter((x) => x !== id));
     setSelectedId(parentId);
+  };
+
+  const handleAssignFurCategory = (strokeIds: string[], zone: FurZone) => {
+    if (strokeIds.length === 0) return;
+    const { nextRoot, movedCount } = moveFurStrokesToCategory(root, strokeIds, zone);
+    if (movedCount === 0) return;
+    pushUndoSnapshot(root);
+    hasEditedRef.current = true;
+    setRoot(nextRoot);
+    const surviving = strokeIds.filter((id) => !!findNodeById(nextRoot, id));
+    if (surviving.length > 0 && !surviving.includes(selectedId)) {
+      setSelectedId(surviving[0]);
+    }
+    const cat = getFurCategoryOption(zone);
+    setSculptNotice({
+      kind: 'ok',
+      text: `${movedCount} bulu dijadikan kategori ${cat.label} → folder ${cat.folderName}.`,
+    });
+  };
+
+  const handleDeleteFurStrokes = (strokeIds: string[]) => {
+    if (strokeIds.length === 0) return;
+    const removeSet = new Set(strokeIds);
+    pushUndoSnapshot(root);
+    hasEditedRef.current = true;
+    let nextTree = root;
+    for (const id of strokeIds) {
+      if (findNodeById(nextTree, id)) {
+        nextTree = deleteNodeById(nextTree, id);
+      }
+    }
+    setRoot(nextTree);
+    setSelectedFurIds([]);
+    if (removeSet.has(selectedId)) {
+      setSelectedId(
+        findNodeById(nextTree, 'fur-coat') ? 'fur-coat' : 'body'
+      );
+    }
+    setSculptNotice({
+      kind: 'ok',
+      text: `${strokeIds.length} bulu dihapus.`,
+    });
+  };
+
+  const handleStampFurStroke = (payload: {
+    anchorPoint: Vec3;
+    rayDir: Vec3;
+    sweepDir: Vec3;
+    zone: FurZone;
+    tuftStyle: FurTuftStyle;
+    mirrorX: boolean;
+    length: number;
+    width: number;
+    thickness?: number;
+    curve?: number;
+    flare?: number;
+    forks?: 1 | 2 | 3 | 4;
+    hang?: boolean;
+    color: string;
+    skipUndo?: boolean;
+  }): string => {
+    if (!payload.skipUndo) {
+      pushUndoSnapshot(root);
+    }
+    hasEditedRef.current = true;
+    const node = createManualFurStrokeNode(payload);
+    setRoot((prev) => {
+      let next = prev;
+      let furNode = findFurCoatNode(next);
+      if (!furNode) {
+        const newFur = createNewNodeTemplate('furCoat');
+        newFur.id = 'fur-coat';
+        newFur.color = payload.color;
+        if (newFur.furParams) {
+          newFur.furParams.autoBaseFur = false;
+        }
+        const containerId = findNodeById(next, 'body') ? 'body' : 'root';
+        next = appendChildById(next, containerId, newFur);
+        furNode = newFur;
+      } else if (!furNode.enabled) {
+        next = updateNodeById(next, furNode.id, (n) => ({ ...n, enabled: true }));
+      }
+      const autoBib = furNode.furParams?.manualAutoBib !== false;
+      const autoSkirt = furNode.furParams?.manualAutoSkirt !== false;
+      let targetFolderId = 'fur-folder-manual';
+      let targetFolderName = 'Goresan Manual';
+      if (payload.zone === 'dewlap' && autoBib) {
+        targetFolderId = 'fur-folder-leher';
+        targetFolderName = 'Leher & Dada';
+      } else if (payload.zone === 'skirt' && autoSkirt) {
+        targetFolderId = 'fur-folder-rok';
+        targetFolderName = 'Rok & Perut';
+      }
+      if (!findNodeById(next, targetFolderId)) {
+        const targetFolder: AnimalNode = {
+          id: targetFolderId,
+          name: targetFolderName,
+          role: 'folder',
+          shape: 'group',
+          op: 'union',
+          enabled: true,
+          mirrorX: false,
+          blend: 0,
+          color: furNode.color,
+          roughness: 0.86,
+          position: [0, 0, 0],
+          rotation: [0, 0, 0],
+          scale: [1, 1, 1],
+          taper: 0,
+          bend: 0,
+          placer: {
+            enabled: false,
+            alignToNormal: false,
+            normalOffset: 0,
+            anchorNormal: [0, 1, 0],
+          },
+          children: [],
+        };
+        next = appendChildById(next, furNode.id, targetFolder);
+      }
+      return appendChildById(next, targetFolderId, node);
+    });
+    setSelectedId(node.id);
+    return node.id;
+  };
+
+  const handleCombFurStroke = (
+    nodeId: string,
+    sweepDir: Vec3,
+    lengthMult?: number
+  ) => {
+    hasEditedRef.current = true;
+    setRoot((prev) =>
+      updateNodeById(prev, nodeId, (n) => {
+        if (!n.furStrokeParams) return n;
+        const nextSweep: Vec3 = [
+          Number(sweepDir[0].toFixed(4)),
+          Number(sweepDir[1].toFixed(4)),
+          Number(sweepDir[2].toFixed(4)),
+        ];
+        return {
+          ...n,
+          furStrokeParams: {
+            ...n.furStrokeParams,
+            sweepDir: nextSweep,
+            endSweepDir: nextSweep,
+            length: lengthMult ?? n.furStrokeParams.length,
+          },
+        };
+      })
+    );
+  };
+
+  const handleEraseFurStrokeAt = (worldPoint: Vec3) => {
+    const manualNodes = collectManualFurStrokes(root);
+    let closestId: string | null = null;
+    let bestDist = 0.2;
+    for (const n of manualNodes) {
+      const ap = n.furStrokeParams?.anchorPoint;
+      if (!ap) continue;
+      const sides = n.mirrorX ? [1, -1] : [1];
+      for (const side of sides) {
+        const d = Math.hypot(
+          ap[0] * side - worldPoint[0],
+          ap[1] - worldPoint[1],
+          ap[2] - worldPoint[2]
+        );
+        if (d < bestDist) {
+          bestDist = d;
+          closestId = n.id;
+        }
+      }
+    }
+    if (!closestId) return;
+    pushUndoSnapshot(root);
+    hasEditedRef.current = true;
+    const removedId = closestId;
+    const parentId = compiled.parentIds.get(removedId) || 'fur-coat';
+    setRoot((prev) => deleteNodeById(prev, removedId));
+    setSelectedFurIds((prev) => prev.filter((x) => x !== removedId));
+    if (selectedId === removedId) {
+      setSelectedId(findNodeById(root, parentId) ? parentId : 'body');
+    }
   };
 
   const handleAddNode = (
     kind: 'merger' | 'cutter' | 'placerAccessory' | 'spot' | 'furTuft' | 'furCoat' | 'furStroke',
     targetId: string
   ) => {
+    pushUndoSnapshot(root);
     hasEditedRef.current = true;
     const newNode = createNewNodeTemplate(kind);
     let containerId = targetId;
@@ -1502,6 +1794,7 @@ export default function App() {
           <TreePanel
             root={root}
             selectedId={selectedId}
+            selectedFurIds={selectedFurIds}
             presetLabel={activePresetMeta.label}
             customSpecials={customSpecials}
             activeSpecialId={activeSpecialId}
@@ -1510,6 +1803,9 @@ export default function App() {
             savingBase={savingBase}
             nativeStorageDir={nativeStorageDir}
             onSelect={setSelectedId}
+            onChangeSelectedFurIds={setSelectedFurIds}
+            onAssignFurCategory={handleAssignFurCategory}
+            onDeleteFurStrokes={handleDeleteFurStrokes}
             onToggleEnabled={handleToggleEnabled}
             onAddNode={handleAddNode}
             onSelectSpecial={handleSelectSpecial}
@@ -1526,7 +1822,10 @@ export default function App() {
             sdfMesh={sdfMesh}
             accMesh={accMesh}
             furInstances={furInstances}
+            highlightedFurIds={highlightedFurIds}
             selectedNode={selectedNode}
+            furCoatColor={findFurCoatNode(root)?.color ?? root.color}
+            canUndo={undoDepth > 0}
             shading={shading}
             animMode={animMode}
             resolution={resolution}
@@ -1535,6 +1834,11 @@ export default function App() {
             onChangeAnimMode={setAnimMode}
             onChangeResolution={setResolution}
             onToggleRetopo={() => setRetopo((v) => !v)}
+            onUndo={handleUndo}
+            onDeleteSelected={handleDeleteNode}
+            onStampFurStroke={handleStampFurStroke}
+            onCombFurStroke={handleCombFurStroke}
+            onEraseFurStrokeAt={handleEraseFurStrokeAt}
             onPlacerMove={handlePlacerMove}
           />
 

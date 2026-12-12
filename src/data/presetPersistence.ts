@@ -32,6 +32,10 @@ export interface PlacerPatch {
 
 export interface FurStrokeParamsPatch {
   zone?: FurStrokeParams['zone'];
+  manual?: boolean | null;
+  hang?: boolean | null;
+  tuftStyle?: FurStrokeParams['tuftStyle'] | null;
+  anchorPoint?: Vec3Patch | null;
   rayDir?: Vec3Patch;
   anchorOffset?: Vec3Patch | null;
   sweepDir?: Vec3Patch;
@@ -41,12 +45,16 @@ export interface FurStrokeParamsPatch {
   thickness?: number;
   curve?: number;
   layerLift?: number;
+  flare?: number | null;
+  hangWeight?: number | null;
   forks?: FurStrokeParams['forks'];
   crestLift?: number | null;
   underbellyOnly?: boolean | null;
 }
 
 export interface FurParamsPatch {
+  seed?: number | null;
+  autoBaseFur?: boolean | null;
   density?: number | null;
   furStyle?: FurParams['furStyle'] | null;
   length?: number;
@@ -63,6 +71,12 @@ export interface FurParamsPatch {
   headColor?: string | null;
   skirtColor?: string | null;
   legColor?: string | null;
+  manualAutoBib?: boolean | null;
+  manualAutoSkirt?: boolean | null;
+  manualBibLength?: number | null;
+  manualBibGravity?: number | null;
+  manualSkirtLength?: number | null;
+  manualSkirtGravity?: number | null;
 }
 
 export interface NodeFieldPatch {
@@ -285,7 +299,23 @@ function diffFurParams(
       has = true;
     }
   }
-  const optNumKeys: Array<'density' | 'bibLength'> = ['density', 'bibLength'];
+  const optNumKeys: Array<
+    | 'seed'
+    | 'density'
+    | 'bibLength'
+    | 'manualBibLength'
+    | 'manualBibGravity'
+    | 'manualSkirtLength'
+    | 'manualSkirtGravity'
+  > = [
+    'seed',
+    'density',
+    'bibLength',
+    'manualBibLength',
+    'manualBibGravity',
+    'manualSkirtLength',
+    'manualSkirtGravity',
+  ];
   for (const k of optNumKeys) {
     const bv = base?.[k];
     const ev = edited[k];
@@ -293,6 +323,22 @@ function diffFurParams(
       out[k] = null;
       has = true;
     } else if (ev !== undefined && (bv === undefined || !approxEq(bv, ev))) {
+      out[k] = ev;
+      has = true;
+    }
+  }
+  const optBoolKeys: Array<'autoBaseFur' | 'manualAutoBib' | 'manualAutoSkirt'> = [
+    'autoBaseFur',
+    'manualAutoBib',
+    'manualAutoSkirt',
+  ];
+  for (const k of optBoolKeys) {
+    const bv = base?.[k];
+    const ev = edited[k];
+    if (ev === undefined && bv !== undefined) {
+      out[k] = null;
+      has = true;
+    } else if (ev !== undefined && bv !== ev) {
       out[k] = ev;
       has = true;
     }
@@ -437,6 +483,66 @@ function diffFurStrokeParams(
     has = true;
   }
 
+  if (edited.manual === undefined && base?.manual !== undefined) {
+    out.manual = null;
+    has = true;
+  } else if (edited.manual !== undefined && base?.manual !== edited.manual) {
+    out.manual = edited.manual;
+    has = true;
+  }
+
+  if (edited.hang === undefined && base?.hang !== undefined) {
+    out.hang = null;
+    has = true;
+  } else if (edited.hang !== undefined && base?.hang !== edited.hang) {
+    out.hang = edited.hang;
+    has = true;
+  }
+
+  if (edited.tuftStyle === undefined && base?.tuftStyle !== undefined) {
+    out.tuftStyle = null;
+    has = true;
+  } else if (edited.tuftStyle !== undefined && base?.tuftStyle !== edited.tuftStyle) {
+    out.tuftStyle = edited.tuftStyle;
+    has = true;
+  }
+
+  if (edited.anchorPoint && (!base || !base.anchorPoint)) {
+    out.anchorPoint = [...edited.anchorPoint];
+    has = true;
+  } else if (!edited.anchorPoint && base?.anchorPoint) {
+    out.anchorPoint = null;
+    has = true;
+  } else if (edited.anchorPoint && base?.anchorPoint) {
+    const d = diffVec3(base.anchorPoint, edited.anchorPoint);
+    if (d) {
+      out.anchorPoint = d;
+      has = true;
+    }
+  }
+
+  if (edited.flare === undefined && base?.flare !== undefined) {
+    out.flare = null;
+    has = true;
+  } else if (
+    edited.flare !== undefined &&
+    (base?.flare === undefined || !approxEq(base.flare, edited.flare))
+  ) {
+    out.flare = edited.flare;
+    has = true;
+  }
+
+  if (edited.hangWeight === undefined && base?.hangWeight !== undefined) {
+    out.hangWeight = null;
+    has = true;
+  } else if (
+    edited.hangWeight !== undefined &&
+    (base?.hangWeight === undefined || !approxEq(base.hangWeight, edited.hangWeight))
+  ) {
+    out.hangWeight = edited.hangWeight;
+    has = true;
+  }
+
   if (edited.underbellyOnly === undefined && base?.underbellyOnly !== undefined) {
     out.underbellyOnly = null;
     has = true;
@@ -505,6 +611,39 @@ function applyFurStrokeParamsPatch(
     delete next.crestLift;
   } else if (patch.crestLift !== undefined) {
     next.crestLift = patch.crestLift;
+  }
+  if (patch.manual === null) {
+    delete next.manual;
+  } else if (patch.manual !== undefined) {
+    next.manual = patch.manual;
+  }
+  if (patch.hang === null) {
+    delete next.hang;
+  } else if (patch.hang !== undefined) {
+    next.hang = patch.hang;
+  }
+  if (patch.tuftStyle === null) {
+    delete next.tuftStyle;
+  } else if (patch.tuftStyle !== undefined) {
+    next.tuftStyle = patch.tuftStyle;
+  }
+  if (patch.anchorPoint === null) {
+    delete next.anchorPoint;
+  } else if (patch.anchorPoint !== undefined) {
+    next.anchorPoint = applyVec3Patch(
+      next.anchorPoint ?? [0, 0, 0],
+      patch.anchorPoint
+    );
+  }
+  if (patch.flare === null) {
+    delete next.flare;
+  } else if (patch.flare !== undefined) {
+    next.flare = patch.flare;
+  }
+  if (patch.hangWeight === null) {
+    delete next.hangWeight;
+  } else if (patch.hangWeight !== undefined) {
+    next.hangWeight = patch.hangWeight;
   }
   if (patch.underbellyOnly === null) {
     delete next.underbellyOnly;

@@ -65,7 +65,7 @@ export function getFurSignature(
   const strokesStr = fc.strokes
     .map(
       (s) =>
-        `${s.id}|${s.sideSign}|${arrKey(s.color)}|${numKey(s.roughness)}|${s.params.zone}|${arrKey(s.params.rayDir)}|${s.params.anchorOffset ? arrKey(s.params.anchorOffset) : ''}|${arrKey(s.params.sweepDir)}|${s.params.endSweepDir ? arrKey(s.params.endSweepDir) : ''}|${numKey(s.params.length)}|${numKey(s.params.width)}|${numKey(s.params.thickness)}|${numKey(s.params.curve)}|${numKey(s.params.layerLift)}|${s.params.forks}|${numKey(s.params.crestLift ?? 0)}|${s.params.underbellyOnly ? 1 : 0}`
+        `${s.id}|${s.sideSign}|${arrKey(s.color)}|${numKey(s.roughness)}|${s.params.zone}|${s.params.manual ? 1 : 0}|${s.params.hang === undefined ? '' : s.params.hang ? 1 : 0}|${s.params.tuftStyle ?? ''}|${s.params.anchorPoint ? arrKey(s.params.anchorPoint) : ''}|${arrKey(s.params.rayDir)}|${s.params.anchorOffset ? arrKey(s.params.anchorOffset) : ''}|${arrKey(s.params.sweepDir)}|${s.params.endSweepDir ? arrKey(s.params.endSweepDir) : ''}|${numKey(s.params.length)}|${numKey(s.params.width)}|${numKey(s.params.thickness)}|${numKey(s.params.curve)}|${numKey(s.params.layerLift)}|${numKey(s.params.flare ?? 0)}|${numKey(s.params.hangWeight ?? 0)}|${s.params.forks}|${numKey(s.params.crestLift ?? 0)}|${s.params.underbellyOnly ? 1 : 0}`
     )
     .join(';');
 
@@ -83,6 +83,14 @@ export function getFurSignature(
     fc.headColor ? arrKey(fc.headColor) : '',
     fc.skirtColor ? arrKey(fc.skirtColor) : '',
     fc.legColor ? arrKey(fc.legColor) : '',
+    fp.seed ?? 91,
+    fp.autoBaseFur !== false ? 1 : 0,
+    fp.manualAutoBib !== false ? 1 : 0,
+    fp.manualAutoSkirt !== false ? 1 : 0,
+    numKey(fp.manualBibLength ?? 1),
+    numKey(fp.manualBibGravity ?? 0.9),
+    numKey(fp.manualSkirtLength ?? 1),
+    numKey(fp.manualSkirtGravity ?? 0.9),
     fp.density ?? 320,
     fp.furStyle ?? 'shaggy',
     numKey(fp.length),

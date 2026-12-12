@@ -54,6 +54,17 @@ function scaleTreeUniform(node: AnimalNode, s: number, isRoot = true): AnimalNod
           length: node.furParams.length * s,
         }
       : undefined,
+    furStrokeParams: node.furStrokeParams
+      ? {
+          ...node.furStrokeParams,
+          anchorPoint: node.furStrokeParams.anchorPoint
+            ? mulVec3(node.furStrokeParams.anchorPoint, [s, s, s])
+            : undefined,
+          anchorOffset: node.furStrokeParams.anchorOffset
+            ? mulVec3(node.furStrokeParams.anchorOffset, [s, s, s])
+            : undefined,
+        }
+      : undefined,
     children: node.children.map((ch) => scaleTreeUniform(ch, s, false)),
   };
   return next;

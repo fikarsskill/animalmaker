@@ -386,6 +386,8 @@ export function compileAnimalScene(root: AnimalNode): CompiledScene {
             skirtColor: fp?.skirtColor ? hexToRgb(fp.skirtColor) : undefined,
             legColor: fp?.legColor ? hexToRgb(fp.legColor) : undefined,
             params: {
+              seed: fp?.seed ?? 91,
+              autoBaseFur: fp?.autoBaseFur ?? true,
               density: fp?.density ?? 320,
               furStyle: fp?.furStyle,
               length: fp?.length ?? 0.24,
@@ -398,6 +400,12 @@ export function compileAnimalScene(root: AnimalNode): CompiledScene {
               tipLightness: fp?.tipLightness ?? 0.26,
               swayAmount: fp?.swayAmount ?? 0.35,
               underbellyFur: fp?.underbellyFur ?? true,
+              manualAutoBib: fp?.manualAutoBib,
+              manualAutoSkirt: fp?.manualAutoSkirt,
+              manualBibLength: fp?.manualBibLength,
+              manualBibGravity: fp?.manualBibGravity,
+              manualSkirtLength: fp?.manualSkirtLength,
+              manualSkirtGravity: fp?.manualSkirtGravity,
               bibColor: fp?.bibColor,
               headColor: fp?.headColor,
               skirtColor: fp?.skirtColor,
@@ -415,6 +423,9 @@ export function compileAnimalScene(root: AnimalNode): CompiledScene {
               sideSign: side,
               params: {
                 ...sp,
+                anchorPoint: sp.anchorPoint
+                  ? [sp.anchorPoint[0] * side, sp.anchorPoint[1], sp.anchorPoint[2]]
+                  : undefined,
                 rayDir: [sp.rayDir[0] * side, sp.rayDir[1], sp.rayDir[2]],
                 anchorOffset: sp.anchorOffset
                   ? [sp.anchorOffset[0] * side, sp.anchorOffset[1], sp.anchorOffset[2]]
